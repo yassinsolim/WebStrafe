@@ -608,4 +608,30 @@ describe('HostSimulation knife combat', () => {
       { id: 'h2', kills: 1, deaths: 0 },
     ]);
   });
+
+  it('takes a human who left off the scoreboard, and gives the score back on return', () => {
+    const sim = new HostSimulation(makeWorld(), makeSpawn(), 0, makeEmitter());
+    const human = (id: string) => (
+      { id, name: id, model: 'terrorist' as const, combatReady: true, position: [0, 0, 0] as [number, number, number] }
+    );
+    sim.syncHumans([human('h1'), human('h2')]);
+    (sim as any).recordKill('h2', 'h1');
+    sim.syncHumans([human('h1')]);
+    expect(sim.scoreboard()).toEqual([{ id: 'h1', kills: 0, deaths: 1 }]);
+    sim.syncHumans([human('h1'), human('h2')]);
+    expect(sim.scoreboard()).toContainEqual({ id: 'h2', kills: 1, deaths: 0 });
+  });
+
+  it('a short pause does not heal, and the player is told their real health on resuming', () => {
+    const emit = makeEmitter();
+    const sim = new HostSimulation(makeWorld(), makeSpawn(), 0, emit);
+    const human = (combatReady: boolean) => (
+      [{ id: 'h1', name: 'A', model: 'terrorist' as const, combatReady, position: [0, 0, 0] as [number, number, number] }]
+    );
+    sim.syncHumans(human(true));
+    vi.spyOn((sim as any).arena, 'getHealth').mockReturnValue(40);
+    sim.syncHumans(human(false));
+    sim.syncHumans(human(true));
+    expect(emit.health).toHaveBeenLastCalledWith({ playerId: 'h1', health: 40, alive: true });
+  });
 });

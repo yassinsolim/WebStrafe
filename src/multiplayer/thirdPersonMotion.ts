@@ -39,6 +39,9 @@ export interface BodyMotion {
   attack: { upper: [number, number, number]; lower: [number, number, number]; hand: [number, number, number]; twist: number };
 }
 
+/** faster than any surfer, so only a teleport or respawn moves someone this fast, m/s */
+export const MAX_SHOWN_SPEED = 100;
+
 // run speed (6.35 m/s) gives about three steps a second, a walk a little under two
 const STRIDE_HZ_MIN = 0.7;
 const STRIDE_HZ_PER_MS = 0.13;

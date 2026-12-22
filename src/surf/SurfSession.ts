@@ -176,8 +176,8 @@ export class SurfSession {
   }
 
   toggleGhost(): string {
-    this.ghostEnabled = !this.ghostEnabled;
     if (!this.ghostRunner.hasGhost()) return 'No ghost for this map yet';
+    this.ghostEnabled = !this.ghostEnabled;
     return this.ghostEnabled ? `Ghost on (${this.ghostSource === 'record' ? 'record' : 'your pb'})` : 'Ghost off';
   }
 

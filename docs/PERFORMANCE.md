@@ -45,12 +45,16 @@ compressed blocks on every sample.
 - **Knife models unload** when nothing holds them (`src/cosmetics/knifeAssets.ts`).
   Each knife's WebP textures take 48 to 64 MB once drawn, so only the knife in
   hand and the last one put away stay loaded.
-- **Shaders compile behind the loading screen** (`renderer.compileAsync` on the
-  world and the viewmodel). Warm-up retains independent material references so
-  disposing a temporary character does not discard its compiled programs. Kit,
-  Ronin and Sentinel are covered, and Auto prepares the Low world, viewmodel and
-  composite variants before play. Retained warm-up materials are released on
-  the next map load or disposal.
+- **Shaders compile behind the loading screen** (`RenderPipeline.warmUp`). It
+  covers the world, shot effects and bullet holes, other players (Kit, Ronin and
+  Sentinel) and the viewmodel under its in-game lighting, then draws one full
+  frame for AO, bloom and the texture uploads. It compiles copies of the materials
+  that the pipeline owns, so disposing a temporary character does not discard its
+  programs. Auto also prepares the Low world, viewmodel and composite variants.
+  The copies are released on the next map load. Changing the preset in the
+  middle of a map compiles that preset's effect shaders on first use.
+- **A map switch frees the old map** (`src/world/disposeMap.ts`): its geometry,
+  materials, textures and sky, once the new map's shaders are compiled.
 - Per preset (`src/render/quality.ts`, table in `docs/RENDERING.md`):
   - anti-aliasing: FXAA on Low and Balanced, 4x MSAA on High (FXAA on Retina),
     8x on Ultra (4x on Retina);
@@ -100,6 +104,26 @@ MSAA costs about the same at 2x and 4x here (61 against 60 fps): the resolve of
 two multisampled half float passes at 2880x1800, not the sample count, is the
 cost. AO costs about 1 fps. That's why High uses FXAA on dense screens.
 
+### Map switches and the first frames, RTX 5080, 1600x900, headless Chromium, High, adaptive off
+
+Geometries and textures three keeps on the GPU while one page goes round
+Prismline, Cascade and Ochre Cut four times (`tools/qa/map-switch-memory.mjs`):
+
+| | first lap, Ochre Cut | fourth lap, Ochre Cut |
+|---|---|---|
+| before | 185 / 88 | 686 / 253 |
+| now | 57 / 54 | 57 / 54 |
+
+Before, each lap left 167 geometries and 55 textures behind. From the second lap to
+the fourth the JS heap grew by about 5.5 MB then and by 0.3 to 0.5 MB now.
+
+The first frame of play used to block for 0.8 to 1.1 s while the loading screen
+faded out: 11 or 12 shaders were compiled in it. Each Deagle or AWP shot compiled 3
+to 6 more, and the first one took a 22 to 53 ms frame. Now nothing compiles once the
+fade starts, which takes its normal 0.37 s, and the first shot's worst frame is 17 to
+22 ms at 60 Hz. The time until the loading screen is gone hasn't changed: about 3 to
+3.5 s in both, four runs per map.
+
 ### Worst-case proxy: software GL, 4x CPU throttle, 1280x720
 
 This is headless Chromium on SwiftShader with
@@ -135,6 +159,8 @@ export PLAYWRIGHT_MODULE=<playwright index.mjs> CHROME=<chrome for testing>
 node tools/shots/perf.mjs http://<lan-ip>:<port> out.json "shot=aim_ochrecut&weapon=deagle&perf=8&adaptive=0&quality=medium=ochre_balanced"
 # worst-case proxy
 SOFTWARE=1 CPU_THROTTLE=4 WIDTH=1280 HEIGHT=720 SECONDS=8 node tools/shots/fps.mjs http://<lan-ip>:<port> out.json "shot=aim_ochrecut&weapon=deagle&adaptive=0&quality=low=ochre_low"
+# what stays in memory across map switches, exits 1 when it grows (needs a VITE_DEV_TOOLS=true build)
+node tools/qa/map-switch-memory.mjs http://<lan-ip>:<port> out.json 4
 ```
 
 Results from this pass are in `tools/perf/results-polish-*.json`.

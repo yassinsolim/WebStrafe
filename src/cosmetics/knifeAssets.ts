@@ -1,6 +1,7 @@
 import { Group, Mesh, type Material, type Object3D, type Texture } from 'three';
 import { sharedGltfLoader } from '../assets/gltfLoader';
 import type { KnifeId } from '../combat/knives';
+import { clearKnifeFinish } from './finishes/applyFinish';
 
 /**
  * the blender-built knife models (public/knives/<id>.glb, see
@@ -66,8 +67,9 @@ export async function loadKnifeModel(id: KnifeId): Promise<Group | null> {
   return copy;
 }
 
-/** disposes the per-copy materials; once a knife's last copy goes its model can unload */
+/** disposes the per-copy materials and any finish; once a knife's last copy goes its model can unload */
 export function disposeKnifeModel(root: Object3D): void {
+  clearKnifeFinish(root);
   root.traverse((node) => {
     const mesh = node as Mesh;
     if (!mesh.isMesh) return;

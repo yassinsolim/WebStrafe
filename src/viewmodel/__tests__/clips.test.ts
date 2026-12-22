@@ -28,6 +28,12 @@ describe('clip sampling', () => {
     expect(clip.events?.[0][0]).toBeCloseTo(DEAGLE_CLIPS.reload.events![0][0] / 2);
   });
 
+  it('reloads leave the slide and bolt sounds to the recording', () => {
+    for (const clips of [DEAGLE_CLIPS, AWP_CLIPS]) {
+      expect(clips.reload.events!.map(([, name]) => name)).toEqual(['sound:mag_out', 'sound:mag_in']);
+    }
+  });
+
   it('runs a pose sequence through its keys at speed and rests only where it says', () => {
     const seq: SeqKey[] = [[0, 'idle'], [0.1, 'wind', 'out'], [0.2, 'cut', 'linear'], [0.3, 'end', 'linear'], [0.4, 'end'], [0.6, 'idle', 'inOut']];
     const values = [0, 1, 3, 4, 4, 0];

@@ -221,6 +221,17 @@ describe('AudioEngine samples', () => {
     expect(source.starts[0].when).toBeCloseTo(fake.currentTime + 0.252);
   });
 
+  it('downloads a sample again after a failed download', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { engine, fetchArrayBuffer } = engineWith();
+    engine.unlock();
+    fetchArrayBuffer.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    expect(await engine.loadSample('/a.mp3')).toBeNull();
+    expect(await engine.loadSample('/a.mp3')).not.toBeNull();
+    expect(engine.getSample('/a.mp3')).not.toBeNull();
+    expect(fetchArrayBuffer).toHaveBeenCalledTimes(2);
+  });
+
   it('ignores playback of samples that are not decoded yet', () => {
     const { engine } = engineWith();
     engine.unlock();

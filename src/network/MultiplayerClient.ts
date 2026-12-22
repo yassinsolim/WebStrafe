@@ -33,6 +33,7 @@ export class MultiplayerClient implements MultiplayerTransport {
   private activeMapId = '';
   private combatReady = false;
   private pvp = true;
+  private weaponId: string | null = null;
   private latestSnapshotServerTimeMs: number | null = null;
   private readonly sendCadence = new SendCadence(WS_STATE_SEND_HZ);
   private pingSentAtMs: number | null = null;
@@ -78,10 +79,14 @@ export class MultiplayerClient implements MultiplayerTransport {
     this.shouldReconnect = false;
     this.clearReconnect();
     this.clearHeartbeat();
-    if (this.ws) {
-      this.ws.close();
-      this.ws = null;
-    }
+    // drop the reference first: the late close event must not look like a lost connection
+    const ws = this.ws;
+    this.ws = null;
+    this.localId = null;
+    this.activeMapId = '';
+    this.pingSentAtMs = null;
+    this.pingMs = null;
+    ws?.close();
     this.setConnected(false);
   }
 
@@ -195,6 +200,8 @@ export class MultiplayerClient implements MultiplayerTransport {
       targets: fireView.targets,
       t: Date.now(),
       ...(melee ? { melee } : {}),
+      // the magazine before this shot; the server takes it over a stale count
+      ...(Number.isFinite(fireView.ammo) ? { ammo: fireView.ammo } : {}),
     });
   }
 
@@ -206,10 +213,11 @@ export class MultiplayerClient implements MultiplayerTransport {
   }
 
   public sendEquip(weaponId: string): void {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN || !this.localId) {
-      return;
+    // kept so a pick made while offline still reaches the server on the join
+    this.weaponId = weaponId;
+    if (this.activeMapId && this.localId) {
+      this.send({ type: 'equip', weaponId });
     }
-    this.send({ type: 'equip', weaponId });
   }
 
   // The WebSocket server runs its own authoritative sim; no client host role.
@@ -218,27 +226,32 @@ export class MultiplayerClient implements MultiplayerTransport {
   }
 
   private openSocket(): void {
+    this.clearReconnect();
     const ws = new WebSocket(this.url);
     this.ws = ws;
 
+    // a socket we already replaced or closed still reports late: ignore it
     ws.addEventListener('open', () => {
+      if (this.ws !== ws) return;
       this.sendCadence.flush();
       this.setConnected(true);
-      this.clearReconnect();
       this.startHeartbeat();
       this.sendJoin();
     });
 
     ws.addEventListener('close', () => {
+      if (this.ws !== ws) return;
+      this.ws = null;
       this.setConnected(false);
       this.clearHeartbeat();
+      const mapId = this.activeMapId;
       this.localId = null;
       this.activeMapId = '';
       this.pingSentAtMs = null;
       this.pingMs = null;
-
-      if (this.ws === ws) {
-        this.ws = null;
+      if (mapId) {
+        // clear the remote players the game is drawing
+        this.onSnapshot?.({ mapId, players: [], serverTimeMs: this.latestSnapshotServerTimeMs ?? Date.now() });
       }
 
       if (this.shouldReconnect) {
@@ -251,6 +264,7 @@ export class MultiplayerClient implements MultiplayerTransport {
     });
 
     ws.addEventListener('message', (event) => {
+      if (this.ws !== ws) return;
       const payload = this.parseMessage(event.data);
       if (!payload || typeof payload.type !== 'string') {
         return;
@@ -269,6 +283,7 @@ export class MultiplayerClient implements MultiplayerTransport {
             this.remoteCosmetics.clear();
             this.activeMapId = payload.mapId;
             this.send({ type: 'combat-ready', ready: this.combatReady });
+            if (this.weaponId) this.send({ type: 'equip', weaponId: this.weaponId });
             if (!this.pvp) this.send({ type: 'pvp', on: false });
           }
           break;
@@ -516,10 +531,7 @@ export class MultiplayerClient implements MultiplayerTransport {
     }
     this.reconnectHandle = window.setTimeout(() => {
       this.reconnectHandle = null;
-      if (!this.shouldReconnect) {
-        return;
-      }
-      this.openSocket();
+      this.connect();
     }, 1500);
   }
 
