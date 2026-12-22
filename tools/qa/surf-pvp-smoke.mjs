@@ -8,6 +8,8 @@
 // no bots on a surf map, a timed run with splits finishes and submits.
 // prints a json report and exits 1 on failure.
 import { readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const base = process.argv[2];
 const map = process.argv[3] ?? 'surf_prismline';
@@ -247,7 +249,7 @@ try {
   const noisy = clients.flatMap((c) => c.errors).filter((e) => !/favicon|ERR_BLOCKED|net::ERR_ABORTED/.test(e)
     && !(report.checks['without the migration the ranked boards stay off and skip closes the overlay'] && /status of 404/.test(e)));
   check('no console errors', noisy.length === 0, noisy.slice(0, 5));
-  writeFileSync(process.env.REPORT ?? '/tmp/surf-pvp-smoke.json', JSON.stringify(report, null, 2));
+  writeFileSync(process.env.REPORT ?? join(tmpdir(), 'surf-pvp-smoke.json'), JSON.stringify(report, null, 2));
   await browser.close();
 }
 process.exit(failed ? 1 : 0);
