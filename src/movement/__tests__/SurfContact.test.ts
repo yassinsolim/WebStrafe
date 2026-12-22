@@ -40,7 +40,7 @@ describe('plain walls are not surf ramps', () => {
     const mc = new MovementController();
     mc.reset(new Vector3(0, 100, 0), 0);
     if (offRamp) {
-      mc.restoreState({ ...mc.captureState(), surfContactNormal: [0.6, 0.6, 0.529], surfContactGraceTicks: 20 });
+      mc.restoreState({ ...mc.captureState(), surfContactGraceTicks: 20 });
     }
     mc.setVelocity(new Vector3(6, 0, -10));
     const world = boxWorld(wall);

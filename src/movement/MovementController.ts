@@ -58,7 +58,6 @@ export class MovementController {
   private maxSpeedCap = Number.POSITIVE_INFINITY;
   private readonly position = new Vector3(0, 4, 0); // feet
   private readonly velocity = new Vector3();
-  private readonly surfContactNormal = new Vector3(0, 1, 0);
   private surfContactGraceTicks = 0;
   private yawRad = 0;
   private pitchRad = 0;
@@ -139,7 +138,6 @@ export class MovementController {
     return {
       position: [this.position.x, this.position.y, this.position.z],
       velocity: [this.velocity.x, this.velocity.y, this.velocity.z],
-      surfContactNormal: [this.surfContactNormal.x, this.surfContactNormal.y, this.surfContactNormal.z],
       surfContactGraceTicks: this.surfContactGraceTicks,
       yawRad: this.yawRad,
       pitchRad: this.pitchRad,
@@ -151,7 +149,6 @@ export class MovementController {
   public restoreState(state: MovementSnapshot): void {
     this.position.set(state.position[0], state.position[1], state.position[2]);
     this.velocity.set(state.velocity[0], state.velocity[1], state.velocity[2]);
-    this.surfContactNormal.set(state.surfContactNormal[0], state.surfContactNormal[1], state.surfContactNormal[2]);
     this.surfContactGraceTicks = state.surfContactGraceTicks;
     this.yawRad = state.yawRad;
     this.pitchRad = state.pitchRad;
@@ -172,7 +169,6 @@ export class MovementController {
     this.position.copy(position);
     this.velocity.set(0, 0, 0);
     this.surfContactGraceTicks = 0;
-    this.surfContactNormal.set(0, 1, 0);
     this.yawRad = MathUtils.degToRad(yawDeg);
     this.pitchRad = 0;
     this.setDuckAmount(0);
@@ -320,7 +316,6 @@ export class MovementController {
       ?? this.getSurfNormalFromNormal(slideResult.lastCollisionNormal);
     const surfNormal = surfFromProbe ?? surfFromCollision;
     if (surfNormal) {
-      this.surfContactNormal.copy(surfNormal);
       this.surfContactGraceTicks = SURF_CONTACT_GRACE_TICKS;
       this.clipIntoPlane(surfNormal);
       this.removeIntoRamp(surfNormal);

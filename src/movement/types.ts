@@ -68,7 +68,6 @@ export interface SourceCvars {
 export interface MovementSnapshot {
   position: [number, number, number];
   velocity: [number, number, number];
-  surfContactNormal: [number, number, number];
   surfContactGraceTicks: number;
   yawRad: number;
   pitchRad: number;

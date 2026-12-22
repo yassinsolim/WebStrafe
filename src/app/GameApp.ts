@@ -2691,7 +2691,7 @@ export class GameApp {
       speed: debug.speed,
       grounded: debug.grounded,
       jumped,
-      strafeStats: this.readStrafeStats(),
+      strafeStats: this.movement.getStrafeStats(),
       pingMs: this.multiplayer.getPingMs?.() ?? null,
     });
     // timed maps use the tick timer hud from src/ui/surf instead
@@ -2700,12 +2700,6 @@ export class GameApp {
     this.worldCamera.getWorldDirection(this.listenerForward);
     this.listenerUp.set(0, 1, 0).applyQuaternion(this.worldCamera.quaternion);
     this.audio.setListener(this.worldCamera.position, this.listenerForward, this.listenerUp);
-  }
-
-  /** movement.getStrafeStats() once the movement side ships it */
-  private readStrafeStats(): unknown {
-    const source = this.movement as unknown as { getStrafeStats?: () => unknown };
-    return typeof source.getStrafeStats === 'function' ? source.getStrafeStats() : null;
   }
 
   private onUiMapActivated(map: LoadedMap): void {
