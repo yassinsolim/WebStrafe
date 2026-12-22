@@ -70,3 +70,4 @@ for (const job of jobs) {
 }
 writeFileSync(out, JSON.stringify({ software, cpuThrottle: Number(process.env.CPU_THROTTLE ?? 1), viewport: [width, height], warmupMs: warmup, results }, null, 2));
 await browser.close();
+if (results.some((r) => r.error)) process.exitCode = 1;

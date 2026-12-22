@@ -124,6 +124,8 @@ export async function startLatencyProxy(
     const closeBoth = () => {
       if (downstream.readyState === WebSocket.OPEN) downstream.close();
       if (upstream.readyState === WebSocket.OPEN) upstream.close();
+      // still dialling: left alone it would connect later and stay in the room as a ghost
+      else if (upstream.readyState === WebSocket.CONNECTING) upstream.terminate();
     };
     downstream.on('close', closeBoth);
     upstream.on('close', closeBoth);
