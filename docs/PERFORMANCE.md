@@ -117,10 +117,12 @@ Prismline, Cascade and Ochre Cut four times (`tools/qa/map-switch-memory.mjs`):
 Before, each lap left 167 geometries and 55 textures behind. From the second lap to
 the fourth the JS heap grew by about 5.5 MB then and by 0.3 to 0.5 MB now.
 
-The first frame after the loading screen used to block for 1.1 to 1.3 s, because
-about 14 shaders were still compiled in it, and Deagle and AWP shots compiled 3 to
-6 more each. Now nothing compiles once the loading screen is gone, and the worst
-frame in the first three seconds and around each shot is 17 to 18 ms at 60 Hz.
+The first frame of play used to block for 0.8 to 1.1 s while the loading screen
+faded out: 11 or 12 shaders were compiled in it. Each Deagle or AWP shot compiled 3
+to 6 more, and the first one took a 22 to 53 ms frame. Now nothing compiles once the
+fade starts, which takes its normal 0.37 s, and the first shot's worst frame is 17 to
+22 ms at 60 Hz. The time until the loading screen is gone hasn't changed: about 3 to
+3.5 s in both, four runs per map.
 
 ### Worst-case proxy: software GL, 4x CPU throttle, 1280x720
 
