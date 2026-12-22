@@ -119,6 +119,37 @@ On the worst hardware the default experience costs the same as v2. Balanced
 and High are three to five times heavier than Low there, which is why Auto
 never picks them on software GL.
 
+### Movement tick, `npm run bench:physics`
+
+Recorded runs replayed through `MovementController.tick` and `CollisionWorld` in
+Node on a Windows desktop. "Before" is `main` at 21b66d9.
+
+| map | µs/tick before | now | KB allocated/tick before | now |
+|---|---|---|---|---|
+| Prismline | 101.3 | 12.8 | 119.7 | 10.1 |
+| Lumen | 118.0 | 10.3 | 126.2 | 9.0 |
+| Cascade | 103.6 | 10.2 | 121.1 | 9.9 |
+| Vanta | 92.6 | 9.4 | 117.6 | 9.6 |
+| Ochre Cut | 206.1 | 4.5 | 154.5 | 5.3 |
+| Emberdrift | 126.9 | 4.5 | 124.7 | 5.5 |
+
+Almost all of the gain is in `CollisionWorld`: a capsule trace asks the BVH once for
+the triangles along the whole sweep instead of once per step.
+
+### Main thread per frame, RTX 5080, 4x CPU throttle, 1600x900, Balanced
+
+Headless Chrome on D3D11 at 60 Hz, adaptive off, 8 s of running and hopping per
+sample. Median of four samples per build, builds alternated.
+
+| map | mean before | now | p99 before | now |
+|---|---|---|---|---|
+| Prismline | 6.0 ms | 5.7 ms | 13.8 ms | 10.0 ms |
+| Ochre Cut | 7.6 ms | 5.0 ms | 14.2 ms | 8.7 ms |
+| Emberdrift | 7.9 ms | 5.2 ms | 15.4 ms | 10.7 ms |
+
+Single samples of the same build differ by up to 2x, so compare medians only. The
+Prismline mean is within that noise. Most of what is left is three.js drawing.
+
 ### What isn't measured
 
 I had no Intel or AMD laptop to test on, so the Balanced 60 fps target on a

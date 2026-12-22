@@ -70,6 +70,12 @@ location; `COMBAT_BROWSER_TIMEOUT_MS`, `COMBAT_BROWSER_HEADED=1`, and
 latency/jitter/loss proxy and reports visual error, stutter, bandwidth and hit
 rate. See `docs/revamp-plan.md` for the measured before/after numbers.
 
+### Physics bench
+
+`npm run bench:physics` replays recorded runs on six maps and prints the time and
+allocation per movement tick, plus a hash of every resulting state. A pure
+speed-up must keep the hash. See `docs/PERFORMANCE.md` for the numbers.
+
 ### Test + Build
 
 ```bash

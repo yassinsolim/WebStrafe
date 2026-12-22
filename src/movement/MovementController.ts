@@ -58,10 +58,14 @@ export class MovementController {
   private maxSpeedCap = Number.POSITIVE_INFINITY;
   private readonly position = new Vector3(0, 4, 0); // feet
   private readonly velocity = new Vector3();
-  private readonly surfContactNormal = new Vector3(0, 1, 0);
   private surfContactGraceTicks = 0;
   private yawRad = 0;
   private pitchRad = 0;
+  // yaw change of the last applyLookDelta, see tick()'s lookFraction
+  private lookYawDelta = 0;
+  // feet and eye height before the last tick, see getRenderFeet
+  private readonly previousFeet = new Vector3(0, 4, 0);
+  private previousEyeHeight = STAND_EYE_HEIGHT;
 
   // hud only, tick() never reads these for the simulation
   private readonly strafeStats = new StrafeStatsTracker();
@@ -134,7 +138,6 @@ export class MovementController {
     return {
       position: [this.position.x, this.position.y, this.position.z],
       velocity: [this.velocity.x, this.velocity.y, this.velocity.z],
-      surfContactNormal: [this.surfContactNormal.x, this.surfContactNormal.y, this.surfContactNormal.z],
       surfContactGraceTicks: this.surfContactGraceTicks,
       yawRad: this.yawRad,
       pitchRad: this.pitchRad,
@@ -146,76 +149,83 @@ export class MovementController {
   public restoreState(state: MovementSnapshot): void {
     this.position.set(state.position[0], state.position[1], state.position[2]);
     this.velocity.set(state.velocity[0], state.velocity[1], state.velocity[2]);
-    this.surfContactNormal.set(state.surfContactNormal[0], state.surfContactNormal[1], state.surfContactNormal[2]);
     this.surfContactGraceTicks = state.surfContactGraceTicks;
     this.yawRad = state.yawRad;
     this.pitchRad = state.pitchRad;
     this.setDuckAmount(state.duckAmount);
     this.viewEase = state.viewEase;
     this.statsYawRad = state.yawRad;
+    this.snapPresentation();
   }
 
   /** Sets view angles directly (replaying a recorded input). */
   public setView(yawRad: number, pitchRad: number): void {
     this.yawRad = yawRad;
     this.pitchRad = pitchRad;
+    this.lookYawDelta = 0;
   }
 
   public reset(position: Vector3, yawDeg: number): void {
     this.position.copy(position);
     this.velocity.set(0, 0, 0);
     this.surfContactGraceTicks = 0;
-    this.surfContactNormal.set(0, 1, 0);
     this.yawRad = MathUtils.degToRad(yawDeg);
     this.pitchRad = 0;
     this.setDuckAmount(0);
     this.viewEase = 0;
     this.strafeStats.reset();
     this.statsYawRad = this.yawRad;
+    this.snapPresentation();
   }
 
   public applyLookDelta(deltaX: number, deltaY: number, sensitivity: number): void {
-    const yawScale = 0.0022 * sensitivity;
-    const pitchScale = 0.0022 * sensitivity;
-    this.yawRad -= deltaX * yawScale;
-    this.pitchRad -= deltaY * pitchScale;
+    const scale = 0.0022 * sensitivity;
+    this.lookYawDelta = -deltaX * scale;
+    this.yawRad += this.lookYawDelta;
+    this.pitchRad -= deltaY * scale;
     this.pitchRad = MathUtils.clamp(this.pitchRad, MathUtils.degToRad(-89), MathUtils.degToRad(89));
   }
 
-  public tick(dt: number, input: MoveInput, world: CollisionAdapter): void {
+  /** after a jump in position or view there is nothing to blend from */
+  private snapPresentation(): void {
+    this.previousFeet.copy(this.position);
+    this.previousEyeHeight = this.getEyeHeight();
+    this.lookYawDelta = 0;
+  }
+
+  /**
+   * lookFraction is how much of the last applyLookDelta had happened by the end of this
+   * tick. a slow frame runs several ticks after one mouse read, and strafing all of them at
+   * the final yaw gains less speed than turning through them, so low fps used to strafe worse.
+   */
+  public tick(dt: number, input: MoveInput, world: CollisionAdapter, lookFraction = 1): void {
+    this.previousFeet.copy(this.position);
+    this.previousEyeHeight = this.getEyeHeight();
+    const yawRad = this.yawRad - this.lookYawDelta * (1 - lookFraction);
     const speedBefore = horizontalLength(this.velocity);
-    const wish = this.computeWish(input);
+    const wish = this.computeWish(input, yawRad);
     let groundProbe = world.queryGround(this.position, this.hull, GROUND_PROBE_DIST);
     let mode = this.pickMode(groundProbe);
     if (mode === 'ground' && groundProbe && this.isOffGround(groundProbe)) {
       mode = 'air';
     }
-    let activeSurfNormal = this.getSurfNormalFromProbe(groundProbe);
+    const activeSurfNormal = this.getSurfNormalFromProbe(groundProbe);
     const walkableAngle = this.getWalkableAngleDeg();
-    const hasWalkableProbe = groundProbe !== null && groundProbe.slopeAngleDeg <= walkableAngle;
-    if (!activeSurfNormal && this.surfContactGraceTicks > 0 && !hasWalkableProbe) {
-      activeSurfNormal = this.surfContactNormal.clone();
-      mode = 'surf';
-    }
-    if (
-      mode === 'ground'
-      && this.surfContactGraceTicks > 0
-      && groundProbe
-      && horizontalLength(this.velocity) > SURF_EDGE_OVERRIDE_MIN_SPEED
-      && groundProbe.slopeAngleDeg >= SURF_EDGE_GROUND_OVERRIDE_MIN_ANGLE_DEG
-    ) {
-      mode = 'surf';
-      activeSurfNormal = activeSurfNormal ?? this.surfContactNormal.clone();
-    }
-    const preserveLaunchFromSurf =
-      mode === 'ground'
-      && this.surfContactGraceTicks > 0
-      && groundProbe !== null
-      && groundProbe.slopeAngleDeg <= walkableAngle + 1
-      && horizontalLength(this.velocity) > Math.max(SURF_EDGE_LAUNCH_MIN_SPEED, this.getMaxSpeed() * 0.9)
-      && this.velocity.y <= 0.9;
-    if (preserveLaunchFromSurf) {
-      mode = 'air';
+    const jumpRequested =
+      this.cvars.sv_bhop_enabled && (input.jumpPressed || (this.cvars.sv_autobhop_enabled && input.jumpHeld));
+    // coming off a ramp onto a floor the ramp speed is kept for the grace ticks instead
+    // of going to friction. a jump is a normal hop off that floor and doesn't wait for it
+    if (mode === 'ground' && groundProbe && this.surfContactGraceTicks > 0 && !jumpRequested) {
+      const horizontalSpeed = horizontalLength(this.velocity);
+      const slopedFloor =
+        groundProbe.slopeAngleDeg >= SURF_EDGE_GROUND_OVERRIDE_MIN_ANGLE_DEG
+        && horizontalSpeed > SURF_EDGE_OVERRIDE_MIN_SPEED;
+      const launching =
+        horizontalSpeed > Math.max(SURF_EDGE_LAUNCH_MIN_SPEED, this.getMaxSpeed() * 0.9)
+        && this.velocity.y <= 0.9;
+      if (slopedFloor || launching) {
+        mode = 'air';
+      }
     }
     if (mode === 'ground' && groundProbe && groundProbe.distance > GROUND_CONTACT_EPS) {
       // ground mode skips gravity, so the feet go onto the floor the probe found
@@ -225,8 +235,6 @@ export class MovementController {
     let frictionApplied = false;
     let contactPoint = groundProbe?.position.clone() ?? null;
 
-    const jumpRequested =
-      this.cvars.sv_bhop_enabled && (input.jumpPressed || (this.cvars.sv_autobhop_enabled && input.jumpHeld));
     // autobhop is for landing hops. on a surf ramp only a fresh press jumps, holding
     // it would re-apply the impulse on every tick the ramp is still under you
     const surfJump = mode === 'surf' && this.cvars.sv_bhop_enabled && input.jumpPressed;
@@ -292,9 +300,8 @@ export class MovementController {
       this.velocity.y -= this.cvars.sv_gravity * dt * 0.5;
     }
 
-    const preSlideVelocity = this.velocity.clone();
     const collisionSpeedBefore = this.velocity.length();
-    const slideResult = this.slideMove(world, dt, mode === 'surf', activeSurfNormal ?? groundProbe?.normal ?? null);
+    const slideResult = this.slideMove(world, dt, mode === 'surf' ? activeSurfNormal : null);
     let collisionSpeedAfter = this.velocity.length();
     const dropWarnRatio = 0.5;
     let collisionDropWarn = collisionSpeedBefore > 0.2 && collisionSpeedAfter < collisionSpeedBefore * dropWarnRatio;
@@ -307,48 +314,15 @@ export class MovementController {
     const surfFromProbe = this.getSurfNormalFromProbe(groundProbe);
     const surfFromCollision = slideResult.surfCollisionNormal
       ?? this.getSurfNormalFromNormal(slideResult.lastCollisionNormal);
-    const fallbackSurfFromMode =
-      mode === 'surf'
-      && activeSurfNormal
-      && slideResult.lastCollisionNormal !== null
-      && Math.abs(slideResult.lastCollisionNormal.y) < 0.45;
-    const surfNormal =
-      surfFromProbe
-      ?? surfFromCollision
-      ?? (fallbackSurfFromMode && activeSurfNormal ? activeSurfNormal.clone() : null);
+    const surfNormal = surfFromProbe ?? surfFromCollision;
     if (surfNormal) {
-      this.surfContactNormal.copy(surfNormal);
       this.surfContactGraceTicks = SURF_CONTACT_GRACE_TICKS;
       this.clipIntoPlane(surfNormal);
       this.removeIntoRamp(surfNormal);
-      this.recoverSurfEdgeSpeed(preSlideVelocity, surfNormal, collisionSpeedBefore);
       collisionSpeedAfter = this.velocity.length();
       collisionDropWarn = collisionSpeedBefore > 0.2 && collisionSpeedAfter < collisionSpeedBefore * dropWarnRatio;
-    } else if (
-      this.surfContactGraceTicks > 0
-      && collisionDropWarn
-      && slideResult.lastCollisionNormal !== null
-      && Math.abs(slideResult.lastCollisionNormal.y) < 0.35
-    ) {
-      this.recoverSurfEdgeSpeed(preSlideVelocity, this.surfContactNormal, collisionSpeedBefore);
-      collisionSpeedAfter = this.velocity.length();
-      collisionDropWarn = collisionSpeedBefore > 0.2 && collisionSpeedAfter < collisionSpeedBefore * dropWarnRatio;
-      this.surfContactGraceTicks = Math.max(0, this.surfContactGraceTicks - 1);
     } else if (this.surfContactGraceTicks > 0) {
-      const maintainGraceOnEdgeWall =
-        slideResult.lastCollisionNormal !== null
-        && Math.abs(slideResult.lastCollisionNormal.y) < 0.25
-        && horizontalLength(this.velocity) > SURF_EDGE_OVERRIDE_MIN_SPEED;
-      if (!maintainGraceOnEdgeWall) {
-        this.surfContactGraceTicks -= 1;
-      }
-    }
-    if (
-      slideResult.lastCollisionNormal !== null
-      && Math.abs(slideResult.lastCollisionNormal.y) < 0.25
-      && horizontalLength(this.velocity) > SURF_EDGE_OVERRIDE_MIN_SPEED
-    ) {
-      this.surfContactGraceTicks = Math.max(this.surfContactGraceTicks, 2);
+      this.surfContactGraceTicks -= 1;
     }
 
     const preserveRampLaunch =
@@ -403,8 +377,8 @@ export class MovementController {
     );
 
     // yaw can come from applyLookDelta or setView, so diff against last tick's yaw
-    const yawDelta = this.yawRad - this.statsYawRad;
-    this.statsYawRad = this.yawRad;
+    const yawDelta = yawRad - this.statsYawRad;
+    this.statsYawRad = yawRad;
     this.strafeStats.record({
       mode: accelMode,
       jumped,
@@ -442,10 +416,6 @@ export class MovementController {
     this.velocity.copy(velocity);
   }
 
-  public setFeetPosition(position: Vector3): void {
-    this.position.copy(position);
-  }
-
   /** live eye height above the feet, blends down to 1.17 m (46 u) while crouched */
   public getEyeHeight(): number {
     return this.eyeHeightAt(this.duckAmount) + this.viewEase;
@@ -458,6 +428,20 @@ export class MovementController {
 
   public getCameraPosition(): Vector3 {
     return this.position.clone().addScaledVector(UP, this.getEyeHeight());
+  }
+
+  /**
+   * where to draw the feet `alpha` (0..1) of the way from the tick before to the last one.
+   * frames and ticks don't line up, so drawing the last tick as is moves the view zero,
+   * one or two ticks per frame, which reads as judder. render only.
+   */
+  public getRenderFeet(alpha: number, out: Vector3): Vector3 {
+    return out.lerpVectors(this.previousFeet, this.position, alpha);
+  }
+
+  /** eye height that goes with getRenderFeet */
+  public getRenderEyeHeight(alpha: number): number {
+    return MathUtils.lerp(this.previousEyeHeight, this.getEyeHeight(), alpha);
   }
 
   public getYawRad(): number {
@@ -490,9 +474,9 @@ export class MovementController {
     };
   }
 
-  private computeWish(input: MoveInput): { wishDir: Vector3; wishSpeed: number } {
-    const forward = new Vector3(-Math.sin(this.yawRad), 0, -Math.cos(this.yawRad));
-    const right = new Vector3(Math.cos(this.yawRad), 0, -Math.sin(this.yawRad));
+  private computeWish(input: MoveInput, yawRad: number): { wishDir: Vector3; wishSpeed: number } {
+    const forward = new Vector3(-Math.sin(yawRad), 0, -Math.cos(yawRad));
+    const right = new Vector3(Math.cos(yawRad), 0, -Math.sin(yawRad));
 
     const wishVel = new Vector3()
       .addScaledVector(forward, input.forwardMove)
@@ -643,7 +627,6 @@ export class MovementController {
   private slideMove(
     world: CollisionAdapter,
     dt: number,
-    surfingTick: boolean,
     surfNormal: Vector3 | null,
   ): { lastCollisionNormal: Vector3 | null; surfCollisionNormal: Vector3 | null } {
     const planes: Vector3[] = [];
@@ -674,76 +657,6 @@ export class MovementController {
         if (!surfCollisionNormal || collisionSurfNormal.y < surfCollisionNormal.y) {
           surfCollisionNormal = collisionSurfNormal.clone();
         }
-      }
-
-      const surfGraceEdgeCollision =
-        collisionSurfNormal === null
-        && this.surfContactGraceTicks > 0
-        && Math.abs(hitNormal.y) < 0.28
-        && this.velocity.dot(hitNormal) < -0.02
-        && horizontalLength(this.velocity) > SURF_EDGE_OVERRIDE_MIN_SPEED;
-      const surfThisCollision = surfingTick || collisionSurfNormal !== null || surfGraceEdgeCollision;
-
-      if (surfThisCollision) {
-        const preCollisionVelocity = this.velocity.clone();
-        const normal = (
-          surfNormal
-          ?? collisionSurfNormal
-          ?? (surfGraceEdgeCollision ? this.surfContactNormal : null)
-          ?? hitNormal
-        ).clone().normalize();
-        this.velocity.copy(clipVelocity(this.velocity, normal, this.cvars.overbounce));
-        this.removeIntoRamp(normal);
-        if (surfGraceEdgeCollision) {
-          this.velocity.copy(clipVelocity(this.velocity, hitNormal, this.cvars.overbounce));
-          const intoWall = this.velocity.dot(hitNormal);
-          if (intoWall < 0) {
-            this.velocity.addScaledVector(hitNormal, -intoWall);
-          }
-
-          // Keep edge contacts slippery: preserve most tangential speed on the edge crease
-          // so touching ramp lips doesn't feel like glue.
-          const edgeSlip = MathUtils.clamp(this.cvars.sv_surf_edge_slip, 0, 1);
-          const preSpeed = preCollisionVelocity.length();
-          const minKeptSpeed = preSpeed * edgeSlip;
-          if (minKeptSpeed > 1e-4) {
-            const edgeDir = new Vector3().crossVectors(hitNormal, normal);
-            if (edgeDir.lengthSq() > 1e-8) {
-              edgeDir.normalize();
-              if (preCollisionVelocity.dot(edgeDir) < 0) {
-                edgeDir.negate();
-              }
-            }
-
-            const currentSpeed = this.velocity.length();
-            if (currentSpeed < minKeptSpeed) {
-              if (this.velocity.lengthSq() > 1e-8) {
-                this.velocity.setLength(minKeptSpeed);
-              } else if (edgeDir.lengthSq() > 1e-8) {
-                this.velocity.copy(edgeDir.multiplyScalar(minKeptSpeed));
-              } else {
-                this.velocity.copy(preCollisionVelocity);
-                if (this.velocity.lengthSq() > 1e-8) {
-                  this.velocity.setLength(minKeptSpeed);
-                }
-              }
-            }
-          }
-
-          // Small depenetration bias away from the lip keeps controller from re-hitting the exact edge.
-          this.position.addScaledVector(hitNormal, this.hull.radius * 0.06);
-        }
-
-        const fraction = MathUtils.clamp(trace.fraction, 0, 1);
-        if (fraction <= 1e-5) {
-          if (this.velocity.lengthSq() > 1e-8) {
-            this.position.addScaledVector(this.velocity, Math.min(remainingTime, dt) * 0.25);
-          }
-          remainingTime *= 0.5;
-        } else {
-          remainingTime *= 1 - fraction;
-        }
-        continue;
       }
 
       let isDuplicatePlane = false;
@@ -824,10 +737,9 @@ export class MovementController {
       lastCollisionNormal = resolved.normal.clone();
     }
 
-    if (surfingTick) {
-      const normal = surfNormal ?? resolved.normal;
-      this.clipIntoPlane(normal);
-      this.removeIntoRamp(normal);
+    if (surfNormal) {
+      this.clipIntoPlane(surfNormal);
+      this.removeIntoRamp(surfNormal);
     }
 
     return { lastCollisionNormal, surfCollisionNormal };
@@ -945,56 +857,6 @@ export class MovementController {
 
   private getWalkableAngleDeg(): number {
     return Math.min(WALKABLE_MAX_ANGLE_DEG, this.cvars.surf_min_angle_deg - WALKABLE_EPS);
-  }
-
-  private recoverSurfEdgeSpeed(previousVelocity: Vector3, surfNormal: Vector3, speedBeforeCollision: number): void {
-    const currentSpeed = this.velocity.length();
-    const previousHorizontal = horizontalLength(previousVelocity);
-    const currentHorizontal = horizontalLength(this.velocity);
-    const previousPlanar = this.speedOnPlane(previousVelocity, surfNormal);
-    const currentPlanar = this.speedOnPlane(this.velocity, surfNormal);
-
-    const totalDrop = speedBeforeCollision > 1e-4 && currentSpeed < speedBeforeCollision * 0.6;
-    const horizontalDrop = previousHorizontal > 0.5 && currentHorizontal < previousHorizontal * 0.6;
-    const planarDrop = previousPlanar > 0.5 && currentPlanar < previousPlanar * 0.65;
-    if (!totalDrop && !horizontalDrop && !planarDrop) {
-      return;
-    }
-
-    const rescuedVelocity = clipVelocity(previousVelocity, surfNormal, this.cvars.overbounce);
-    const into = rescuedVelocity.dot(surfNormal);
-    if (into < 0) {
-      rescuedVelocity.addScaledVector(surfNormal, -into);
-    }
-
-    const rescuedPlanar = this.speedOnPlane(rescuedVelocity, surfNormal);
-    if (rescuedPlanar <= 1e-4) {
-      return;
-    }
-
-    const keepRatio = MathUtils.clamp(this.cvars.sv_surf_edge_slip, 0, 1);
-    const targetPlanarSpeed = Math.max(currentPlanar, previousPlanar * keepRatio);
-    if (targetPlanarSpeed > rescuedPlanar) {
-      const scale = targetPlanarSpeed / rescuedPlanar;
-      rescuedVelocity.multiplyScalar(scale);
-    }
-
-    const rescuedSpeed = rescuedVelocity.length();
-    if (rescuedSpeed <= currentSpeed + 0.03) {
-      return;
-    }
-
-    const maxAllowedSpeed = Math.max(currentSpeed, speedBeforeCollision * 0.99);
-    if (rescuedSpeed > maxAllowedSpeed && maxAllowedSpeed > 1e-4) {
-      rescuedVelocity.setLength(maxAllowedSpeed);
-    }
-
-    this.velocity.copy(rescuedVelocity);
-  }
-
-  private speedOnPlane(velocity: Vector3, normal: Vector3): number {
-    const into = velocity.dot(normal);
-    return velocity.clone().addScaledVector(normal, -into).length();
   }
 
   private upwardNormal(normal: Vector3): Vector3 {

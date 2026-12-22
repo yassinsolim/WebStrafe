@@ -49,7 +49,7 @@ describe('per-map cvars', () => {
         "sv_bhop_enabled": "yes",
         "sv_cheats": 1,
         "sv_gravity": 1e9,
-        "sv_surf_edge_slip": 1.5,
+        "overbounce": 3,
         "__proto__": { "sv_gravity": 0 }
       }`),
       sv_jump_impulse: Number.NaN,
@@ -60,6 +60,7 @@ describe('per-map cvars', () => {
     expect(result.applied).toEqual({ sv_airaccelerate: 150, sv_autobhop_enabled: false });
     expect([...result.rejected].sort()).toEqual([
       '__proto__',
+      'overbounce',
       'surf_friction',
       'sv_bhop_enabled',
       'sv_cheats',
@@ -67,7 +68,6 @@ describe('per-map cvars', () => {
       'sv_gravity',
       'sv_jump_impulse',
       'sv_maxspeed',
-      'sv_surf_edge_slip',
     ]);
     expect(mc.getCvars()).toEqual({ ...defaultCvars, sv_airaccelerate: 150, sv_autobhop_enabled: false });
     expect(({} as Record<string, unknown>).sv_gravity).toBeUndefined();
