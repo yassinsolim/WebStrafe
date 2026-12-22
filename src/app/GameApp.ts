@@ -99,6 +99,7 @@ import { loadSelectedMapId, saveSelectedMapId } from '../world/MapSelectionStore
 import { groundResolvedSpawn, type ResolvedSpawn } from '../world/SpawnResolver';
 import { resolveRunGoal, type GoalPad } from '../world/RunGoal';
 import { MapEnvironment } from '../world/MapEnvironment';
+import { disposeLoadedMap } from '../world/disposeMap';
 import { MapTriggers } from '../world/MapTriggers';
 import { SurfaceProbe } from '../world/SurfaceProbe';
 import { listMetaSpawns, pickSpawnAwayFrom, resolveBotAnchor } from '../world/SpawnPoints';
@@ -250,6 +251,8 @@ export class GameApp {
   private selectedMapId = '';
   private loadedMap: LoadedMap | null = null;
   private loadedMapRoot: Group | null = null;
+  /** the newest map's shader compile; a replaced map is only disposed once it settles */
+  private shaderPrecompile: Promise<void> = Promise.resolve();
   private readonly mapEnvironment: MapEnvironment;
   private mapTriggers: MapTriggers | null = null;
   /** every authored spawn seated on the collision, spawns[0] first */
@@ -592,6 +595,10 @@ export class GameApp {
       clearTimeout(this.deathPresentationTimer);
       this.deathPresentationTimer = null;
     }
+    if (this.respawnFallbackTimer !== null) {
+      clearTimeout(this.respawnFallbackTimer);
+      this.respawnFallbackTimer = null;
+    }
     this.multiplayer.disconnect();
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('keydown', this.onGlobalKeyDown);
@@ -600,6 +607,14 @@ export class GameApp {
     this.input.dispose();
     this.surf.dispose();
     this.boardsPanel?.dispose();
+    this.playerCharacter?.dispose();
+    this.surfaceProbe?.dispose();
+    this.viewmodelProbe.dispose();
+    this.mapEnvironment.dispose();
+    if (this.loadedMap) {
+      disposeLoadedMap(this.loadedMap);
+      this.loadedMap = null;
+    }
     this.pipeline.dispose();
     this.renderer.dispose();
     this.combatEffects?.dispose();
@@ -977,18 +992,21 @@ export class GameApp {
     };
 
     try {
-      this.loadedMap =
+      const map =
         source.kind === 'builtin'
           ? await this.mapLoader.loadManifestEntry(source.entry, reporter)
           : await this.mapLoader.loadCustomMap(source.record, reporter);
 
       if (loadToken !== this.currentLoadToken) {
+        // a newer load won: loadedMap has to keep naming the map that is on screen
+        disposeLoadedMap(map);
         return;
       }
 
-      this.activateLoadedMap(this.loadedMap);
+      this.activateLoadedMap(map);
       // compile the map's shaders behind the loading screen, not in the first frames of play
-      await this.precompileShaders();
+      this.shaderPrecompile = this.precompileShaders();
+      await this.shaderPrecompile;
       if (loadToken !== this.currentLoadToken) {
         return;
       }
@@ -1080,8 +1098,15 @@ export class GameApp {
   }
 
   private activateLoadedMap(map: LoadedMap): void {
+    const previous = this.loadedMap;
+    this.loadedMap = map;
     if (this.loadedMapRoot) {
       this.worldScene.remove(this.loadedMapRoot);
+    }
+    if (previous && previous !== map) {
+      // three polls the programs of materials it is still compiling, so a superseded
+      // precompile has to finish before the map it was compiling goes away
+      void this.shaderPrecompile.then(() => disposeLoadedMap(previous));
     }
 
     const root = new Group();
@@ -2727,6 +2752,7 @@ export class GameApp {
         health: this.lastLocalHealth,
         surf: this.surf.qaState(),
       }),
+      playMap: (mapId: string) => this.startPlaySession(mapId),
       togglePvp: () => this.surf.togglePvp(performance.now() + 60_000),
       hostArena: () => {
         const sim = (this.multiplayer as unknown as { hostSim?: { arena: { players: Map<string, Record<string, unknown>> } } }).hostSim;

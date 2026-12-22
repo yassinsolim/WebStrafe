@@ -465,6 +465,10 @@ export class MapEnvironment {
 
   /** applies the map's environment (or the default one) and swaps in lightmapped materials */
   public apply(map: LoadedMap | null): void {
+    if (map !== this.map) {
+      // keyed by albedo, so nothing on the new map can reuse the old map's normal maps
+      this.normals.clear();
+    }
     this.map = map;
     const env = resolveEnvironment(map?.meta.environment);
     this.applyResolved(env);
