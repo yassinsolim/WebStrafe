@@ -105,10 +105,15 @@ export class ViewmodelProbe {
     // reuse the shadow map the main pass drew, six more sun renders would cost more than the probe
     const shadowAuto = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;
+    // the game clears by hand, and a texture background doesn't force a clear,
+    // so without this a capture is depth tested against the one before it
+    const autoClear = renderer.autoClear;
+    renderer.autoClear = true;
     for (let face = from; face < to; face += 1) {
       renderer.setRenderTarget(this.cube, face);
       renderer.render(scene, this.cubeCamera.children[face] as Camera);
     }
+    renderer.autoClear = autoClear;
     renderer.shadowMap.autoUpdate = shadowAuto;
     renderer.setRenderTarget(previous, previousFace, previousMip);
   }

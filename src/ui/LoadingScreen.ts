@@ -53,8 +53,15 @@ export class LoadingScreen {
     this.stage = document.createElement('span');
     this.stage.className = 'loading-stage';
     this.progress = div('loading-progress');
+    // the overlay is a live region, a counting percentage would be read out at
+    // every step. the bar carries the number instead
+    this.progress.setAttribute('aria-hidden', 'true');
     status.append(this.stage, this.progress);
     this.bar = div('loading-bar');
+    this.bar.setAttribute('role', 'progressbar');
+    this.bar.setAttribute('aria-label', 'Loading');
+    this.bar.setAttribute('aria-valuemin', '0');
+    this.bar.setAttribute('aria-valuemax', '100');
     this.barFill = div('loading-bar-fill');
     this.bar.appendChild(this.barFill);
     foot.append(status, this.bar);
@@ -96,9 +103,12 @@ export class LoadingScreen {
       this.bar.classList.toggle('is-indeterminate', percent === null);
       if (percent !== null) {
         this.barFill.style.transform = fill;
-        this.progress.textContent = `${Math.round(percent)}%`;
+        const rounded = String(Math.round(Math.max(0, Math.min(100, percent))));
+        this.progress.textContent = `${rounded}%`;
+        this.bar.setAttribute('aria-valuenow', rounded);
       } else {
         this.progress.textContent = '';
+        this.bar.removeAttribute('aria-valuenow');
       }
     }
     if (stage) {

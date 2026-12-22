@@ -12,6 +12,7 @@ import {
 import { ScoreboardTally } from '../hud/ScoreboardTally';
 
 const entry = (overrides: Partial<KillFeedEntry> = {}): KillFeedEntry => ({
+  id: 1,
   killer: 'Nova',
   victim: 'kestrel',
   weaponId: 'awp',

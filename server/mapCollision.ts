@@ -32,11 +32,14 @@ export interface HeadlessMap {
 }
 
 const cache = new Map<string, Promise<HeadlessMap | null>>();
+/** failed ids, oldest first; clients pick the map id, so these can't pile up in the cache */
+const failedIds = new Set<string>();
+const MAX_FAILED_IDS = 32;
 
 /**
  * Loads a map's collision geometry into a Node-side {@link CollisionWorld},
- * resolving its spawn. Cached per map id; a failed load resolves to null (and is
- * cached as null so we don't retry a broken map every tick).
+ * resolving its spawn. Cached per map id; a failed load resolves to null (and
+ * the latest failures are cached as null so we don't retry a broken map every tick).
  */
 export function loadHeadlessMap(mapId: string): Promise<HeadlessMap | null> {
   if (!MAP_ID_REGEX.test(mapId)) {
@@ -44,13 +47,27 @@ export function loadHeadlessMap(mapId: string): Promise<HeadlessMap | null> {
   }
   let entry = cache.get(mapId);
   if (!entry) {
-    entry = loadUncached(mapId).catch((error) => {
-      console.warn(`[bots] failed to load collision for map "${mapId}":`, error);
-      return null;
-    });
+    entry = loadUncached(mapId)
+      .catch((error) => {
+        console.warn(`[bots] failed to load collision for map "${mapId}":`, error);
+        return null;
+      })
+      .then((map) => {
+        if (!map) rememberFailure(mapId);
+        return map;
+      });
     cache.set(mapId, entry);
   }
   return entry;
+}
+
+function rememberFailure(mapId: string): void {
+  failedIds.add(mapId);
+  if (failedIds.size <= MAX_FAILED_IDS) return;
+  const oldest = failedIds.values().next().value;
+  if (oldest === undefined) return;
+  failedIds.delete(oldest);
+  cache.delete(oldest);
 }
 
 async function loadUncached(mapId: string): Promise<HeadlessMap | null> {
