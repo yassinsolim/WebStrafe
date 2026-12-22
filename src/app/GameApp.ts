@@ -19,8 +19,6 @@ import {
   Vector3,
   WebGLRenderTarget,
   WebGLRenderer,
-  type Camera,
-  type Texture,
 } from 'three';
 import { InputManager } from '../core/InputManager';
 import { FixedInputActionBuffer } from '../core/FixedInputActionBuffer';
@@ -1069,46 +1067,50 @@ export class GameApp {
     }
   }
 
-  /** parallel shader compile where the browser supports it, a failure just means compiling on first draw */
+  /**
+   * everything play draws, compiled (in parallel where the browser can) and drawn
+   * once while the loading screen still covers the canvas. a failure just means
+   * compiling on first draw
+   */
   private async precompileShaders(): Promise<void> {
     this.pipeline.clearWarmup();
-    const retain = (scene: Scene, camera: Camera) => this.pipeline.warmUp(scene, camera);
     try {
       const auto = (this.shot?.quality ?? this.settings.graphicsQuality) === 'auto';
       if (auto && this.quality.level !== 'low') {
         const fallback = resolveQuality('low', null, this.settings.graphics);
-        const env = this.mapEnvironment.getResolved();
-        const lighting = (environment: Texture | null) => ({
-          environment,
-          environmentIntensity: env.envIntensity,
-          sunDirection: env.sunDirection,
-          sunColor: env.sunColor,
-          sunIntensity: env.sunIntensity,
-          sunVisibility: 1,
-          hemiSky: env.hemiSky,
-          hemiGround: env.hemiGround,
-          hemiIntensity: env.hemiIntensity,
-        });
         try {
           this.mapEnvironment.setQuality(fallback);
-          this.viewmodelRenderer.syncWorldLighting(lighting(null));
-          await this.remotePlayers.warmUp(this.renderer, this.worldScene, this.worldCamera, retain);
-          await this.pipeline.warmUp(this.worldScene, this.worldCamera);
-          await this.pipeline.warmUp(this.viewmodelRenderer.scene, this.viewmodelRenderer.camera);
+          await this.warmUpScenes(fallback);
           await this.pipeline.warmUpComposite(fallback);
         } finally {
           this.mapEnvironment.setQuality(this.quality);
-          this.viewmodelRenderer.syncWorldLighting(lighting(this.quality.reflections ? this.mapEnvironment.getEnvironmentTexture() : null));
         }
       }
-      await this.remotePlayers.warmUp(this.renderer, this.worldScene, this.worldCamera, retain);
-      await this.renderer.compileAsync(this.worldScene, this.worldCamera);
-      await this.renderer.compileAsync(this.viewmodelRenderer.scene, this.viewmodelRenderer.camera);
+      await this.warmUpScenes(this.quality);
       await this.pipeline.warmUpComposite(this.pipeline.getPreset());
+      // texture uploads, the shadow map and the ao and bloom passes only happen in a real draw
+      this.mapEnvironment.update(0, this.worldCamera);
+      this.pipeline.render(this.worldScene, this.worldCamera, this.viewmodelRenderer.scene, this.viewmodelRenderer.camera);
     } catch (error) {
       // eslint-disable-next-line no-console
       console.warn('[GameApp] shader precompile failed, compiling on first draw', error);
     }
+  }
+
+  /** the world and viewmodel with everything play adds to them later: other players and shot effects */
+  private async warmUpScenes(preset: QualityPreset): Promise<void> {
+    const probes = this.remotePlayers.createWarmUpProbes();
+    const effects = this.combatEffects?.createWarmUpObjects();
+    try {
+      await this.pipeline.warmUp(this.worldScene, this.worldCamera, [...(probes?.objects ?? []), ...(effects?.world ?? [])]);
+    } finally {
+      probes?.dispose();
+    }
+    // which lights the viewmodel gets decides its shaders, and they depend on a probe of
+    // the world from the spawn. the frame loop overwrites this, so set it right before the compile
+    this.updateCameras(0, { x: 0, y: 0 });
+    this.syncViewmodelLighting(0, preset, true);
+    await this.pipeline.warmUp(this.viewmodelRenderer.scene, this.viewmodelRenderer.camera, effects?.overlay);
   }
 
   private activateLoadedMap(map: LoadedMap): void {
@@ -2087,7 +2089,12 @@ export class GameApp {
    * eye (the sky capture on low), sun direction and color, and a sun ray from
    * the eye so standing in a shadow darkens them
    */
-  private syncViewmodelLighting(dt: number): void {
+  private syncViewmodelLighting(
+    dt: number,
+    preset = this.quality,
+    // only refresh the probe while the viewmodel is on screen
+    capture = this.playing && this.debugCameraMode === 'firstPerson',
+  ): void {
     const env = this.mapEnvironment.getResolved();
     const sun = this.mapEnvironment.getSunLight();
     let target = 1;
@@ -2099,9 +2106,8 @@ export class GameApp {
     this.viewmodelSunVisibility += (target - this.viewmodelSunVisibility) * (1 - Math.exp(-dt / 0.12));
     const hemi = this.mapEnvironment.getHemisphereLight();
     let environment = this.mapEnvironment.getEnvironmentTexture();
-    if (this.loadedMap && this.quality.viewmodelProbe) {
-      // only refresh while the viewmodel is on screen
-      if (this.playing && this.debugCameraMode === 'firstPerson') {
+    if (this.loadedMap && preset.viewmodelProbe) {
+      if (capture) {
         this.viewmodelProbe.update(this.worldScene, this.worldCamera.position, dt);
       }
       environment = this.viewmodelProbe.getTexture() ?? environment;

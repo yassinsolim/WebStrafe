@@ -214,6 +214,18 @@ function hdr(hex: number, intensity: number): Color {
   return new Color(hex).multiplyScalar(intensity);
 }
 
+function flashMaterial(color: Color, map: DataTexture): SpriteMaterial {
+  return new SpriteMaterial({
+    color,
+    map,
+    transparent: true,
+    opacity: 1,
+    blending: AdditiveBlending,
+    depthWrite: false,
+    depthTest: true,
+  });
+}
+
 /** Weapon-authored world feedback with deterministic expiry and disposal. */
 export class CombatEffects {
   private readonly active: ActiveEffect[] = [];
@@ -240,6 +252,26 @@ export class CombatEffects {
   public setQuality(preset: QualityPreset): void {
     this.density = preset.effectDensity;
     this.decals?.setMaxDecals(preset.maxDecals);
+  }
+
+  /**
+   * one of everything a shot draws, for the loading screen's shader compile. effect
+   * materials live as long as their shot, so without a compiled copy that stays
+   * around, every lone shot links its programs again. never drawn, nothing to dispose.
+   */
+  public createWarmUpObjects(): { world: Object3D[]; overlay: Object3D[] } {
+    const origin = new Vector3();
+    const color = new Color();
+    return {
+      world: [
+        new TracerRibbon({ core: color, glow: color, width: 1, minPixels: 1, resolution: this.resolution }),
+        new ParticleBurst(origin, [], SPARKS),
+        new ParticleBurst(origin, [], DEBRIS),
+        new Sprite(flashMaterial(color, this.flashTexture)),
+        ...(this.decals ? [this.decals.createMesh()] : []),
+      ],
+      overlay: [new Sprite(flashMaterial(color, this.flashTexture))],
+    };
   }
 
   /** drawing buffer size, so tracer widths are right in pixels */
@@ -433,27 +465,11 @@ export class CombatEffects {
   private spawnMuzzle(request: ShotEffectRequest, direction: Vector3, profile: ShotEffectProfile): void {
     const group = new Group();
     const remote = request.remote === true;
-    const coreMaterial = new SpriteMaterial({
-      color: hdr(profile.flashColor, profile.flashIntensity),
-      map: this.flashTexture,
-      transparent: true,
-      opacity: 1,
-      blending: AdditiveBlending,
-      depthWrite: false,
-      depthTest: true,
-    });
+    const coreMaterial = flashMaterial(hdr(profile.flashColor, profile.flashIntensity), this.flashTexture);
     coreMaterial.rotation = this.random() * Math.PI * 2;
     const core = new Sprite(coreMaterial);
     this.puffTexture ??= createPuffTexture();
-    const glowMaterial = new SpriteMaterial({
-      color: hdr(profile.flashColor, profile.flashIntensity * 0.22),
-      map: this.puffTexture,
-      transparent: true,
-      opacity: 1,
-      blending: AdditiveBlending,
-      depthWrite: false,
-      depthTest: true,
-    });
+    const glowMaterial = flashMaterial(hdr(profile.flashColor, profile.flashIntensity * 0.22), this.puffTexture);
     const glow = new Sprite(glowMaterial);
     group.add(glow, core);
     // Local muzzle feedback belongs to the first-person layer. A world-space
@@ -717,15 +733,7 @@ export class CombatEffects {
     // a hot pop where the round lands, a little bigger far away so it reads
     // next to the crosshair, capped so a long miss never becomes a billboard
     const scale = Math.min(0.42, Math.max(profile.impactScale, distance * 0.0045));
-    const material = new SpriteMaterial({
-      color: hdr(profile.impactColor, 5),
-      map: this.flashTexture,
-      transparent: true,
-      opacity: 1,
-      blending: AdditiveBlending,
-      depthWrite: false,
-      depthTest: true,
-    });
+    const material = flashMaterial(hdr(profile.impactColor, 5), this.flashTexture);
     material.rotation = this.random() * Math.PI * 2;
     const flash = new Sprite(material);
     flash.position.copy(request.to).addScaledVector(normal, 0.03);
@@ -769,15 +777,7 @@ export class CombatEffects {
     if (distance < 1e-5) return;
     incoming.multiplyScalar(1 / distance);
 
-    const material = new SpriteMaterial({
-      color: hdr(profile.impactColor, 4),
-      map: this.flashTexture,
-      transparent: true,
-      opacity: 1,
-      blending: AdditiveBlending,
-      depthWrite: false,
-      depthTest: true,
-    });
+    const material = flashMaterial(hdr(profile.impactColor, 4), this.flashTexture);
     material.rotation = this.random() * Math.PI * 2;
     const spark = new Sprite(material);
     const backstep = Math.min(0.32, Math.max(0.12, distance * 0.025));

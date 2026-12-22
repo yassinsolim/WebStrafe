@@ -1,9 +1,6 @@
 import {
   Bone,
   BoxGeometry,
-  type Camera,
-  type Scene,
-  type WebGLRenderer,
   Euler,
   Group,
   MathUtils,
@@ -107,26 +104,24 @@ export class RemotePlayersRenderer {
   }
 
   /**
-   * compiles the armor shader against the real scene (lights, fog, environment)
-   * behind a loading screen, so the first player who shows up doesn't cost a
-   * visible stall. no-op until load() finished.
+   * a dressed character per skin holding a knife, for the loading screen's shader
+   * compile, so the first player who shows up doesn't cost a visible stall. null
+   * until load() finished.
    */
-  public async warmUp(renderer: WebGLRenderer, scene: Scene, camera: Camera, retain?: (scene: Scene, camera: Camera) => Promise<void>): Promise<void> {
-    if (!this.loaded || !this.library) return;
-    for (const skin of ['kit', ...this.library.skins.keys()] as const) {
-      const probe = createCharacterSync(this.library, { ...defaultLook('terrorist'), skin, tag: 'WARM' }, 'terrorist', { pose: 'none', lod: 0 });
+  public createWarmUpProbes(): { objects: Object3D[]; dispose(): void } | null {
+    const library = this.library;
+    if (!this.loaded || !library) return null;
+    const probes = (['kit', ...library.skins.keys()] as const).map((skin) => {
+      const probe = createCharacterSync(library, { ...defaultLook('terrorist'), skin, tag: 'WARM' }, 'terrorist', { pose: 'none', lod: 0 });
       if (probe.rig) attachKnifeModel(probe.rig.rightWeaponHand, this.knifeTemplate);
-      probe.root.position.set(0, -1000, 0);
-      scene.add(probe.root);
-      try {
-        if (retain) await retain(scene, camera);
-        else await renderer.compileAsync(scene, camera);
-      } catch {
-        // older drivers without parallel compile just compile on first draw
-      } finally {
-        probe.dispose();
-      }
-    }
+      return probe;
+    });
+    return {
+      objects: probes.map((probe) => probe.root),
+      dispose: () => {
+        for (const probe of probes) probe.dispose();
+      },
+    };
   }
 
   public update(dt: number, localNowMs = performance.now()): void {

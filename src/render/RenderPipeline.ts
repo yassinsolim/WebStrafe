@@ -14,6 +14,7 @@ import {
   WebGLRenderTarget,
   type Camera,
   type Material,
+  type Object3D,
   type PerspectiveCamera,
   type Texture,
   type WebGLRenderer,
@@ -23,6 +24,12 @@ import { Bloom } from './Bloom';
 import { DEFAULT_GRADE, GRADE_GLSL, whiteBalanceGains, type ColorGrade } from './grade';
 import { QUALITY_PRESETS, type QualityPreset } from './quality';
 import { Ssao } from './Ssao';
+
+type Drawable = Object3D & { material: Material | Material[] };
+
+function isDrawable(node: Object3D): node is Drawable {
+  return 'material' in node && node.material !== undefined;
+}
 
 const VERTEX = /* glsl */ `
 varying vec2 vUv;
@@ -171,27 +178,48 @@ export class RenderPipeline {
     return this.grade;
   }
 
-  async warmUp(scene: Scene, camera: Camera): Promise<void> {
+  /**
+   * compiles every material in the scene for the hdr target render() draws into.
+   * three polls the materials until their programs are ready and throws in a timer
+   * when one is disposed meanwhile, so it only ever sees copies owned here. they
+   * stay until clearWarmup(), which keeps the programs alive between uses.
+   * `extras` are in the scene for the compile only: things that show up during play.
+   */
+  async warmUp(scene: Scene, camera: Camera, extras: readonly Object3D[] = []): Promise<void> {
     const generation = this.warmupGeneration;
-    const snapshot = scene.clone(true);
     const copies = new Map<Material, Material>();
-    snapshot.traverse(node => {
-      if (!(node instanceof Mesh)) return;
-      const copy = (source: Material): Material => {
-        let material = copies.get(source);
-        if (!material) {
-          material = source.clone();
-          material.onBeforeCompile = source.onBeforeCompile;
-          material.customProgramCacheKey = source.customProgramCacheKey.bind(source);
-          copies.set(source, material);
-        }
-        return material;
-      };
-      node.material = Array.isArray(node.material) ? node.material.map(copy) : copy(node.material);
-    });
+    const copy = (source: Material): Material => {
+      let material = copies.get(source);
+      if (!material) {
+        material = source.clone();
+        material.onBeforeCompile = source.onBeforeCompile;
+        material.customProgramCacheKey = source.customProgramCacheKey.bind(source);
+        copies.set(source, material);
+      }
+      return material;
+    };
+    const swapped: Array<[Drawable, Material | Material[]]> = [];
+    const target = this.renderer.getRenderTarget();
     let compiled = false;
     try {
-      await this.renderer.compileAsync(snapshot, camera);
+      let ready: Promise<unknown>;
+      try {
+        for (const extra of extras) scene.add(extra);
+        scene.traverse((node) => {
+          if (!isDrawable(node)) return;
+          swapped.push([node, node.material]);
+          node.material = Array.isArray(node.material) ? node.material.map(copy) : copy(node.material);
+        });
+        // the output color space is part of the program, and it differs between a target and the canvas
+        this.renderer.setRenderTarget(this.sceneTarget);
+        // everything that reads the scene happens inside this call, only the polling is async
+        ready = this.renderer.compileAsync(scene, camera);
+      } finally {
+        this.renderer.setRenderTarget(target);
+        for (const [node, material] of swapped) node.material = material;
+        for (const extra of extras) scene.remove(extra);
+      }
+      await ready;
       compiled = true;
     } finally {
       for (const material of copies.values()) {
