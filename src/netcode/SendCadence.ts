@@ -7,6 +7,7 @@
  */
 export class SendCadence {
   private nextDueMs = Number.NaN;
+  private lastSentMs = Number.NaN;
   private intervalMs: number;
 
   constructor(hz: number) {
@@ -23,13 +24,17 @@ export class SendCadence {
 
   /** True when the sample at `tMs` should be transmitted. */
   due(tMs: number): boolean {
-    if (!Number.isFinite(this.nextDueMs)) {
-      this.nextDueMs = tMs + this.intervalMs;
+    // the clock stepped back (callers use wall time): the old due time could be
+    // hours away, start over from here
+    const steppedBack = tMs < this.lastSentMs - this.intervalMs;
+    if (!Number.isFinite(this.nextDueMs) || steppedBack) {
+      this.markSent(tMs);
       return true;
     }
     if (tMs + 0.5 < this.nextDueMs) {
       return false;
     }
+    this.lastSentMs = tMs;
     this.nextDueMs += this.intervalMs;
     // fell far behind (tab was asleep): resync instead of bursting
     if (tMs - this.nextDueMs > this.intervalMs * 2) {
@@ -49,6 +54,7 @@ export class SendCadence {
    * of adding one.
    */
   markSent(tMs: number): void {
+    this.lastSentMs = tMs;
     this.nextDueMs = tMs + this.intervalMs;
   }
 }

@@ -1,4 +1,5 @@
 import type { IncomingHttpHeaders } from 'node:http';
+import { isIPv6 } from 'node:net';
 
 export interface OriginPolicy {
   /** exact origins, e.g. https://strafe.yassin.app */
@@ -49,13 +50,48 @@ export function isOriginAllowed(origin: string | undefined, policy: OriginPolicy
 }
 
 /**
- * Client ip for rate limiting. X-Forwarded-For keeps whatever the client sent
- * in front of the proxy's own entry, so its first value is spoofable. Behind
- * Fly (TRUST_PROXY=fly) the edge sets Fly-Client-IP itself, and behind a
- * Cloudflare Tunnel (TRUST_PROXY=cloudflare) it sets CF-Connecting-IP; those
- * are the only headers worth trusting there.
+ * Client address for rate limiting. An ipv6 client usually owns a whole /64 and
+ * can use a new address for every request, so those count as one client.
  */
 export function clientIp(
+  headers: IncomingHttpHeaders,
+  socketAddress: string | undefined,
+  trustProxy: string | undefined,
+): string {
+  return rateLimitBucket(clientAddress(headers, socketAddress, trustProxy));
+}
+
+function rateLimitBucket(raw: string): string {
+  const address = raw.split('%')[0];
+  if (!isIPv6(address)) {
+    return raw;
+  }
+  // an ipv4 client on a dual-stack socket
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address);
+  if (mapped) {
+    return mapped[1];
+  }
+  const [head, tail] = address.split('::');
+  const groups = head ? head.split(':') : [];
+  if (tail !== undefined) {
+    const end = tail ? tail.split(':') : [];
+    // a dotted ipv4 ending fills two groups
+    const endLength = end.length + (tail.includes('.') ? 1 : 0);
+    while (groups.length + endLength < 8) groups.push('0');
+    groups.push(...end);
+  }
+  const network = groups.slice(0, 4).map((group) => parseInt(group, 16).toString(16));
+  return `${network.join(':')}::/64`;
+}
+
+/**
+ * X-Forwarded-For keeps whatever the client sent in front of the proxy's own
+ * entry, so its first value is spoofable. Behind Fly (TRUST_PROXY=fly) the edge
+ * sets Fly-Client-IP itself, and behind a Cloudflare Tunnel
+ * (TRUST_PROXY=cloudflare) it sets CF-Connecting-IP; those are the only headers
+ * worth trusting there.
+ */
+function clientAddress(
   headers: IncomingHttpHeaders,
   socketAddress: string | undefined,
   trustProxy: string | undefined,

@@ -47,6 +47,9 @@ export function stripMaterialsFromGlb(input: Uint8Array): ArrayBuffer {
     const chunkLength = view.getUint32(offset, true);
     const chunkType = view.getUint32(offset + 4, true);
     const dataStart = offset + 8;
+    if (dataStart + chunkLength > input.byteLength) {
+      throw new Error('GLB chunk runs past the end of the file');
+    }
     const data = input.subarray(dataStart, dataStart + chunkLength);
     if (chunkType === JSON_CHUNK_TYPE) {
       jsonBytes = data;
