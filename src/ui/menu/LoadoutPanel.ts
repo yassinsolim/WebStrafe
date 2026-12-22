@@ -20,7 +20,8 @@ export interface LoadoutPanelCallbacks {
  */
 export class LoadoutPanel {
   private readonly knifeSlot: HTMLDivElement;
-  private readonly grid: HTMLDivElement;
+  private readonly knifeCards = new Map<KnifeId, HTMLButtonElement>();
+  private readonly equippedTag: HTMLSpanElement;
   private readonly finishPicker: FinishPicker;
   private selected: KnifeId | null = null;
 
@@ -42,9 +43,17 @@ export class LoadoutPanel {
     const heading = document.createElement('h3');
     heading.className = 'set-group-title';
     heading.textContent = 'Knives';
-    this.grid = document.createElement('div');
-    this.grid.className = 'knife-grid';
-    section.append(slots, this.finishPicker.element, heading, this.grid);
+    const grid = document.createElement('div');
+    grid.className = 'knife-grid';
+    for (const knife of KNIVES) {
+      const card = this.knifeCard(knife.id, knife.name, knifeDescriptor(knife), knifeSilhouetteMarkup(knife, 'knife-art'));
+      this.knifeCards.set(knife.id, card);
+      grid.appendChild(card);
+    }
+    this.equippedTag = document.createElement('span');
+    this.equippedTag.className = 'knife-card-tag';
+    this.equippedTag.textContent = 'Equipped';
+    section.append(slots, this.finishPicker.element, heading, grid);
     this.render();
   }
 
@@ -101,13 +110,13 @@ export class LoadoutPanel {
 
   private render(): void {
     this.renderKnifeSlot();
-    const cards: HTMLButtonElement[] = KNIVES.map((knife) => this.knifeCard(
-      knife.id,
-      knife.name,
-      knifeDescriptor(knife),
-      knifeSilhouetteMarkup(knife, 'knife-art'),
-    ));
-    this.grid.replaceChildren(...cards);
+    for (const [id, card] of this.knifeCards) {
+      const selected = id === this.selected;
+      card.classList.toggle('is-selected', selected);
+      card.setAttribute('aria-pressed', String(selected));
+      if (selected) card.appendChild(this.equippedTag);
+    }
+    if (this.selected === null) this.equippedTag.remove();
   }
 
   private renderKnifeSlot(): void {
@@ -137,13 +146,10 @@ export class LoadoutPanel {
       : `${knifeFinishDisplayName(finish.finishId)} · ${wearCondition(finish.wear).short}`;
   }
 
-  private knifeCard(id: KnifeId | null, name: string, detail: string, art: string): HTMLButtonElement {
+  private knifeCard(id: KnifeId, name: string, detail: string, art: string): HTMLButtonElement {
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'menu-card menu-knife-card';
-    const selected = id === this.selected;
-    card.classList.toggle('is-selected', selected);
-    card.setAttribute('aria-pressed', String(selected));
     card.innerHTML = `<span class="knife-card-art">${art}</span>`;
     const label = document.createElement('span');
     label.className = 'knife-card-name';
@@ -152,18 +158,12 @@ export class LoadoutPanel {
     sub.className = 'knife-card-detail';
     sub.textContent = detail;
     card.append(label, sub);
-    if (selected) {
-      const tag = document.createElement('span');
-      tag.className = 'knife-card-tag';
-      tag.textContent = 'Equipped';
-      card.appendChild(tag);
-    }
     card.addEventListener('click', () => {
       if (this.selected === id) {
         return;
       }
       this.selected = id;
-      this.finishPicker.setKnife(id ?? DEFAULT_KNIFE_ID);
+      this.finishPicker.setKnife(id);
       this.render();
       this.callbacks.onKnifeSelected(id);
     });

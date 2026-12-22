@@ -15,6 +15,7 @@ export class PlayPanel {
   private readonly grid: HTMLDivElement;
   private readonly detail: HTMLDivElement;
   private readonly filters: HTMLDivElement;
+  private readonly filterButtons = new Map<MapFilter, HTMLButtonElement>();
   private filter: MapFilter = 'all';
   private maps: MapManifestEntry[] = [];
   private selectedId = '';
@@ -25,6 +26,15 @@ export class PlayPanel {
     this.filters.className = 'menu-map-filters';
     this.filters.setAttribute('role', 'group');
     this.filters.setAttribute('aria-label', 'Game mode');
+    for (const [filter, name] of FILTERS) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = name;
+      button.className = 'menu-map-filter';
+      button.addEventListener('click', () => this.setFilter(filter));
+      this.filterButtons.set(filter, button);
+      this.filters.appendChild(button);
+    }
     this.grid = document.createElement('div');
     this.grid.className = 'menu-map-grid';
     this.grid.setAttribute('aria-label', 'Maps');
@@ -53,26 +63,22 @@ export class PlayPanel {
     return filter === 'all' || (filter === 'combat' ? type === 'aim' || type === 'practice' || type === 'training' : type === filter);
   }
 
+  private setFilter(filter: MapFilter): void {
+    this.filter = filter;
+    const visible = this.maps.filter(map => this.matches(map));
+    if (visible.length && !visible.some(map => map.id === this.selectedId)) {
+      this.selectedId = visible[0].id;
+      this.callbacks.onSelect(this.selectedId);
+    }
+    this.render();
+  }
+
   private render(): void {
-    this.filters.replaceChildren(...FILTERS.map(([filter, name]) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = name;
-      button.className = 'menu-map-filter';
+    for (const [filter, button] of this.filterButtons) {
       button.classList.toggle('is-active', this.filter === filter);
       button.setAttribute('aria-pressed', String(this.filter === filter));
       button.disabled = !this.maps.some(map => this.matches(map, filter));
-      button.addEventListener('click', () => {
-        this.filter = filter;
-        const visible = this.maps.filter(map => this.matches(map));
-        if (visible.length && !visible.some(map => map.id === this.selectedId)) {
-          this.selectedId = visible[0].id;
-          this.callbacks.onSelect(this.selectedId);
-        }
-        this.render();
-      });
-      return button;
-    }));
+    }
     this.grid.replaceChildren(...this.maps.filter(map => this.matches(map)).map(map => this.card(map)));
     this.renderDetail();
   }

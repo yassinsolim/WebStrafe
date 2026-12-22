@@ -31,6 +31,8 @@ export class LeaderboardPanel {
   readonly root: HTMLDivElement;
   private readonly modeButtons = new Map<BoardMode, HTMLButtonElement>();
   private readonly stagesRow: HTMLDivElement;
+  private readonly stageButtons: HTMLButtonElement[] = [];
+  private readonly hostObserver: MutationObserver;
   private readonly title: HTMLDivElement;
   private readonly list: HTMLOListElement;
   private readonly status: HTMLDivElement;
@@ -71,16 +73,16 @@ export class LeaderboardPanel {
     this.syncButtons();
     this.showLegacy(false);
 
-    this.timer = setInterval(() => {
-      if (this.isOnScreen() && performance.now() - this.lastLoadedAt >= BOARD_POLL_MS - 500) void this.load();
-    }, 2000);
-    new MutationObserver(() => {
-      if (this.isOnScreen() && performance.now() - this.lastLoadedAt > 3000) void this.load();
-    }).observe(host, { attributes: true, attributeFilter: ['hidden', 'class', 'style'] });
+    // a request slower than the poll must be left to finish: every load
+    // supersedes the one before it, so re-asking would never show any rows
+    this.timer = setInterval(() => this.loadIfOlderThan(BOARD_POLL_MS - 500), 2000);
+    this.hostObserver = new MutationObserver(() => this.loadIfOlderThan(3000));
+    this.hostObserver.observe(host, { attributes: true, attributeFilter: ['hidden', 'class', 'style'] });
   }
 
   dispose(): void {
     if (this.timer) clearInterval(this.timer);
+    this.hostObserver.disconnect();
     this.root.remove();
   }
 
@@ -102,24 +104,33 @@ export class LeaderboardPanel {
     void this.load();
   }
 
+  private loadIfOlderThan(ageMs: number): void {
+    if (!this.loading && this.isOnScreen() && performance.now() - this.lastLoadedAt > ageMs) void this.load();
+  }
+
   private isOnScreen(): boolean {
-    return this.host.offsetParent !== null && !this.host.hidden;
+    // inactive menu sections are only visibility: hidden, so offsetParent alone
+    // stays set on every tab while the menu is open
+    return this.host.offsetParent !== null && !this.host.hidden && this.host.classList.contains('is-active');
   }
 
   private syncButtons(): void {
-    for (const [id, b] of this.modeButtons) b.classList.toggle('is-active', id === this.mode);
+    for (const [id, b] of this.modeButtons) setPressed(b, id === this.mode);
     const stageCount = this.map?.stageCount ?? 0;
-    this.stagesRow.replaceChildren();
     this.stagesRow.hidden = this.mode !== 'stages' || stageCount < 2;
-    for (let s = 1; s <= stageCount && stageCount >= 2; s += 1) {
-      const b = chip(`Stage ${s}`, () => {
-        this.stage = s;
+    // only add or drop the difference, so the chip just pressed keeps the keyboard focus
+    while (this.stageButtons.length > stageCount) this.stageButtons.pop()?.remove();
+    while (this.stageButtons.length < stageCount) {
+      const stage = this.stageButtons.length + 1;
+      const b = chip(`Stage ${stage}`, () => {
+        this.stage = stage;
         this.syncButtons();
         void this.load();
       });
-      b.classList.toggle('is-active', s === this.stage);
+      this.stageButtons.push(b);
       this.stagesRow.appendChild(b);
     }
+    this.stageButtons.forEach((b, index) => setPressed(b, index + 1 === this.stage));
   }
 
   private async load(): Promise<void> {
@@ -202,6 +213,11 @@ export class LeaderboardPanel {
     for (const el of this.legacy) el.hidden = !show;
     if (show && !this.loading) this.status.textContent = '';
   }
+}
+
+function setPressed(button: HTMLButtonElement, pressed: boolean): void {
+  button.classList.toggle('is-active', pressed);
+  button.setAttribute('aria-pressed', String(pressed));
 }
 
 function chip(label: string, onClick: () => void): HTMLButtonElement {
