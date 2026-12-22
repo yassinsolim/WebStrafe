@@ -256,6 +256,8 @@ export class GameApp {
   private spawnPoints: ResolvedSpawn[] = [];
 
   private accumulator = 0;
+  /** how far this frame is between the last two ticks, 0..1 */
+  private renderAlpha = 1;
   private lastFrameTime = 0;
   private running = false;
   private playing = false;
@@ -275,6 +277,7 @@ export class GameApp {
   private readonly tmpForward = new Vector3();
   private readonly tmpDesiredCameraPos = new Vector3();
   private readonly tmpLookAt = new Vector3();
+  private readonly tmpPlayerFeet = new Vector3();
 
   // --- v2 ui + audio state ---
   private readonly audio = getAudioEngine();
@@ -768,7 +771,10 @@ export class GameApp {
         // cs2 run speed follows the held weapon, and the awp's scoped value while zoomed
         // (knife 250 u/s, deagle 230, awp 200 or 100). outside combat you hold the knife
         this.movement.setMaxSpeedCap(weaponMaxSpeed(this.weapon.getActive(), this.combatAim.isScoped()));
-        this.movement.tick(FIXED_TICK_DT, moveInput, this.collisionWorld);
+        // the tick ends `accumulator` seconds before this frame does, so that much of the
+        // frame's mouse turn is still to come
+        const lookFraction = Math.max(0, 1 - this.accumulator / frameDt);
+        this.movement.tick(FIXED_TICK_DT, moveInput, this.collisionWorld, lookFraction);
         this.updateMapTriggers();
         if (this.combatEnabled) {
           this.tickCombatAim(FIXED_TICK_DT);
@@ -799,8 +805,9 @@ export class GameApp {
       }
     }
 
+    this.renderAlpha = this.accumulator / FIXED_TICK_DT;
     this.updateCameras(frameDt, look);
-    const cameraPosition = this.movement.getCameraPosition();
+    const cameraPosition = this.getDrawnEye();
     this.viewmodel.setBackstabReady(
       this.playing
       && this.combatEnabled
@@ -838,7 +845,7 @@ export class GameApp {
     this.playerCharacter?.update(
       frameDt,
       time / 1000,
-      this.movement.getFeetPosition(),
+      this.movement.getRenderFeet(this.renderAlpha, this.tmpPlayerFeet),
       this.movement.getYawRad(),
       this.playing && this.debugCameraMode === 'thirdPerson',
       this.movement.getPitchRad(),
@@ -1493,7 +1500,7 @@ export class GameApp {
     if (!this.combatEffects) {
       throw new Error('[Combat] local firearm effects were not initialized');
     }
-    const origin = this.movement.getCameraPosition();
+    const origin = this.getDrawnEye();
     // view angles + aim punch, without random spread; camera punch is visual only
     const forward = this.combatAim.shotDirection(this.movement.getYawRad(), this.movement.getPitchRad());
     const result = fireLocalWeapon(
@@ -1542,7 +1549,7 @@ export class GameApp {
     if (!this.localAlive) {
       return;
     }
-    const origin = this.movement.getCameraPosition();
+    const origin = this.getDrawnEye();
     const direction = this.movement.getForwardVector();
     const held = this.weapon.getActive();
     const swing = this.localKnife.tryAttack(kind, nowMs, {
@@ -1585,7 +1592,7 @@ export class GameApp {
     const cvars = this.movement.getCvars();
     this.combatAim.tick(dt, {
       velocity: this.movement.getVelocity(),
-      grounded: this.movement.getDebugState().grounded,
+      grounded: this.movement.isGrounded(),
       // cs measures move inaccuracy against the held weapon's own max speed
       maxSpeed: this.movement.getMaxSpeed(),
       jumpImpulse: cvars.sv_jump_impulse,
@@ -1774,7 +1781,7 @@ export class GameApp {
     const dot = text.lastIndexOf('.');
     const main = dot >= 0 ? text.slice(0, dot) : text;
     const ms = dot >= 0 ? text.slice(dot) : '';
-    const [mainEl, msEl] = Array.from(this.timerLabel.children);
+    const [mainEl, msEl] = this.timerLabel.children;
     if (mainEl && mainEl.textContent !== main) {
       mainEl.textContent = main;
     }
@@ -1789,10 +1796,9 @@ export class GameApp {
     }
 
     const feet = this.movement.getFeetPosition();
-    const debug = this.movement.getDebugState();
 
     if (this.goalPad) {
-      if (!debug.grounded) {
+      if (!this.movement.isGrounded()) {
         return;
       }
       const dy = Math.abs(feet.y - this.goalPad.y);
@@ -1982,8 +1988,15 @@ export class GameApp {
     this.viewmodelRenderer.setMotionScale(1);
   }
 
+  /** the eye as last drawn, so shots leave from where the crosshair was seen */
+  private getDrawnEye(): Vector3 {
+    const eye = this.movement.getRenderFeet(this.renderAlpha, new Vector3());
+    eye.y += this.movement.getRenderEyeHeight(this.renderAlpha);
+    return eye;
+  }
+
   private updateCameras(dt: number, look: { x: number; y: number }): void {
-    const cameraPos = this.movement.getCameraPosition();
+    const cameraPos = this.getDrawnEye();
 
     if (this.debugCameraMode === 'firstPerson') {
       this.freecamInitialized = false;
@@ -2009,7 +2022,8 @@ export class GameApp {
         .copy(cameraPos)
         .addScaledVector(this.tmpForward, -8.2)
         .add(new Vector3(0, 3.2, 0));
-      this.worldCamera.position.lerp(this.tmpDesiredCameraPos, 0.15);
+      // 0.15 per frame at 60 fps, the same follow speed at any frame rate
+      this.worldCamera.position.lerp(this.tmpDesiredCameraPos, 1 - 0.85 ** (dt * 60));
       this.tmpLookAt.copy(cameraPos).add(new Vector3(0, 1.1, 0));
       this.worldCamera.lookAt(this.tmpLookAt);
     } else {
@@ -2167,7 +2181,7 @@ export class GameApp {
 
   /** leaving the start zone faster than the cap gets clamped, like surf server timers do */
   private capPrespeed(): void {
-    const velocity = this.movement.getVelocity().clone();
+    const velocity = this.movement.getVelocity();
     const cap = this.movement.getCvars().sv_maxspeed * PRESPEED_CAP_FACTOR;
     const horizontal = Math.hypot(velocity.x, velocity.z);
     if (horizontal > cap) {
@@ -3213,7 +3227,7 @@ export class GameApp {
     if (!this.playing || !this.loadedMap || (this.combatEnabled && !this.localAlive)) {
       return;
     }
-    const origin = this.movement.getCameraPosition();
+    const origin = this.getDrawnEye();
     const forward = this.movement.getForwardVector();
     const held = this.weapon.getActive();
     const reach = meleeStats(isMeleeWeapon(held) ? held : 'knife').range[kind] + 0.35;

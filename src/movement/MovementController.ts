@@ -62,6 +62,11 @@ export class MovementController {
   private surfContactGraceTicks = 0;
   private yawRad = 0;
   private pitchRad = 0;
+  // yaw change of the last applyLookDelta, see tick()'s lookFraction
+  private lookYawDelta = 0;
+  // feet and eye height before the last tick, see getRenderFeet
+  private readonly previousFeet = new Vector3(0, 4, 0);
+  private previousEyeHeight = STAND_EYE_HEIGHT;
 
   // hud only, tick() never reads these for the simulation
   private readonly strafeStats = new StrafeStatsTracker();
@@ -153,12 +158,14 @@ export class MovementController {
     this.setDuckAmount(state.duckAmount);
     this.viewEase = state.viewEase;
     this.statsYawRad = state.yawRad;
+    this.snapPresentation();
   }
 
   /** Sets view angles directly (replaying a recorded input). */
   public setView(yawRad: number, pitchRad: number): void {
     this.yawRad = yawRad;
     this.pitchRad = pitchRad;
+    this.lookYawDelta = 0;
   }
 
   public reset(position: Vector3, yawDeg: number): void {
@@ -172,19 +179,35 @@ export class MovementController {
     this.viewEase = 0;
     this.strafeStats.reset();
     this.statsYawRad = this.yawRad;
+    this.snapPresentation();
   }
 
   public applyLookDelta(deltaX: number, deltaY: number, sensitivity: number): void {
-    const yawScale = 0.0022 * sensitivity;
-    const pitchScale = 0.0022 * sensitivity;
-    this.yawRad -= deltaX * yawScale;
-    this.pitchRad -= deltaY * pitchScale;
+    const scale = 0.0022 * sensitivity;
+    this.lookYawDelta = -deltaX * scale;
+    this.yawRad += this.lookYawDelta;
+    this.pitchRad -= deltaY * scale;
     this.pitchRad = MathUtils.clamp(this.pitchRad, MathUtils.degToRad(-89), MathUtils.degToRad(89));
   }
 
-  public tick(dt: number, input: MoveInput, world: CollisionAdapter): void {
+  /** after a jump in position or view there is nothing to blend from */
+  private snapPresentation(): void {
+    this.previousFeet.copy(this.position);
+    this.previousEyeHeight = this.getEyeHeight();
+    this.lookYawDelta = 0;
+  }
+
+  /**
+   * lookFraction is how much of the last applyLookDelta had happened by the end of this
+   * tick. a slow frame runs several ticks after one mouse read, and strafing all of them at
+   * the final yaw gains less speed than turning through them, so low fps used to strafe worse.
+   */
+  public tick(dt: number, input: MoveInput, world: CollisionAdapter, lookFraction = 1): void {
+    this.previousFeet.copy(this.position);
+    this.previousEyeHeight = this.getEyeHeight();
+    const yawRad = this.yawRad - this.lookYawDelta * (1 - lookFraction);
     const speedBefore = horizontalLength(this.velocity);
-    const wish = this.computeWish(input);
+    const wish = this.computeWish(input, yawRad);
     let groundProbe = world.queryGround(this.position, this.hull, GROUND_PROBE_DIST);
     let mode = this.pickMode(groundProbe);
     if (mode === 'ground' && groundProbe && this.isOffGround(groundProbe)) {
@@ -359,8 +382,8 @@ export class MovementController {
     );
 
     // yaw can come from applyLookDelta or setView, so diff against last tick's yaw
-    const yawDelta = this.yawRad - this.statsYawRad;
-    this.statsYawRad = this.yawRad;
+    const yawDelta = yawRad - this.statsYawRad;
+    this.statsYawRad = yawRad;
     this.strafeStats.record({
       mode: accelMode,
       jumped,
@@ -398,10 +421,6 @@ export class MovementController {
     this.velocity.copy(velocity);
   }
 
-  public setFeetPosition(position: Vector3): void {
-    this.position.copy(position);
-  }
-
   /** live eye height above the feet, blends down to 1.17 m (46 u) while crouched */
   public getEyeHeight(): number {
     return this.eyeHeightAt(this.duckAmount) + this.viewEase;
@@ -414,6 +433,20 @@ export class MovementController {
 
   public getCameraPosition(): Vector3 {
     return this.position.clone().addScaledVector(UP, this.getEyeHeight());
+  }
+
+  /**
+   * where to draw the feet `alpha` (0..1) of the way from the tick before to the last one.
+   * frames and ticks don't line up, so drawing the last tick as is moves the view zero,
+   * one or two ticks per frame, which reads as judder. render only.
+   */
+  public getRenderFeet(alpha: number, out: Vector3): Vector3 {
+    return out.lerpVectors(this.previousFeet, this.position, alpha);
+  }
+
+  /** eye height that goes with getRenderFeet */
+  public getRenderEyeHeight(alpha: number): number {
+    return MathUtils.lerp(this.previousEyeHeight, this.getEyeHeight(), alpha);
   }
 
   public getYawRad(): number {
@@ -446,9 +479,9 @@ export class MovementController {
     };
   }
 
-  private computeWish(input: MoveInput): { wishDir: Vector3; wishSpeed: number } {
-    const forward = new Vector3(-Math.sin(this.yawRad), 0, -Math.cos(this.yawRad));
-    const right = new Vector3(Math.cos(this.yawRad), 0, -Math.sin(this.yawRad));
+  private computeWish(input: MoveInput, yawRad: number): { wishDir: Vector3; wishSpeed: number } {
+    const forward = new Vector3(-Math.sin(yawRad), 0, -Math.cos(yawRad));
+    const right = new Vector3(Math.cos(yawRad), 0, -Math.sin(yawRad));
 
     const wishVel = new Vector3()
       .addScaledVector(forward, input.forwardMove)
