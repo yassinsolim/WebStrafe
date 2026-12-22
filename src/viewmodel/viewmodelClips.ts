@@ -48,7 +48,8 @@ export const DEAGLE_CLIPS: Readonly<Record<GunClipName, Clip>> = {
       leftOnMag: [[0, 0], [1.25, 0], [1.5, 1, 'inOut'], [2.2, 1], [2.45, 0, 'inOut']],
       slide: [[0, 0], [2.45, 0], [2.5, 1, 'out'], [2.62, 0, 'in']],
     },
-    events: [[0.55, 'sound:mag_out'], [2.15, 'sound:mag_in'], [2.52, 'sound:slide']],
+    // the reload recording has the slide in it, see RELOAD_SAMPLES
+    events: [[0.55, 'sound:mag_out'], [2.15, 'sound:mag_in']],
   },
   inspect: {
     duration: 3.4,
@@ -107,7 +108,8 @@ export const AWP_CLIPS: Readonly<Record<GunClipName, Clip>> = {
       boltLift: [[0, 0], [2.5, 0], [2.58, 1, 'out'], [2.95, 1], [3.03, 0, 'in']],
       boltBack: [[0, 0], [2.58, 0], [2.68, 1, 'out'], [2.78, 1], [2.9, 0, 'in']],
     },
-    events: [[0.5, 'sound:mag_out'], [2.1, 'sound:mag_in'], [2.66, 'sound:bolt_back'], [2.9, 'sound:bolt_forward']],
+    // the reload recording has the bolt in it, see RELOAD_SAMPLES
+    events: [[0.5, 'sound:mag_out'], [2.1, 'sound:mag_in']],
   },
   inspect: {
     duration: 4.0,

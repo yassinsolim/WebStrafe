@@ -1457,6 +1457,7 @@ export class GameApp {
       this.viewmodelRenderer.clearPresentationTransient();
       this.viewmodel.cancelInspect();
       this.knifeAudio.stopAll();
+      this.gunAudio.stopReload();
       if (this.deathPresentationTimer !== null) {
         clearTimeout(this.deathPresentationTimer);
       }
