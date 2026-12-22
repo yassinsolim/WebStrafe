@@ -33,9 +33,6 @@ export const defaultCvars: SourceCvars = {
   surf_max_angle_deg: 82,
   // Keep surf friction near-zero so ramps carry speed and do not feel sticky.
   surf_friction: 0.0,
-  // 0..1: amount of speed preserved when sliding across steep surf edges.
-  // Higher means "slipperier" ramp lips with less speed loss.
-  sv_surf_edge_slip: 0.92,
   overbounce: 1.001,
 };
 
@@ -61,7 +58,6 @@ export const mapCvarRules: Record<keyof SourceCvars, CvarRule> = {
   surf_min_angle_deg: { kind: 'number', min: 0, max: 89 },
   surf_max_angle_deg: { kind: 'number', min: 1, max: 90 },
   surf_friction: { kind: 'number', min: 0, max: 10 },
-  sv_surf_edge_slip: { kind: 'number', min: 0, max: 1 },
   overbounce: { kind: 'number', min: 1, max: 2 },
 };
 
