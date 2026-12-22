@@ -27,6 +27,8 @@ export const MAX_EXTRAPOLATION_MS = 250;
  */
 export const TELEPORT_DISTANCE_M = 6;
 const MAX_SAMPLES = 48;
+/** a sample this much older than the newest is a source clock that stepped back, not a late packet */
+const CLOCK_STEP_MS = 2000;
 
 /**
  * Per-entity snapshot buffer. Samples are kept in source-time order and read
@@ -41,7 +43,11 @@ export class InterpolationBuffer {
   private readonly samples: EntitySample[] = [];
 
   push(sample: EntitySample): boolean {
-    const last = this.samples.at(-1);
+    let last = this.samples.at(-1);
+    if (last && last.t - sample.t > CLOCK_STEP_MS) {
+      this.samples.length = 0;
+      last = undefined;
+    }
     if (last && sample.t <= last.t) {
       if (sample.t === last.t) {
         return false;

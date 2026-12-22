@@ -23,6 +23,8 @@ export class RunTimerHud {
   private readonly tag: HTMLDivElement;
   private splitHideAt = 0;
   private lastLine = '';
+  private lastTime = '';
+  private lastUnranked: string | null = null;
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -48,7 +50,11 @@ export class RunTimerHud {
   render(view: RunTimerView, nowMs: number): void {
     this.root.classList.toggle('is-ready', view.phase === 'ready' || view.phase === 'idle');
     this.root.classList.toggle('is-finished', view.phase === 'finished');
-    this.time.textContent = view.phase === 'idle' ? '--' : formatRunTime(view.timeMs);
+    const time = view.phase === 'idle' ? '--' : formatRunTime(view.timeMs);
+    if (time !== this.lastTime) {
+      this.time.textContent = time;
+      this.lastTime = time;
+    }
     const parts: string[] = [];
     if (view.stageCount > 1) parts.push(`Stage ${view.stage}/${view.stageCount}`);
     parts.push(view.pbMs !== null ? `PB ${formatRunTime(view.pbMs)}` : 'No PB yet');
@@ -59,8 +65,11 @@ export class RunTimerHud {
       this.line.textContent = line;
       this.lastLine = line;
     }
-    this.tag.hidden = view.unranked === null;
-    if (view.unranked !== null) this.tag.textContent = `unranked: ${view.unranked}`;
+    if (view.unranked !== this.lastUnranked) {
+      this.tag.hidden = view.unranked === null;
+      if (view.unranked !== null) this.tag.textContent = `unranked: ${view.unranked}`;
+      this.lastUnranked = view.unranked;
+    }
     if (this.splitHideAt > 0 && nowMs > this.splitHideAt) {
       this.split.classList.remove('is-shown');
       this.splitHideAt = 0;
