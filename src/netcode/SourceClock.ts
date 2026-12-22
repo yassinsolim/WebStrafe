@@ -1,3 +1,6 @@
+const STEP_MS = 2000;
+const STEP_CONFIRM_MS = 1000;
+
 /**
  * Maps timestamps from a remote clock (the server, or another peer in
  * Supabase mode) onto this client's local monotonic timeline without needing
@@ -13,9 +16,6 @@
  * A stalled connection also delivers late samples, but its backlog lands at
  * once, so only lateness that lasts STEP_CONFIRM_MS counts as a step.
  */
-const STEP_MS = 2000;
-const STEP_CONFIRM_MS = 1000;
-
 export class SourceClock {
   private readonly window: number[] = [];
   private offset = Number.NaN;
