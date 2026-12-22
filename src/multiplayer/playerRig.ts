@@ -665,9 +665,8 @@ function modelRotation(bone: Object3D, out: Quaternion): Quaternion {
   return node.parent ? node.parent.getWorldQuaternion(out) : out.identity();
 }
 
-/** applies a world rotation `delta` to a bone on top of its current pose */
+/** applies a world rotation `delta` to a bone on top of its current pose (getWorldQuaternion updates the matrices it reads) */
 function rotateWorld(bone: Object3D, delta: Quaternion): void {
-  bone.parent!.updateWorldMatrix(true, false);
   bone.parent!.getWorldQuaternion(aimParent);
   aimWorld.copy(aimParent).multiply(bone.quaternion);
   aimWorld.premultiply(delta);
@@ -676,7 +675,6 @@ function rotateWorld(bone: Object3D, delta: Quaternion): void {
 
 /** turns a bone the shortest way so it points along (x, y, z) in the model's frame */
 function aimBone(bone: Bone, x: number, y: number, z: number): void {
-  bone.updateWorldMatrix(true, false);
   bone.getWorldQuaternion(aimWorld);
   aimFrom.set(bone.name.includes('_r_') ? -1 : 1, 0, 0).applyQuaternion(aimWorld);
   aimTo.set(x, y, z).normalize().applyQuaternion(modelRotation(bone, aimModel));

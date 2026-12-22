@@ -97,8 +97,12 @@ export class BotManager {
     });
   }
 
-  /** Removes all bots on maps that no longer have any humans. */
+  /** Removes all bots on maps that no longer have any humans, and forgets failed loads there. */
   pruneEmptyMaps(mapsWithHumans: Set<string>): void {
+    // clients pick the map id, so remembering every failed one would never stop growing
+    for (const mapId of this.failed) {
+      if (!mapsWithHumans.has(mapId)) this.failed.delete(mapId);
+    }
     for (const [mapId, bots] of this.botsByMap) {
       if (mapsWithHumans.has(mapId)) {
         continue;

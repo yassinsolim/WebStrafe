@@ -68,7 +68,7 @@ export function killfeedLineView(entry: KillFeedEntry, nowMs: number, ttlMs: num
 /** one string per render state so the feed only rebuilds when something changed */
 export function killfeedSignature(entries: readonly KillFeedEntry[], nowMs: number, ttlMs: number, fadeMs: number): string {
   return entries
-    .map((entry) => `${entry.createdAtMs}${nowMs - entry.createdAtMs > ttlMs - fadeMs ? 'f' : ''}`)
+    .map((entry) => `${entry.id}${nowMs - entry.createdAtMs > ttlMs - fadeMs ? 'f' : ''}`)
     .join(',');
 }
 
