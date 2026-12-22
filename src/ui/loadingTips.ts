@@ -23,7 +23,7 @@ export const LOADING_TIPS: readonly LoadingTip[] = [
   { text: 'Right click scopes the AWP. Click again to zoom further, a third time to unscope.', combat: true },
   { text: 'Moving and jumping widen your spread. Stop before you take the shot.', combat: true },
   { text: 'A knife stab in the back deals 180 damage. Sneak up on them.', combat: true },
-  { text: 'Press 1, 2 and 3 or roll the mouse wheel to switch weapons.', combat: true },
+  { text: 'Press 1 to 4 or roll the mouse wheel to switch weapons.', combat: true },
   { text: 'R reloads. Reloads never run out, so reload whenever there is a gap.', combat: true },
   { text: 'Hold Tab to see the scoreboard.' },
   { text: 'Press Y to inspect the weapon in your hands.' },
