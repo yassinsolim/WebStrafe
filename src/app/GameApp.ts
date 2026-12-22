@@ -26,8 +26,6 @@ import { InputManager } from '../core/InputManager';
 import { FixedInputActionBuffer } from '../core/FixedInputActionBuffer';
 import { selectWeaponFromInput } from '../core/GameplayWeaponInput';
 import { MovementController } from '../movement/MovementController';
-import { runMovementAcceptanceDiagnostics } from '../movement/MovementAcceptanceDiagnostics';
-import { logMovementAcceptance } from '../movement/MovementTestScene';
 import type { MovementDebugState } from '../movement/types';
 import { KnifeAudio, type KnifeSoundProfile } from '../audio/KnifeAudio';
 import { GunAudio, type GunAudioStatus } from '../audio/GunAudio';
@@ -38,7 +36,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import type { FirearmId as GunId } from '../combat/FirearmTiming';
 import { ViewmodelSystem, type ViewAction } from '../viewmodel/ViewmodelSystem';
 import { parseShotRequest, type ShotRequest } from './shotMode';
-import { runGripCheck } from '../viewmodel/gripCheckRun';
+import { devToolsEnabled } from './devTools';
 import { FramePerf } from './FramePerf';
 import { AdaptiveResolution } from './AdaptiveResolution';
 import { RenderPipeline } from '../render/RenderPipeline';
@@ -109,7 +107,6 @@ import { getAudioEngine } from '../audio/AudioEngine';
 import { MovementAudioTracker } from '../audio/MovementAudio';
 import type { DeathEvent, HitEvent, ShotEvent } from '../network/MultiplayerTransport';
 import { GameHud } from '../ui/hud/GameHud';
-import { runHudDemo } from '../ui/hud/hudDemo';
 import { damageDirection } from '../ui/hud/hudMath';
 import { showsRunTimer } from '../ui/menu/menuInfo';
 import { PlayerCharacter } from '../characters/PlayerCharacter';
@@ -576,12 +573,25 @@ export class GameApp {
     this.syncMultiplayerIdentity();
     void this.refreshLeaderboard(this.selectedMapId);
 
-    const acceptanceLog = runMovementAcceptanceDiagnostics();
-    logMovementAcceptance(acceptanceLog);
+    if (devToolsEnabled()) {
+      void this.logMovementAcceptance();
+    }
 
     this.running = true;
     this.lastFrameTime = performance.now();
     requestAnimationFrame(this.loop);
+  }
+
+  /**
+   * dev builds only: a quick movement self-test in the console.
+   * imported on demand so players neither download nor run it.
+   */
+  private async logMovementAcceptance(): Promise<void> {
+    const [{ runMovementAcceptanceDiagnostics }, { logMovementAcceptance }] = await Promise.all([
+      import('../movement/MovementAcceptanceDiagnostics'),
+      import('../movement/MovementTestScene'),
+    ]);
+    logMovementAcceptance(runMovementAcceptanceDiagnostics());
   }
 
   /** cone radius of the held gun for the crosshair, radians, refreshed every frame */
@@ -3041,6 +3051,8 @@ export class GameApp {
     };
     (window as unknown as { __vmMask?: (w: number, h: number) => string }).__vmMask = (w, h) => maskBits(w, h).join('');
     if (shot.gripCheck) {
+      // imported on demand: capture tooling stays out of the player bundle
+      const { runGripCheck } = await import('../viewmodel/gripCheckRun');
       (window as unknown as { __gripReport?: unknown }).__gripReport = await runGripCheck(this.viewmodel, shot.gripStep);
       (window as unknown as { __shotReady?: boolean }).__shotReady = true;
       return;
@@ -3069,6 +3081,8 @@ export class GameApp {
     // let the map, lightmaps and a few frames settle before the capture
     await new Promise((resolve) => setTimeout(resolve, 1500));
     if (shot.hudDemo) {
+      // imported on demand: capture tooling stays out of the player bundle
+      const { runHudDemo } = await import('../ui/hud/hudDemo');
       runHudDemo({ variant: shot.hudDemo, gameHud: this.gameHud, combatHud: this.combatHud, killFeed: this.killFeed, localId: this.multiplayer.getLocalId(), localName: this.localPlayerName });
     }
     const info = this.renderer.info.render;
@@ -3293,7 +3307,11 @@ function loadPlayerName(): string {
 }
 
 function savePlayerName(name: string): void {
-  localStorage.setItem(PLAYER_NAME_STORAGE_KEY, name);
+  try {
+    localStorage.setItem(PLAYER_NAME_STORAGE_KEY, name);
+  } catch {
+    // storage blocked or full: the name still holds for this session
+  }
 }
 
 function formatRunTime(totalMs: number): string {
