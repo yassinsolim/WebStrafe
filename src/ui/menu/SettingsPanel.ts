@@ -129,9 +129,12 @@ const KEY_BINDINGS: ReadonlyArray<[string, string]> = [
   ['Ctrl / C', 'Crouch'],
   ['Mouse 1', 'Fire, knife slash'],
   ['Mouse 2', 'AWP scope and zoom, knife stab'],
-  ['1 2 3', 'AWP, Deagle, knife'],
+  ['1 2 3 4', 'AWP, Deagle, knife, katana'],
   ['Wheel', 'Cycle weapons'],
   ['R', 'Reload, or reset to spawn when combat is off'],
+  ['T', 'Restart the run from the start zone'],
+  ['P', 'Turn PvP on or off on surf and bhop maps'],
+  ['H', 'Show or hide the ghost'],
   ['Y', 'Inspect'],
   ['Tab', 'Scoreboard'],
   ['F3', 'Movement debug readout'],
@@ -546,6 +549,7 @@ export class SettingsPanel {
   private async copyCode(): Promise<void> {
     const code = encodeCrosshairCode(this.draft.crosshair);
     this.codeInput.value = code;
+    this.codeStatus.classList.remove('is-error');
     try {
       await navigator.clipboard.writeText(code);
       this.codeStatus.textContent = 'Copied';
@@ -573,7 +577,9 @@ export class SettingsPanel {
     this.previewBox.style.backgroundImage = bg.image ? `url("${bg.image}")` : '';
     this.previewBox.dataset.bg = bg.id;
     for (const buttonEl of this.previewBox.parentElement?.querySelectorAll<HTMLButtonElement>('.set-xh-bg') ?? []) {
-      buttonEl.classList.toggle('is-active', buttonEl.dataset.bg === bg.id);
+      const active = buttonEl.dataset.bg === bg.id;
+      buttonEl.classList.toggle('is-active', active);
+      buttonEl.setAttribute('aria-pressed', String(active));
     }
   }
 
@@ -601,10 +607,14 @@ export class SettingsPanel {
       choice.presetOption.textContent = preset ? `Preset (${choice.names[presetChoice(preset, key)]})` : 'Preset';
     }
     for (const { button: presetButton, preset } of this.presetButtons) {
-      presetButton.classList.toggle('is-active', crosshairEquals(preset.settings, xh));
+      const active = crosshairEquals(preset.settings, xh);
+      presetButton.classList.toggle('is-active', active);
+      presetButton.setAttribute('aria-pressed', String(active));
     }
     for (const swatch of this.swatchButtons) {
-      swatch.classList.toggle('is-active', swatch.dataset.color === xh.color);
+      const active = swatch.dataset.color === xh.color;
+      swatch.classList.toggle('is-active', active);
+      swatch.setAttribute('aria-pressed', String(active));
     }
     this.colorInput.value = xh.color;
     if (document.activeElement !== this.hexInput) {
@@ -678,7 +688,10 @@ export class SettingsPanel {
       this.emit();
     };
     slider.addEventListener('input', () => commit(Number(slider.value)));
-    number.addEventListener('change', () => commit(Number(number.value) / scale));
+    number.addEventListener('change', () => {
+      // an emptied field reads as '', which Number() turns into 0
+      commit(number.value === '' ? readPath(this.draft, key) as number : Number(number.value) / scale);
+    });
     number.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') {
         number.blur();

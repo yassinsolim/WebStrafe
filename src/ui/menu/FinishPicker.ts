@@ -39,6 +39,7 @@ export class FinishPicker {
   private knifeId: KnifeId = DEFAULT_KNIFE_ID;
   private readonly swatches = new Map<string, HTMLButtonElement>();
   private readonly variants: HTMLDivElement;
+  private readonly variantButtons = new Map<string, HTMLButtonElement>();
   private readonly captionKnife: HTMLSpanElement;
   private readonly captionName: HTMLSpanElement;
   private readonly captionMeta: HTMLSpanElement;
@@ -104,9 +105,9 @@ export class FinishPicker {
     this.wearRow.append(wearLabel, this.wearSlider, wearValue);
     this.wearSlider.addEventListener('input', () => this.commit({ wear: Number(this.wearSlider.value) }));
     this.wearNumber.addEventListener('change', () => {
-      const value = Number(this.wearNumber.value);
-      if (Number.isFinite(value)) this.commit({ wear: value });
-      else this.refresh();
+      // an emptied field reads as '', which Number() turns into 0
+      const { value } = this.wearNumber;
+      this.commit({ wear: value === '' ? this.selection.wear : Number(value) });
     });
     this.wearNumber.addEventListener('keydown', blurOnEnter);
 
@@ -126,7 +127,10 @@ export class FinishPicker {
     this.seedInput.max = String(PATTERN_SEED_MAX);
     this.seedInput.step = '1';
     this.seedInput.setAttribute('aria-label', 'Pattern seed');
-    this.seedInput.addEventListener('change', () => this.commit({ seed: normalizePatternSeed(this.seedInput.value) }));
+    this.seedInput.addEventListener('change', () => {
+      const { value } = this.seedInput;
+      this.commit({ seed: value === '' ? this.selection.seed : normalizePatternSeed(value) });
+    });
     this.seedInput.addEventListener('keydown', blurOnEnter);
     this.randomButton = document.createElement('button');
     this.randomButton.type = 'button';
@@ -226,13 +230,12 @@ export class FinishPicker {
     }
 
     this.variants.hidden = !finish.variants;
-    if (finish.variants) {
-      const buttons = finish.variants.map((v) => {
+    if (finish.variants && !this.variantButtons.has(resolved.id)) {
+      this.variantButtons.clear();
+      this.variants.replaceChildren(...finish.variants.map((v) => {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'finish-variant';
-        b.classList.toggle('is-active', v.id === resolved.id);
-        b.setAttribute('aria-pressed', String(v.id === resolved.id));
         b.style.setProperty('--finish-variant', `linear-gradient(135deg, ${v.swatch.join(', ')})`);
         const dot = document.createElement('span');
         dot.className = 'finish-variant-dot';
@@ -240,9 +243,14 @@ export class FinishPicker {
         text.textContent = v.name;
         b.append(dot, text);
         b.addEventListener('click', () => this.commit({ finishId: v.id }));
+        this.variantButtons.set(v.id, b);
         return b;
-      });
-      this.variants.replaceChildren(...buttons);
+      }));
+    }
+    for (const [id, button] of this.variantButtons) {
+      const on = id === resolved.id;
+      button.classList.toggle('is-active', on);
+      button.setAttribute('aria-pressed', String(on));
     }
 
     // vanilla has no float and no pattern
