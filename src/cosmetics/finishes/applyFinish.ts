@@ -43,8 +43,12 @@ export type KnifeFinishPart = 'blade' | 'edge' | 'handle' | 'metal';
 
 const PIVOTS = new Set(['blade_pivot', 'handle_safe', 'handle_bite']);
 const PART_NAME = /^knife_(blade|edge|handle|metal)(?:$|[._\-\d])/;
-const STASH_MATERIAL = 'knifeFinishMaterial';
-const STASH_GEOMETRY = 'knifeFinishGeometry';
+/**
+ * what a finished mesh wore before. kept beside the meshes: Object3D.clone copies
+ * userData through JSON, which would write out whole materials and textures per clone
+ */
+const originalMaterials = new WeakMap<Mesh, Material | Material[]>();
+const originalGeometries = new WeakMap<Mesh, BufferGeometry>();
 const BAKE_KEY = 'knifeFinishBake';
 const NO_EDGE = 1;
 const MAX_EDGE_POINTS = 640;
@@ -88,7 +92,7 @@ export function applyKnifeFinish(knifeRoot: Object3D, selection: KnifeFinishSele
       return swap ?? material;
     });
     if (!changed) continue;
-    mesh.userData[STASH_MATERIAL] = mesh.material;
+    originalMaterials.set(mesh, mesh.material);
     mesh.material = Array.isArray(mesh.material) ? next : next[0];
   }
 }
@@ -97,18 +101,18 @@ export function applyKnifeFinish(knifeRoot: Object3D, selection: KnifeFinishSele
 export function clearKnifeFinish(knifeRoot: Object3D): void {
   knifeRoot.traverse((node) => {
     if (!(node instanceof Mesh)) return;
-    const original = node.userData[STASH_MATERIAL] as Material | Material[] | undefined;
+    const original = originalMaterials.get(node);
     if (original !== undefined) {
       const current = Array.isArray(node.material) ? node.material : [node.material];
       for (const material of current) if (isKnifeFinishMaterial(material)) releaseFinishMaterial(material);
       node.material = original;
-      delete node.userData[STASH_MATERIAL];
+      originalMaterials.delete(node);
     }
-    const geometry = node.userData[STASH_GEOMETRY] as BufferGeometry | undefined;
+    const geometry = originalGeometries.get(node);
     if (geometry !== undefined) {
       (node.geometry as BufferGeometry).dispose();
       node.geometry = geometry;
-      delete node.userData[STASH_GEOMETRY];
+      originalGeometries.delete(node);
     }
   });
   delete knifeRoot.userData.knifeFinishSelection;
@@ -252,7 +256,7 @@ function bakeKnifeSpace(root: Object3D, targets: Target[]): void {
     const other = bakedThisPass.get(geometry);
     if (other !== undefined && other !== key) {
       // the same geometry under two different transforms needs its own copy
-      t.mesh.userData[STASH_GEOMETRY] = geometry;
+      originalGeometries.set(t.mesh, geometry);
       geometry = geometry.clone();
       t.mesh.geometry = geometry;
     }

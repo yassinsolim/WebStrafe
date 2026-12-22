@@ -7,13 +7,23 @@
  * "clock difference + fastest observed one-way latency", so a sample mapped with
  * it lands where it would have arrived on the best path. Late (jittered)
  * arrivals don't move the mapping, which is what makes the timeline smooth.
+ *
+ * A source clock that restarted or stood still (a suspended laptop pauses
+ * performance.now()) looks like samples that are all seconds late from then on.
+ * A stalled connection also delivers late samples, but its backlog lands at
+ * once, so only lateness that lasts STEP_CONFIRM_MS counts as a step.
  */
+const STEP_MS = 2000;
+const STEP_CONFIRM_MS = 1000;
+
 export class SourceClock {
   private readonly window: number[] = [];
   private offset = Number.NaN;
   private lastSourceT = Number.NaN;
   private intervalEma = Number.NaN;
   private lateness = 0;
+  /** local time of the first sample in the current run of samples over STEP_MS late */
+  private lateSinceMs = Number.NaN;
 
   constructor(private readonly windowSize = 96) {}
 
@@ -30,13 +40,20 @@ export class SourceClock {
     for (const value of this.window) {
       if (value < min) min = value;
     }
+    if (!(sampleOffset - this.offset > STEP_MS)) {
+      this.lateSinceMs = Number.NaN;
+    } else if (!Number.isFinite(this.lateSinceMs)) {
+      this.lateSinceMs = localMs;
+    }
     // a big jump means the source restarted or its clock stepped; start over
-    if (Number.isFinite(this.offset) && Math.abs(min - this.offset) > 2000) {
+    if (this.offset - min > STEP_MS || localMs - this.lateSinceMs >= STEP_CONFIRM_MS) {
       this.window.length = 0;
       this.window.push(sampleOffset);
       min = sampleOffset;
       this.intervalEma = Number.NaN;
       this.lastSourceT = Number.NaN;
+      this.lateness = 0;
+      this.lateSinceMs = Number.NaN;
     }
     this.offset = min;
 

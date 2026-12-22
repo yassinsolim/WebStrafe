@@ -1,6 +1,7 @@
 import { Box3, Object3D, Vector3 } from 'three';
 import type { CapsuleShape } from '../movement/types';
 import type { CollisionWorld } from './CollisionWorld';
+import { listMetaSpawns } from './SpawnPoints';
 import type { MapMeta } from './types';
 
 const DEFAULT_SPAWN = new Vector3(0, 5, 0);
@@ -15,12 +16,9 @@ export interface ResolvedSpawn {
 }
 
 export function resolveSpawn(meta: MapMeta, collisionRoot: Object3D): ResolvedSpawn {
-  if (meta.spawns && meta.spawns.length > 0) {
-    const spawn = meta.spawns[0];
-    return {
-      position: new Vector3(spawn.position[0], spawn.position[1], spawn.position[2]),
-      yawDeg: spawn.yawDeg ?? 0,
-    };
+  const authored = listMetaSpawns(meta)[0];
+  if (authored) {
+    return authored;
   }
 
   const bbox = new Box3().setFromObject(collisionRoot);

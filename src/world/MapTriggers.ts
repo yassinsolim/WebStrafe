@@ -81,7 +81,7 @@ export function sanitizeTriggers(triggers: readonly unknown[] | undefined): MapT
  */
 export class MapTriggers {
   private readonly volumes: Volume[];
-  private readonly inside = new Set<string>();
+  private readonly inside = new Set<Volume>();
   private spawn: TriggerRespawn;
   private respawn: TriggerRespawn;
   private stage = 0;
@@ -139,21 +139,20 @@ export class MapTriggers {
     const events: MapTriggerEvent[] = [];
     let inStartZone = false;
     for (const volume of this.volumes) {
-      const id = volume.trigger.id;
       const contains = feet.x >= volume.min[0] && feet.x <= volume.max[0]
         && feet.y >= volume.min[1] && feet.y <= volume.max[1]
         && feet.z >= volume.min[2] && feet.z <= volume.max[2];
       if (!contains) {
-        this.inside.delete(id);
+        this.inside.delete(volume);
         continue;
       }
       if (volume.trigger.type === 'start') {
         inStartZone = true;
       }
-      if (this.inside.has(id)) {
+      if (this.inside.has(volume)) {
         continue;
       }
-      this.inside.add(id);
+      this.inside.add(volume);
       const event = this.enter(volume.trigger, feet);
       if (event) {
         events.push(event);

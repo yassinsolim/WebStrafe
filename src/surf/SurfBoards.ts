@@ -172,9 +172,13 @@ export class SurfBoards {
   }
 
   private client(): Promise<SupabaseClient | null> {
-    if (this.clientPromise === undefined) {
-      this.clientPromise = this.makeClient ? this.makeClient() : defaultClient();
-    }
+    this.clientPromise ??= (this.makeClient ?? defaultClient)()
+      .catch(() => null)
+      .then((client) => {
+        // a failed config or chunk download is not final, the next call tries again
+        if (!client) this.clientPromise = undefined;
+        return client;
+      });
     return this.clientPromise;
   }
 
