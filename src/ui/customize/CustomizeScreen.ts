@@ -250,6 +250,7 @@ export class CustomizeScreen {
   dispose(): void {
     if (this.disposed) return;
     this.hide();
+    this.returnFocus();
     this.disposed = true;
     this.root.removeEventListener('pointerdown', this.onRootPointerDown, true);
     this.detachSounds();
@@ -653,6 +654,8 @@ export class CustomizeScreen {
     if (saved) saveLook(look);
     this.hide();
     this.callbacks.onClose(look, saved);
+    // only now: onClose shows the menu again, a hidden control can't take focus
+    this.returnFocus();
   }
 
   private hide(): void {
@@ -662,6 +665,9 @@ export class CustomizeScreen {
     this.stage?.stop();
     window.removeEventListener('keydown', this.onKeyDown, true);
     document.removeEventListener('focusin', this.onFocusIn);
+  }
+
+  private returnFocus(): void {
     const back = this.restoreFocus;
     this.restoreFocus = null;
     if (back?.isConnected) back.focus({ preventScroll: true });

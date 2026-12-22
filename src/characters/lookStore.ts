@@ -91,7 +91,7 @@ export function saveNamedLook(name: string, look: CharacterLook, store: StorageL
   const clean = name.trim().slice(0, MAX_SAVED_NAME);
   const data = read(store);
   if (!clean) return data.saved;
-  const saved = data.saved.filter((entry) => entry.name !== clean);
+  const saved = data.saved.filter((entry) => entry.name.toLowerCase() !== clean.toLowerCase());
   saved.push({ name: clean, look: sanitizeLook(look) });
   while (saved.length > MAX_SAVED_LOOKS) saved.shift();
   write(store, { ...data, saved });

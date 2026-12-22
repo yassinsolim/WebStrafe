@@ -657,7 +657,11 @@ export class ViewmodelSystem {
       const target = this.clipValue(name, 0, fallback);
       const targetVelocity = (this.clipValue(name, PROBE_S, fallback) - target) / PROBE_S;
       let output = this.channels.get(name) ?? fallback;
-      if (ANGLE_CHANNELS.has(name)) output = target + wrap180(output - target);
+      if (ANGLE_CHANNELS.has(name)) {
+        output = target + wrap180(output - target);
+        // the next frame measures speed from here, a dropped full turn is not motion
+        this.channels.set(name, output);
+      }
       let channelBlend = this.channelBlends.get(name);
       if (!channelBlend) {
         channelBlend = new ScalarInertializer();
@@ -1319,6 +1323,8 @@ export class ViewmodelSystem {
   private resetParts(): void {
     this.channels.clear();
     this.clearBlend();
+    // the pose on screen belongs to the last item
+    this.hasPose = false;
     this.backstab.x = 0;
     this.backstab.v = 0;
   }

@@ -1,4 +1,4 @@
-import { Color, Group, Mesh, MeshStandardMaterial } from 'three';
+import { type BufferGeometry, Color, Group, Mesh, type MeshStandardMaterial } from 'three';
 import type { PlayerModel } from '../network/types';
 import { createPlayerModel } from '../multiplayer/ProceduralPlayer';
 import { applyKnifeIdlePose, applyMenuIdlePose, buildArmRig, type ArmRig } from '../multiplayer/playerRig';
@@ -61,23 +61,33 @@ export function provideCharacterLibrary(library: CharacterLibrary | null): void 
 // fallback when the library is missing: the old procedural body, tinted
 class PlaceholderCharacter implements CharacterHandle {
   public readonly root = new Group();
-  public rig: ArmRig | null = null;
+  public readonly rig: ArmRig | null;
   public look: CharacterLook;
   public team: PlayerModel;
+  private readonly model: Group;
+  /** the body's own meshes; the hand may hold a knife too, which isn't ours to paint or free */
+  private body: BodyMesh[];
+  /** untinted palette colour of every body material */
+  private readonly paletteColors = new Map<MeshStandardMaterial, Color>();
 
   constructor(look: CharacterLook, team: PlayerModel, private readonly options: CharacterOptions) {
     this.look = look;
     this.team = team;
     this.root.name = 'Character';
-    this.rebuild();
+    this.model = createPlayerModel(team);
+    this.root.add(this.model);
+    this.rig = buildArmRig(this.model);
+    this.body = bodyMeshes(this.model);
+    this.tint();
   }
 
   setLook(look: CharacterLook, team: PlayerModel = this.team): void {
     this.look = look;
-    const teamChanged = team !== this.team;
-    this.team = team;
-    if (teamChanged) this.rebuild();
-    else this.tint();
+    if (team !== this.team) {
+      this.team = team;
+      this.swapBody();
+    }
+    this.tint();
   }
 
   update(_dt: number, nowSec: number): void {
@@ -87,26 +97,49 @@ class PlaceholderCharacter implements CharacterHandle {
   }
 
   dispose(): void {
+    this.freeBody();
     this.root.removeFromParent();
     this.root.clear();
   }
 
-  private rebuild(): void {
-    this.root.clear();
-    const model = createPlayerModel(this.team);
-    this.root.add(model);
-    this.rig = buildArmRig(model);
-    this.tint();
+  /** the other side's body on the same bones: callers hold on to the rig and to what the hand carries */
+  private swapBody(): void {
+    this.freeBody();
+    this.body = bodyMeshes(createPlayerModel(this.team));
+    for (const mesh of this.body) this.model.getObjectByName(mesh.parent!.name)!.add(mesh);
+  }
+
+  private freeBody(): void {
+    for (const mesh of this.body) {
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+    }
+    for (const material of this.paletteColors.keys()) material.dispose();
+    this.body = [];
+    this.paletteColors.clear();
   }
 
   private tint(): void {
     const primary = new Color(this.look.primary);
-    this.root.traverse((node) => {
-      if (node instanceof Mesh && node.material instanceof MeshStandardMaterial) {
-        node.material.color.lerp(primary, 0.35);
+    for (const { material } of this.body) {
+      let palette = this.paletteColors.get(material);
+      if (!palette) {
+        palette = material.color.clone();
+        this.paletteColors.set(material, palette);
       }
-    });
+      material.color.lerpColors(palette, primary, 0.35);
+    }
   }
+}
+
+type BodyMesh = Mesh<BufferGeometry, MeshStandardMaterial>;
+
+function bodyMeshes(model: Group): BodyMesh[] {
+  const out: BodyMesh[] = [];
+  model.traverse((node) => {
+    if (node instanceof Mesh) out.push(node as BodyMesh);
+  });
+  return out;
 }
 
 /** builds a character right away from a loaded library (or the fallback when null) */

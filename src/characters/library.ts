@@ -74,6 +74,9 @@ const tmpV = new Vector3();
 const tmpN = new Vector3();
 const tmpSkin = new Vector4();
 
+/** merged geometries kept (about 1.5 MB each on average): 16 looks at every level of detail */
+const MERGED_LIMIT = 48;
+
 /**
  * the armor part library (public/characters/armor.glb, built by
  * tools/blender/characters). holds every piece per slot, set and lod as plain
@@ -126,12 +129,18 @@ export class CharacterLibrary {
     return this.parts.has(`${slot}.${set}.0`);
   }
 
-  /** memoized geometry for a combination of pieces at a lod */
+  /**
+   * memoized geometry for a combination of pieces at a lod. the least recently asked for is
+   * freed past the limit; three uploads it again if a character still draws it
+   */
   merged(key: string, build: () => BufferGeometry): BufferGeometry {
-    let geometry = this.mergedCache.get(key);
-    if (!geometry) {
-      geometry = build();
-      this.mergedCache.set(key, geometry);
+    const geometry = this.mergedCache.get(key) ?? build();
+    this.mergedCache.delete(key);
+    this.mergedCache.set(key, geometry);
+    if (this.mergedCache.size > MERGED_LIMIT) {
+      const [oldest, stale] = this.mergedCache.entries().next().value!;
+      this.mergedCache.delete(oldest);
+      stale.dispose();
     }
     return geometry;
   }

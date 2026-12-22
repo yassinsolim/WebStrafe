@@ -21,7 +21,16 @@ if (process.env.BYPASS_FILE) {
 }
 const width = Number(process.env.WIDTH ?? 2560);
 const height = Number(process.env.HEIGHT ?? 1440);
-const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, extraHTTPHeaders: headers });
+const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+if (process.env.BYPASS_FILE) {
+  // the secret only goes to the deployment, not to supabase or any other host the page calls
+  const origin = new URL(base).origin;
+  await context.route('**/*', (route) => {
+    const req = route.request();
+    if (new URL(req.url()).origin !== origin) return route.continue();
+    return route.continue({ headers: { ...req.headers(), ...headers } });
+  });
+}
 if (process.env.STORAGE) {
   // localStorage entries set before the page loads, e.g. a knife finish selection
   await context.addInitScript((entries) => {
@@ -76,3 +85,4 @@ for (const job of jobs) {
 writeFileSync(out, JSON.stringify({ renderer: gl, vsync: !!process.env.VSYNC, viewport: [width, height], results, errors: [...new Set(errors)] }, null, 2));
 if (errors.length) console.log(`console errors: ${[...new Set(errors)].length}`);
 await browser.close();
+if (results.some((r) => r.error)) process.exitCode = 1;

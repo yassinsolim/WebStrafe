@@ -14,7 +14,7 @@ export interface GoalPad {
  */
 export function resolveRunGoal(meta: MapMeta): GoalPad | null {
   const goal = meta.goalPad;
-  if (!goal) {
+  if (!goal || !Array.isArray(goal.center)) {
     return null;
   }
   const [x, y, z] = goal.center;
@@ -30,6 +30,6 @@ export function resolveRunGoal(meta: MapMeta): GoalPad | null {
     center: new Vector3(x, y, z),
     radius: Math.max(0.25, goal.radius),
     y,
-    tolerance: Math.max(0.2, goal.tolerance ?? 0.6),
+    tolerance: Math.max(0.2, Number.isFinite(goal.tolerance) ? goal.tolerance as number : 0.6),
   };
 }
