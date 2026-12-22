@@ -153,6 +153,18 @@ describe('armored characters', () => {
     character.dispose();
   });
 
+  it('dispose frees the bone texture', () => {
+    const character = new ArmorCharacter(library, defaultLook(), 'terrorist', { pose: 'none' });
+    // the renderer makes this on the first draw
+    character.skeleton.computeBoneTexture();
+    let freed = 0;
+    character.skeleton.boneTexture!.addEventListener('dispose', () => {
+      freed += 1;
+    });
+    character.dispose();
+    expect(freed).toBe(1);
+  });
+
   it('far lods and the low preset draw the simple material, low without the atlas', () => {
     const character = new ArmorCharacter(library, defaultLook(), 'terrorist', { pose: 'none' });
     const lods = character.root.getObjectByName('ArmorLod') as unknown as { levels: { object: SkinnedMesh }[] };
