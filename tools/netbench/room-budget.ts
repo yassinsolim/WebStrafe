@@ -70,6 +70,7 @@ function makeClient(id: string): { mp: SupabaseMultiplayer; close: () => void } 
 }
 
 const ctx = () => ({
+  mapId: 'budget_map',
   collisionWorld: new CollisionWorld(),
   spawn: { position: new Vector3(0, 0, 0), yawDeg: 0 },
   botCount: 1,

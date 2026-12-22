@@ -40,12 +40,6 @@ Date.now = () => realNow() + cfg.clockSkewMs;
 const g = globalThis as Record<string, unknown>;
 g.self ??= globalThis;
 g.window ??= globalThis;
-const store = new Map<string, string>([['webstrafe:session-id:v1', cfg.sessionId]]);
-g.localStorage = {
-  getItem: (k: string) => store.get(k) ?? null,
-  setItem: (k: string, v: string) => void store.set(k, v),
-  removeItem: (k: string) => void store.delete(k),
-};
 
 const trueNow = (): number => performance.timeOrigin + performance.now();
 
@@ -89,7 +83,7 @@ async function main(): Promise<void> {
       supabaseKey: s.key,
       leaderboardTable: 'unused',
       lobbyChannelPrefix: s.prefix,
-    });
+    }, { sessionId: cfg.sessionId });
   }
 
   const renderer = new RemotePlayersRenderer();
@@ -133,6 +127,7 @@ async function main(): Promise<void> {
   if (cfg.transport === 'supabase') {
     const { CollisionWorld } = await import('../../src/world/CollisionWorld');
     transport.setRoomContext({
+      mapId: cfg.mapId,
       collisionWorld: new CollisionWorld(),
       spawn: { position: ARENA.center.clone(), yawDeg: 0 },
       botCount: 0,

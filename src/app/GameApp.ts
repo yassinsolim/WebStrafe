@@ -50,7 +50,6 @@ import { LoadingScreen } from '../ui/LoadingScreen';
 import { MainMenu } from '../ui/MainMenu';
 import { cloneSettings, defaultSettings, loadSettings, saveSettings, type GameSettings } from '../ui/SettingsStore';
 import { LeaderboardService, sanitizeLeaderboardName } from '../network/LeaderboardService';
-import { MultiplayerClient } from '../network/MultiplayerClient';
 import { createMultiplayer } from '../network/createMultiplayer';
 import { OfflineMultiplayer } from '../network/OfflineMultiplayer';
 import type { MultiplayerTransport } from '../network/MultiplayerTransport';
@@ -166,7 +165,8 @@ export class GameApp {
   private readonly mapLoader = new MapLoader();
   private readonly hud: HUD;
   private readonly leaderboard = new LeaderboardService();
-  private multiplayer: MultiplayerTransport = new MultiplayerClient();
+  // the real transport is picked in init(); until then nothing may connect
+  private multiplayer: MultiplayerTransport = new OfflineMultiplayer();
   private readonly remotePlayers = new RemotePlayersRenderer();
   private readonly knifeAudio = new KnifeAudio();
   private readonly remoteKnifeAudio = new KnifeAudio();
@@ -435,12 +435,7 @@ export class GameApp {
       },
       canResume: (mapId) => this.loadedMap?.entry.id === mapId && !this.runComplete && this.finishedRunTimeMs === null,
       onMapSelected: (mapId) => {
-        this.selectedMapId = mapId;
-        this.persistSelectedMapId(mapId);
-        this.remotePlayers.applySnapshot([], null);
-        this.backstabTargets = [];
-        void this.refreshLeaderboard(mapId);
-        this.syncBoardsPanel(mapId);
+        this.selectMap(mapId);
         this.syncMultiplayerIdentity();
       },
       onSettingsChanged: (next) => this.applySettings(next),
@@ -906,6 +901,15 @@ export class GameApp {
     requestAnimationFrame(this.loop);
   };
 
+  private selectMap(mapId: string): void {
+    this.selectedMapId = mapId;
+    this.persistSelectedMapId(mapId);
+    this.remotePlayers.applySnapshot([], null);
+    this.backstabTargets = [];
+    void this.refreshLeaderboard(mapId);
+    this.syncBoardsPanel(mapId);
+  }
+
   private persistSelectedMapId(mapId: string): void {
     if (!this.mapSources.has(mapId)) {
       return;
@@ -1175,6 +1179,7 @@ export class GameApp {
     this.multiplayer.setRoomContext(
       this.combatEnabled
         ? {
+            mapId: map.entry.id,
             collisionWorld: this.collisionWorld,
             spawn: { position: hostBotSpawn.position.clone(), yawDeg: hostBotSpawn.yawDeg },
             botCount: mapBots,
@@ -2579,6 +2584,11 @@ export class GameApp {
       this.setCrosshairVisible(false);
       this.showStatus(lockFailureMessage);
       return true;
+    }
+    if (this.selectedMapId !== mapId) {
+      // another map was picked in the menu, but Esc resumes the loaded one: join its room, not the pick's
+      this.selectMap(mapId);
+      this.menu?.setMaps(this.getMapEntries(), mapId);
     }
 
     if (this.combatEnabled) {
