@@ -61,19 +61,9 @@ def log(msg, t0=[time.time()]):
 
 
 def enable_gpu():
-    prefs = bpy.context.preferences.addons["cycles"].preferences
-    for dev_type in ("METAL", "OPTIX", "CUDA", "HIP", "ONEAPI"):
-        try:
-            prefs.compute_device_type = dev_type
-            break
-        except TypeError:
-            continue
-    prefs.get_devices()
-    for d in prefs.devices:
-        d.use = d.type != "CPU"
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
-    scene.cycles.device = "GPU" if any(d.use for d in prefs.devices) else "CPU"
+    common.enable_gpu(with_cpu=False)
     scene.cycles.seed = 7
 
 

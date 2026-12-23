@@ -699,17 +699,8 @@ def mesh_objects():
 def use_cycles(device="GPU", samples=64):
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
-    prefs = bpy.context.preferences.addons["cycles"].preferences
     if device == "GPU":
-        try:
-            prefs.compute_device_type = "METAL"
-            prefs.get_devices()
-            for d in prefs.devices:
-                d.use = True
-            scene.cycles.device = "GPU"
-        except Exception as exc:  # no metal, fall back to cpu
-            print(f"[wlib] gpu unavailable ({exc}), using cpu")
-            scene.cycles.device = "CPU"
+        common.enable_gpu()
     else:
         scene.cycles.device = "CPU"
     scene.cycles.samples = samples
@@ -1551,8 +1542,7 @@ def export(path, root, tangents=False):
 
 # ---------------------------------------------------------------- previews
 
-STUDIO_HDRI = os.path.join(os.path.dirname(bpy.app.binary_path), "..", "Resources",
-                           f"{bpy.app.version[0]}.{bpy.app.version[1]}", "datafiles", "studiolights", "world", "studio.exr")
+STUDIO_HDRI = os.path.join(bpy.utils.resource_path("LOCAL"), "datafiles", "studiolights", "world", "studio.exr")
 
 
 def preview_materials_with_ao():

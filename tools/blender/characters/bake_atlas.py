@@ -18,6 +18,8 @@ import os
 import bpy
 import numpy as np
 
+import common
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEX = os.path.join(HERE, "textures")
 
@@ -316,15 +318,7 @@ def run(lod0, groups, size, out_dir, samples_ao=24):
     """lod0: every lod0 object; groups: (objects to bake, objects visible around them) for ao"""
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
-    try:
-        prefs = bpy.context.preferences.addons["cycles"].preferences
-        prefs.compute_device_type = "METAL"
-        prefs.get_devices()
-        for d in prefs.devices:
-            d.use = True
-        sc.cycles.device = "GPU"
-    except Exception as e:  # cpu is fine, just slower
-        log(f"gpu unavailable: {e}")
+    common.enable_gpu()
     sc.render.bake.use_selected_to_active = False
     # ao reach: a hand's width, so plates darken each other's seams without the body going black
     if sc.world is None:
