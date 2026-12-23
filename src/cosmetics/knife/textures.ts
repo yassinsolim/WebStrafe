@@ -23,19 +23,19 @@ function hash(x: number, y: number, seed: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
 }
 
-/** smooth value noise that wraps every `period` cells */
-function noise(x: number, y: number, period: number, seed: number): number {
+/** smooth value noise that wraps every `px` cells along x and `py` cells along y */
+function noise(x: number, y: number, px: number, py: number, seed: number): number {
   const xi = Math.floor(x);
   const yi = Math.floor(y);
   const fx = x - xi;
   const fy = y - yi;
   const sx = fx * fx * (3 - 2 * fx);
   const sy = fy * fy * (3 - 2 * fy);
-  const w = (a: number) => ((a % period) + period) % period;
-  const a = hash(w(xi), w(yi), seed);
-  const b = hash(w(xi + 1), w(yi), seed);
-  const c = hash(w(xi), w(yi + 1), seed);
-  const d = hash(w(xi + 1), w(yi + 1), seed);
+  const w = (a: number, period: number) => ((a % period) + period) % period;
+  const a = hash(w(xi, px), w(yi, py), seed);
+  const b = hash(w(xi + 1, px), w(yi, py), seed);
+  const c = hash(w(xi, px), w(yi + 1, py), seed);
+  const d = hash(w(xi + 1, px), w(yi + 1, py), seed);
   return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
 }
 
@@ -94,10 +94,18 @@ function cached(key: string, make: () => Texture): Texture {
   return tex;
 }
 
+/**
+ * fine streaks along u, 3 cells per repeat. knife uvs run past 1, so every
+ * octave needs a whole number of cells per repeat or the tile edge shows
+ */
+function fineStreak(x: number, y: number): number {
+  return noise((x / 64) * 3, y, 3, 64, 3);
+}
+
 /** brushed steel: fine streaks along u (the blade length). R/G/B = roughness factor */
 export function brushedRoughness(): Texture {
   return cached('brushed', () => makeTexture(64, 256, (x, y) => {
-    const streak = noise(x * 0.05, y * 1.0, 64, 3) * 0.55 + noise(x * 0.02, y * 0.25, 64, 9) * 0.45;
+    const streak = fineStreak(x, y) * 0.55 + noise((x / 64) * 2, y * 0.25, 2, 64, 9) * 0.45;
     const v = 0.62 + streak * 0.3 + (hash(x, y, 5) - 0.5) * 0.05;
     return [v, v, v];
   }, false));
@@ -106,7 +114,7 @@ export function brushedRoughness(): Texture {
 /** very subtle brightness streaks to go with the brushed roughness (srgb) */
 export function brushedColor(): Texture {
   return cached('brushed_color', () => makeTexture(64, 256, (x, y) => {
-    const v = 0.93 + noise(x * 0.05, y * 1.0, 64, 3) * 0.07;
+    const v = 0.93 + fineStreak(x, y) * 0.07;
     return [v, v, v];
   }, true));
 }
@@ -138,9 +146,12 @@ export function pebbleNormal(): Texture {
 /** long wood grain along u, values around 0.7..1 multiplied onto the wood colour (srgb) */
 export function woodGrain(): Texture {
   return cached('wood', () => makeTexture(256, 64, (x, y) => {
-    const warp = noise(x * 0.02, y * 0.08, 64, 12) * 4.0;
-    const ring = Math.sin((y * 0.55 + warp) * Math.PI);
-    const fine = noise(x * 0.4, y * 1.3, 64, 44);
+    // whole cells, and an even number of half turns, per repeat so both edges meet
+    const u = x / 256;
+    const t = y / 64;
+    const warp = noise(u * 5, t * 5, 5, 5, 12) * 4.0;
+    const ring = Math.sin((t * 36 + warp) * Math.PI);
+    const fine = noise(u * 102, t * 83, 102, 83, 44);
     const pores = hash(x, y, 7) > 0.985 ? -0.12 : 0;
     const v = 0.8 + ring * 0.1 + (fine - 0.5) * 0.08 + pores;
     return [v * 1.0, v * 0.93, v * 0.86];
