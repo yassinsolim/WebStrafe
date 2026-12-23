@@ -1,3 +1,4 @@
+import { computeDamage } from '../../combat/damage';
 import type { WeaponDef } from '../../combat/weapons';
 
 export type MapType = 'surf' | 'bhop' | 'aim' | 'training' | 'practice';
@@ -86,7 +87,7 @@ const STAT_SCALE = {
 
 /** key numbers from weapons.ts for the loadout cards */
 export function firearmStats(def: WeaponDef): WeaponStatLine[] {
-  const headshot = Math.floor(def.damage * def.headshotMultiplier);
+  const headshot = computeDamage({ weapon: def, hitbox: 'head', distance: 0 });
   const rpm = def.fireIntervalMs > 0 ? Math.round(60000 / def.fireIntervalMs) : 0;
   const reloadSec = def.reloadMs / 1000;
   const bar = (value: number, scale: number) => Math.max(0.04, Math.min(1, value / scale));

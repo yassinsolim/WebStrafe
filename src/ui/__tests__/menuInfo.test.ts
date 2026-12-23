@@ -30,7 +30,7 @@ describe('map info', () => {
 describe('weapon stats', () => {
   it('derives the loadout numbers from weapons.ts', () => {
     const awp = Object.fromEntries(firearmStats(WEAPONS.awp).map((line) => [line.label, line.value]));
-    expect(awp).toMatchObject({ Damage: '115', Headshot: '172', Magazine: '10', 'Fire rate': '40 rpm' });
+    expect(awp).toMatchObject({ Damage: '115', Headshot: '173', Magazine: '10', 'Fire rate': '40 rpm' });
     const deagle = Object.fromEntries(firearmStats(WEAPONS.deagle).map((line) => [line.label, line.value]));
     expect(deagle).toMatchObject({ Damage: '50', Headshot: '50', Magazine: '7', 'Fire rate': '267 rpm' });
     for (const line of firearmStats(WEAPONS.deagle)) {

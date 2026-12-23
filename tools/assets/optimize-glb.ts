@@ -10,7 +10,7 @@
  * sockets, bones and moving parts by name.
  */
 import { NodeIO } from '@gltf-transform/core';
-import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions';
 import {
   compressTexture,
   dedup,
@@ -95,6 +95,10 @@ export async function optimizeGlb(options: Options): Promise<void> {
             || options.losslessTexturePattern?.test(texture.getURI())),
         }),
       ));
+      // textureCompress declares this itself, the per-texture call does not
+      if (document.getRoot().listTextures().some((texture) => texture.getMimeType() === 'image/webp')) {
+        document.createExtension(EXTTextureWebP).setRequired(true);
+      }
     } else {
       await document.transform(textureCompress({
         encoder: sharp,

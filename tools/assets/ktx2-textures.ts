@@ -27,10 +27,14 @@ const flag = (name: string): string | undefined => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : undefined;
 };
-const positional = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && args[i - 1].startsWith('--')));
-const [input, output = positional[0]] = positional;
-if (!input) {
-  console.error('usage: npx tsx tools/assets/ktx2-textures.ts <in.glb> [out.glb] [--quality 8]');
+// --quality is the only flag that takes a value
+const positional = args.filter((a, i) => !a.startsWith('--') && args[i - 1] !== '--quality');
+const [input, output = input] = positional;
+const isImage = /\.(png|webp|jpe?g)$/i.test(input ?? '');
+// a glb converts in place, but a lone image must name its .ktx2 or it would be overwritten
+if (!input || (isImage && positional.length < 2)) {
+  console.error('usage: npx tsx tools/assets/ktx2-textures.ts <in.glb> [out.glb] [--quality 8]\n'
+    + '       npx tsx tools/assets/ktx2-textures.ts <in.webp|png> <out.ktx2> [--uastc]');
   process.exit(1);
 }
 const quality = flag('quality') ?? '8';
