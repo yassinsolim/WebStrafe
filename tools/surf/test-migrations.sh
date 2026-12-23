@@ -13,19 +13,27 @@ serve=0
 [[ "${1:-}" == "--serve" ]] && e2e=1 && serve=1
 tag="webstrafe-sqltest-$$"
 jwt_secret="webstrafe-local-test-secret-0123456789abcdef"
-docker network create "$tag" >/dev/null
 cleanup() {
   docker rm -f "$tag-pg" "$tag-rest" >/dev/null 2>&1 || true
   docker network rm "$tag" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
+docker network create "$tag" >/dev/null
 docker run -d --rm --name "$tag-pg" --network "$tag" --network-alias pg -e POSTGRES_PASSWORD=test postgres:16-alpine >/dev/null
 
-for _ in $(seq 1 60); do
-  if docker exec "$tag-pg" pg_isready -U postgres >/dev/null 2>&1; then break; fi
-  sleep 0.5
-done
-sleep 1
+# polls a command for up to 30 s
+wait_for() {
+  local what="$1"
+  shift
+  for _ in $(seq 1 60); do
+    if "$@" >/dev/null 2>&1; then return; fi
+    sleep 0.5
+  done
+  echo "$what did not come up in 30 s" >&2
+  exit 1
+}
+# over tcp: the image's init server listens on the unix socket only, and restarts
+wait_for postgres docker exec "$tag-pg" pg_isready -h 127.0.0.1 -U postgres
 
 psql() { docker exec -i "$tag-pg" psql -v ON_ERROR_STOP=1 -q -U postgres "$@"; }
 
@@ -55,10 +63,7 @@ if [[ $e2e -eq 1 ]]; then
     -e PGRST_DB_URI="postgres://authenticator:test@pg:5432/postgres" \
     -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon \
     -e PGRST_JWT_SECRET="$jwt_secret" postgrest/postgrest:v12.2.3 >/dev/null
-  for _ in $(seq 1 60); do
-    if curl -sf http://127.0.0.1:54330/ >/dev/null 2>&1; then break; fi
-    sleep 0.5
-  done
+  wait_for postgrest curl -sf http://127.0.0.1:54330/
   if [[ $serve -eq 1 ]]; then
     BOARDS_URL=http://127.0.0.1:54330 BOARDS_JWT_SECRET="$jwt_secret" npx tsx tools/surf/boards-e2e.ts --serve
   else
