@@ -105,6 +105,36 @@ describe('prediction + reconciliation on the real movement code', () => {
   });
 });
 
+describe('PredictionLedger acks out of order', () => {
+  const options = {
+    replay: (state: number, input: number) => state + input,
+    error: (a: number, b: number) => Math.abs(a - b),
+    tolerance: 0,
+  };
+  const predict = (ledger: PredictionLedger<number, number>, ticks: number) => {
+    for (let tick = 1; tick <= ticks; tick += 1) ledger.record(tick, 1, tick);
+  };
+
+  it('ignores an ack that arrives after a newer one', () => {
+    const ledger = new PredictionLedger<number, number>();
+    predict(ledger, 12);
+    ledger.reconcile(10, 10, options);
+    // replaying 11 and 12 on top of tick 8 would lose inputs 9 and 10
+    expect(ledger.reconcile(8, 8, options)).toMatchObject({ corrected: false, state: null });
+    expect(ledger.reconcile(10, 10, options)).toMatchObject({ corrected: false, state: null });
+    // the kept predictions are still the right ones
+    expect(ledger.reconcile(11, 11, options)).toMatchObject({ corrected: false, error: 0 });
+  });
+
+  it('takes acks again once ticks start over', () => {
+    const ledger = new PredictionLedger<number, number>();
+    predict(ledger, 12);
+    ledger.reconcile(12, 12, options);
+    predict(ledger, 3);
+    expect(ledger.reconcile(2, 7, options)).toMatchObject({ corrected: true, state: 8, replayedTicks: 1 });
+  });
+});
+
 describe('ErrorSmoother', () => {
   it('bleeds a correction out and snaps large ones', () => {
     const smoother = new ErrorSmoother();
