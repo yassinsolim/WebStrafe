@@ -225,6 +225,29 @@ describe('native shot timing evidence', () => {
       retryCount: 0,
     });
   });
+
+  it.each([
+    ['observation', { authoritativeObservedAtMs: undefined, captureCompletedAtMs: 1_100 }],
+    ['capture', { authoritativeObservedAtMs: 1_040, captureCompletedAtMs: Number.NaN }],
+  ])('rejects evidence without a readable %s time', (_name, times) => {
+    const timing = assessNativeShotCapture({
+      attempts: [{
+        attemptNumber: 1,
+        outcome: 'accepted',
+        inputStartedAtMs: 1_000,
+        inputCompletedAtMs: 1_035,
+        observationEndedAtMs: 1_060,
+      }],
+      authoritativeObservedAtMs: times.authoritativeObservedAtMs as number,
+      captureCompletedAtMs: times.captureCompletedAtMs,
+      maximumLatencyMs: 170,
+    });
+
+    expect(timing).toMatchObject({
+      captureAccepted: false,
+      rejectionReason: 'missing-capture-timing',
+    });
+  });
 });
 
 describe('native fire readiness evidence', () => {
@@ -310,6 +333,19 @@ describe('native fire readiness evidence', () => {
       localShotObserved: false,
       uiAfter: readyUi,
     })).toBe('post-input-ammo-state-unreadable');
+  });
+
+  it.each([
+    ['health', {}, { health: '--' }, 'player-state'],
+    ['cooldown', { cooldownWaitMs: Number.NaN }, {}, 'cooldown-wait'],
+    ['frame count', { stabilizedFrameCount: Number.NaN }, {}, 'frame-stabilization'],
+  ])('is not ready when the %s cannot be read', (_name, input, ui, failureStage) => {
+    const sample = { ...readyUi, ...ui };
+    expect(assessNativeFireReadiness({
+      ...readinessInput,
+      ...input,
+      uiSamples: [sample, sample],
+    })).toMatchObject({ ready: false, failureStage });
   });
 });
 
