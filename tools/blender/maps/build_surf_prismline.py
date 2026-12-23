@@ -561,6 +561,8 @@ def main():
         "triggers": triggers,
         # surf servers run 150 (sharptimer's surf config)
         "cvars": {"sv_airaccelerate": 150},
+        "modes": ["surf"],
+        "difficulty": "intermediate",
         "notes": "Four surf stages, 10 ramps from 55 to 62 degrees. Falling under a stage teleports you to its start.",
     }
     layout_json = {

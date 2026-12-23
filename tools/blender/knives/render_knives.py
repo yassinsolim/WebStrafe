@@ -37,7 +37,7 @@ IDS = OPTS["--ids"].split(",") if "--ids" in OPTS else None
 SAMPLES = int(OPTS.get("--samples", 48))
 ORDER = ["karambit", "butterfly", "m9_bayonet", "talon", "skeleton", "bayonet",
          "flip", "stiletto", "huntsman", "bowie", "gut", "shadow_daggers"]
-FOLDERS = ["flip", "stiletto", "talon"]
+FOLDERS = ["flip", "stiletto"]
 TILE_DIR = os.path.join(K.TMP, "tiles")
 
 

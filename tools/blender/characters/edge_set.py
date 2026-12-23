@@ -329,12 +329,15 @@ def scabbard(k):
         c = mouth + (tip - mouth) * t + side * (0.024 * math.sin(math.pi * t)) + out * (0.010 * math.sin(math.pi * t))
         w = 0.050 * (1.0 - 0.32 * t) + grow
         th = 0.024 * (1.0 - 0.25 * t) + grow
-        ring = [(0.5, 0.0), (0.30, 0.5), (-0.30, 0.5), (-0.5, 0.0), (-0.30, -0.5), (0.30, -0.5)]
+        # counter-clockwise about ax (mouth to tip), the way loft() needs it to face outwards
+        ring = [(0.5, 0.0), (0.30, -0.5), (-0.30, -0.5), (-0.5, 0.0), (-0.30, 0.5), (0.30, 0.5)]
         return [c + side * (u * w) + out * (v * th) for u, v in ring]
 
     secs = [section(i / (n - 1)) for i in range(n)]
-    secs.append([secs[-1][0].lerp(secs[-1][3], 0.5) + ax * 0.03] * 6)
-    body = ak.loft("scabbard", secs, cap_top=False, cap_bottom=True)
+    body = ak.loft("scabbard", secs, cap_top=True, cap_bottom=True)
+    # pull the top cap's centre out into the point. a ring of coincident points there
+    # has zero length edges, which clamp the bevel to nothing
+    body.data.vertices[len(secs) * len(secs[0])].co += ax * 0.03
     bv = body.modifiers.new("b", "BEVEL"); bv.width = 0.0022; bv.segments = 2; bv.limit_method = "ANGLE"
     ak.apply_modifiers(body); ak.shade(body, 35)
     k.add(body, "spine_03", "primary", "classItem")
@@ -352,7 +355,7 @@ def scabbard(k):
         pts.append(c + out * (0.024 * (1.0 - 0.25 * t) * 0.5 + 0.0008))
     secs = []
     for i, p in enumerate(pts):
-        secs.append([p + side * 0.0035, p + out * 0.0018, p - side * 0.0035, p - out * 0.0010])
+        secs.append([p + side * 0.0035, p - out * 0.0010, p - side * 0.0035, p + out * 0.0018])
     glow = ak.loft("scabbard_light", secs, cap_top=True, cap_bottom=True)
     ak.shade(glow, 35)
     k.add(glow, "spine_03", "light", "classItem")
