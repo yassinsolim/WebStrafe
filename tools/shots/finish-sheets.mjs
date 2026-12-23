@@ -4,7 +4,7 @@
 // needs a running dev server and the capture.mjs env (PLAYWRIGHT_MODULE, CHROME, GPU=1).
 //   node tools/shots/finish-sheets.mjs <base url> [out dir]
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,7 +43,8 @@ const png = (img) => img.png({ palette: true, quality: 92, effort: 8 });
 function capture(width, height, jobs) {
   execFileSync('node', [join(root, 'tools/shots/capture.mjs'), base, tmp, ...jobs], {
     env: { ...process.env, WIDTH: String(width), HEIGHT: String(height) },
-    stdio: ['ignore', 'ignore', 'inherit'],
+    // capture.mjs prints page errors and FAIL lines to stdout
+    stdio: ['ignore', 'inherit', 'inherit'],
   });
 }
 
@@ -126,4 +127,5 @@ for (const [knife, t] of Object.entries(KNIVES)) {
   await png(sharp({ create: { width: cols * CELL[0], height: 48 + rows * CELL[1], channels: 3, background: '#2a3038' } }).composite(comps))
     .toFile(join(out, `finishes_inhand_${knife}.png`));
 }
+rmSync(tmp, { recursive: true, force: true });
 console.log(`finish sheets written to ${out}`);

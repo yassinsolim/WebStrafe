@@ -1,6 +1,6 @@
-// Bots E2E: connects one real WS client to the surf map and verifies the
-// server-side bots (ENABLE_BOTS=true) appear in snapshots, actually move on real
-// geometry (positions change), and stay within sane bounds (never noclip away).
+// Bots E2E: connects one real WS client to an arena map and verifies the
+// server-side bots (ENABLE_BOTS=true) appear in snapshots, move on real geometry,
+// shoot the player, and stay within sane bounds (never noclip away).
 // Run the server with: PORT=8790 ENABLE_BOTS=true BOTS_PER_MAP=2 tsx server/index.ts
 import WebSocket from 'ws';
 
@@ -33,14 +33,29 @@ const finite = (p) => p.every((n) => Number.isFinite(n) && Math.abs(n) < 100000)
 async function main() {
   const human = await connect('HUMAN');
 
-  // Sit at a fixed spot so bots have someone to chase.
-  const place = () => human.ws.send(JSON.stringify({ type: 'state', position: [0, 50, 0], velocity: [0, 0, 0], yaw: 0, pitch: 0 }));
-  for (let i = 0; i < 4; i++) { place(); await sleep(50); }
+  let spot = { position: [-3.2, 0.05, 48.5], yaw: 0 }; // a side A spawn, until the bots show up
+  const place = () => human.ws.send(JSON.stringify({ type: 'state', position: spot.position, velocity: [0, 0, 0], yaw: spot.yaw, pitch: 0 }));
+  const hold = async (ms, until = () => false) => {
+    for (const end = Date.now() + ms; Date.now() < end && !until();) { place(); await sleep(50); }
+  };
+  // The server loads the map's collision before it spawns the bots.
+  const botInView = () => human.st.snapshots.map((s) => botRows(s).at(-1)).find(Boolean);
+  await hold(10_000, () => !!botInView());
 
-  // Give the server time to load the 61MB collision and spawn bots.
-  await sleep(2500);
-  human.st.snapshots.length = 0; // drop pre-bot snapshots
-  for (let i = 0; i < 40; i++) { place(); await sleep(50); } // ~2s of snapshots
+  // Face the last bot from 14 m down its line of sight (a crate stands right in front
+  // of the first). Bots only hunt players who are in combat, so enter it; they start
+  // once the spawn protection has run out.
+  const bot = botInView();
+  if (bot) {
+    const [x, y, z] = bot.position;
+    spot = { position: [x - Math.sin(bot.yaw) * 14, y + 0.05, z - Math.cos(bot.yaw) * 14], yaw: bot.yaw - Math.PI };
+  }
+  await hold(200);
+  human.ws.send(JSON.stringify({ type: 'combat-ready', ready: true }));
+
+  const damaged = () => human.st.healthOf[human.st.id]?.health < 100 || human.st.deaths.some((d) => d.victimId === human.st.id);
+  const botShots = () => human.st.shots.filter((s) => s.playerId.startsWith('bot:'));
+  await hold(20_000, () => damaged() && botShots().length > 0);
 
   const snaps = human.st.snapshots.filter((s) => botRows(s).length > 0);
   const results = [];
@@ -70,25 +85,10 @@ async function main() {
   // Bots have health and are alive.
   results.push(['bots have health/alive', first ? botRows(first).every((b) => b.health > 0 && b.alive) : false]);
 
-  // --- Combat: stand next to a bot and verify it shoots the human. ---
-  const someBot = last ? botRows(last)[0] : null;
-  if (someBot) {
-    // Plant the human a short distance from the bot so it has a clear shot.
-    const hp = [someBot.position[0], someBot.position[1] + 1, someBot.position[2] + 40];
-    const stand = () => human.ws.send(JSON.stringify({ type: 'state', position: hp, velocity: [0, 0, 0], yaw: 0, pitch: 0 }));
-    for (let i = 0; i < 90; i++) { stand(); await sleep(50); } // ~4.5s under fire
-
-    const myHealth = human.st.healthOf[human.st.id];
-    const tookDamage = (myHealth && myHealth.health < 100) || human.st.deaths.some((d) => d.victimId === human.st.id);
-    results.push(['bot damaged the human (offense works)', tookDamage]);
-
-    // Bots broadcast visible gun shots (tracers) with a gun weapon id.
-    const botShots = human.st.shots.filter((s) => s.playerId.startsWith('bot:'));
-    results.push([`bots broadcast gun shots (${botShots.length})`, botShots.length > 0 && botShots.every((s) => s.weaponId !== 'knife')]);
-  } else {
-    results.push(['bot damaged the human (offense works)', false]);
-    results.push(['bots broadcast gun shots', false]);
-  }
+  // --- Combat: the bots found the human and shot at them. ---
+  const shots = botShots();
+  results.push(['bot damaged the human (offense works)', damaged()]);
+  results.push([`bots broadcast gun shots (${shots.length})`, shots.length > 0 && shots.every((s) => s.weaponId !== 'knife')]);
 
   let ok = true;
   for (const [label, pass] of results) { console.log(`  ${pass ? 'PASS' : 'FAIL'}  ${label}`); if (!pass) ok = false; }

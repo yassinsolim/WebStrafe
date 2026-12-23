@@ -146,7 +146,7 @@ function openWatchdogSocket(url) {
           return;
         }
         if (payload.type === 'error') {
-          finish(new Error(`${url} rejected watchdog: ${String(payload.message ?? 'error')}`));
+          finish(new Error(`${url} rejected watchdog: ${String(payload.reason ?? 'error')}`));
           return;
         }
         finish(new Error(`${url} expected welcome/joined, received ${payload.type}`));

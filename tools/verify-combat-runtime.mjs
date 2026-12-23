@@ -81,7 +81,7 @@ function openSocket(url) {
       try {
         const payload = parseProtocolMessage(raw, `${url} readiness`);
         if (payload.type === 'error') {
-          finish(new Error(`${url} rejected probe: ${String(payload.message ?? 'error')}`));
+          finish(new Error(`${url} rejected probe: ${String(payload.reason ?? 'error')}`));
         } else if (payload.type === 'joined') {
           finish();
         }

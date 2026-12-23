@@ -16,7 +16,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright')
 const browser = await chromium.launch({
   headless: !process.env.HEADED,
   executablePath: process.env.CHROME || undefined,
-  args: ['--use-angle=metal', '--ignore-gpu-blocklist'],
+  args: [process.platform === 'darwin' ? '--use-angle=metal' : '--use-angle=default', '--ignore-gpu-blocklist'],
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const report = { base, map, checks: {} };

@@ -534,11 +534,20 @@ float finMetal = 1.0;
 vec3 finAlbedo = finSurface(fin, finRough, finMetal);
 float finWorn = finWearMask(fin);
 #ifdef FINISH_HANDLE
-  // paint on a handle: keeps a hint of the texture and wears down to the handle itself
+  // paint on a handle: keeps a hint of the texture and wears down to the handle itself,
+  // whose own look is its factors times its maps (diffuseColor holds the map texel here)
+  float finBareRough = finBase.w;
+  float finBareMetal = finWear.z;
+  #ifdef USE_ROUGHNESSMAP
+    finBareRough *= texture2D(roughnessMap, vRoughnessMapUv).g;
+  #endif
+  #ifdef USE_METALNESSMAP
+    finBareMetal *= texture2D(metalnessMap, vMetalnessMapUv).b;
+  #endif
   finAlbedo *= mix(vec3(1.0), diffuseColor.rgb, 0.5);
-  finAlbedo = mix(finAlbedo, finBase.rgb, finWorn);
-  finRough = mix(finRough, finBase.w, finWorn);
-  finMetal = mix(finMetal, finWear.z, finWorn);
+  finAlbedo = mix(finAlbedo, finBase.rgb * diffuseColor.rgb, finWorn);
+  finRough = mix(finRough, finBareRough, finWorn);
+  finMetal = mix(finMetal, finBareMetal, finWorn);
 #else
   float finSteelRough;
   vec3 finSteelColor = finSteel(fin.pos, finSteelRough);
@@ -576,7 +585,8 @@ roughnessFactor = finRough;
 #ifdef USE_ROUGHNESSMAP
   float finBakedRoughness = texture2D(roughnessMap, vRoughnessMapUv).g;
   #ifdef FINISH_HANDLE
-    roughnessFactor += clamp(finBakedRoughness - 0.65, -0.3, 0.3) * 0.3;
+    // the bare handle already has its baked roughness
+    roughnessFactor += clamp(finBakedRoughness - 0.65, -0.3, 0.3) * 0.3 * (1.0 - finWorn);
   #else
     roughnessFactor += clamp(finBakedRoughness - 0.3, -0.2, 0.3) * 0.35;
   #endif
