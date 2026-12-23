@@ -1,3 +1,5 @@
+import type { StrafeStats } from '../../movement/StrafeStats';
+
 /** hammer units: 1 u = 1 inch = 0.0254 m */
 export const METRES_PER_UNIT = 0.0254;
 
@@ -51,16 +53,18 @@ export interface StrafeStatsView {
 }
 
 /**
- * Accepts whatever movement.getStrafeStats() returns and keeps the fields we
- * understand. Tolerates a few likely names so the hud does not break if the
- * movement side picks slightly different ones. Returns null when there is no
- * usable takeoff speed.
+ * Reads movement.getStrafeStats(): `{ chain, current, last }` from StrafeStats.ts,
+ * or a flat object with the StrafeStatsInput fields under a few likely names.
+ * Returns null when there is no jump chain or no usable takeoff speed.
  */
 export function normalizeStrafeStats(raw: unknown): StrafeStatsInput | null {
   if (!raw || typeof raw !== 'object') {
     return null;
   }
   const src = raw as Record<string, unknown>;
+  if (typeof src.chain === 'number') {
+    return fromStrafeStats(raw as StrafeStats);
+  }
   const takeoff = firstNumber(src, ['takeoffSpeed', 'lastTakeoffSpeed', 'takeoff']);
   if (takeoff === null) {
     return null;
@@ -75,6 +79,22 @@ export function normalizeStrafeStats(raw: unknown): StrafeStatsInput | null {
     gain: firstNumber(src, ['gain', 'speedGain', 'lastGain']),
     syncPercent: sync === null ? null : Math.max(0, Math.min(100, sync)),
     jumpCount: firstNumber(src, ['jumpCount', 'jumps']),
+  };
+}
+
+/** the jump in the air, or between hops the one that just finished */
+function fromStrafeStats({ chain, current, last }: StrafeStats): StrafeStatsInput | null {
+  const jump = current ?? last;
+  if (chain <= 0 || !jump) {
+    return null;
+  }
+  return {
+    takeoffSpeed: jump.takeoffSpeed,
+    // the first jump has nothing to compare with, its 0 is not a measured gain
+    gain: jump.jump === 1 ? null : jump.gain,
+    // already 0..100, so 0.8 here is 0.8 percent
+    syncPercent: jump.sync,
+    jumpCount: chain,
   };
 }
 

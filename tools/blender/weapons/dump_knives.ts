@@ -5,7 +5,8 @@
  *   npx tsx tools/blender/weapons/dump_knives.ts <out.json> [id,id,...] [open|folded]
  */
 import { type BufferGeometry, type Color, Mesh, type MeshStandardMaterial, Vector3 } from 'three';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { KNIVES } from '../../../src/combat/knives';
 import { buildProceduralKnife } from '../../../src/cosmetics/ProceduralKnife';
 
@@ -58,5 +59,6 @@ for (const def of KNIVES) {
   });
   out.push({ id: def.id, name: def.name, meshes, sockets, length: def.shape.bladeLength + def.shape.handleLength });
 }
+mkdirSync(path.dirname(outPath), { recursive: true });
 writeFileSync(outPath, JSON.stringify(out));
 console.log(`[dump_knives] wrote ${out.length} knives to ${outPath}`);
