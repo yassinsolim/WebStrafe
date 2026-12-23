@@ -367,6 +367,8 @@ body:has(.shot-no-hud) .combat-hud {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .crosshair.shot-deagle,
+  .crosshair.shot-awp,
   .status-label,
   .run-submit-panel {
     animation: none;
