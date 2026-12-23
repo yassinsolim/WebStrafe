@@ -17,6 +17,8 @@ if (!base || !output) throw new Error('usage: node tools/qa/animation-audit.mjs 
 const flags = new Set(args.filter((a) => a.startsWith('--')));
 const KNIVES = ['karambit', 'butterfly', 'm9_bayonet', 'talon', 'skeleton', 'bayonet', 'flip', 'stiletto', 'huntsman', 'bowie', 'gut', 'shadow_daggers'];
 const only = args.slice(2).filter((a) => !a.startsWith('--'));
+const unknown = only.filter((name) => name !== 'guns' && !KNIVES.includes(name));
+if (unknown.length) throw new Error(`unknown knife ${unknown.join(', ')}: use ${KNIVES.join(', ')} or guns`);
 const knives = only.length ? KNIVES.filter((k) => only.includes(k)) : KNIVES;
 mkdirSync(output, { recursive: true });
 
@@ -24,7 +26,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright')
 const browser = await chromium.launch({
   headless: true,
   executablePath: process.env.CHROME || undefined,
-  args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', ...(process.env.LOCAL_IP ? [`--host-resolver-rules=MAP localhost ${process.env.LOCAL_IP}`] : [])],
+  args: [process.platform === 'darwin' ? '--use-angle=metal' : '--use-angle=default', '--enable-gpu', '--ignore-gpu-blocklist', ...(process.env.LOCAL_IP ? [`--host-resolver-rules=MAP localhost ${process.env.LOCAL_IP}`] : [])],
 });
 
 // runs in the page: poses the rig through a scenario and records camera space samples
@@ -413,3 +415,7 @@ const totals = { pops: 0, jolts: 0, hitches: 0, fingerSnaps: 0, flickers: 0 };
 for (const r of results) for (const k of Object.keys(totals)) totals[k] += r.summary[k];
 writeFileSync(path.join(output, 'report.json'), `${JSON.stringify({ totals, errors, results }, null, 2)}\n`);
 console.log(`totals ${JSON.stringify(totals)} errors ${errors.length}`);
+if (errors.length) {
+  for (const message of errors) console.error(`[pageerror] ${message}`);
+  process.exitCode = 1;
+}
