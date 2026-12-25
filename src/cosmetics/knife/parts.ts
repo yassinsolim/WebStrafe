@@ -44,7 +44,7 @@ export function loft(rings: Vector3[][], texScale = 0.03, caps: [boolean, boolea
     const c = r.reduce((acc, p) => acc.add(p), new Vector3()).multiplyScalar(1 / n);
     const center = mb.vertex(c.x, c.y, c.z);
     const loop = r.map((p) => mb.vertex(p.x, p.y, p.z, p.y / texScale, p.z / texScale));
-    mb.fan(center, k === 0 ? loop : [...loop].reverse());
+    mb.fan(center, k === 0 ? [...loop].reverse() : loop);
   };
   if (caps[0]) cap(0);
   if (caps[1]) cap(rings.length - 1);

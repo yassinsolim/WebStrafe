@@ -76,6 +76,8 @@ export function assessNativeShotCapture({
     rejectionReason = 'retry-not-admissible-first-attempt-only-provenance';
   } else if (!acceptedAttempt || summarizedAttempts.at(-1) !== acceptedAttempt) {
     rejectionReason = 'missing-final-accepted-observation-attempt';
+  } else if (!Number.isFinite(authoritativeObservedAtMs) || !Number.isFinite(captureCompletedAtMs)) {
+    rejectionReason = 'missing-capture-timing';
   } else if (
     authoritativeObservedAtMs < acceptedAttempt.inputStartedAtMs
     || authoritativeObservedAtMs > acceptedAttempt.observationEndedAtMs
@@ -166,7 +168,7 @@ export function assessNativeFireReadiness({
     failureStage = 'keyboard-routing';
     recoveryAction = 'ordinary-slot-transition';
   } else if (
-    samples.some((sample) => Number(sample.health) <= 0 || sample.deathDisplay !== 'none')
+    samples.some((sample) => !(Number(sample.health) > 0) || sample.deathDisplay !== 'none')
   ) {
     failureStage = 'player-state';
   } else if (!parsedAmmo || parsedAmmo.weaponText !== expectedWeaponText) {
@@ -178,12 +180,12 @@ export function assessNativeFireReadiness({
   } else if (parsedAmmo.ammo <= 0) {
     failureStage = 'ammo-empty';
     recoveryAction = 'ordinary-reload';
-  } else if (cooldownWaitMs < requiredCooldownWaitMs) {
+  } else if (!(cooldownWaitMs >= requiredCooldownWaitMs)) {
     failureStage = 'cooldown-wait';
   } else if (!priorButtonReleased) {
     failureStage = 'mouse-button-release';
   } else if (
-    stabilizedFrameCount < 3
+    !(stabilizedFrameCount >= 3)
     || samples.some((sample) => sample.ammo !== latest.ammo)
   ) {
     failureStage = 'frame-stabilization';

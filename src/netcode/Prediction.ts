@@ -33,6 +33,8 @@ export interface ReconcileResult<S> {
 
 export class PredictionLedger<I, S> {
   private readonly frames: PredictedFrame<I, S>[] = [];
+  /** newest tick the authority has settled; its frames are gone */
+  private settledTick = -Infinity;
 
   constructor(private readonly capacity = 512) {}
 
@@ -44,6 +46,8 @@ export class PredictionLedger<I, S> {
         this.frames.pop();
       }
     }
+    // ticks started over (respawn, map change): acks for them count again
+    if (tick <= this.settledTick) this.settledTick = tick - 1;
     this.frames.push({ tick, input, state });
     if (this.frames.length > this.capacity) {
       this.frames.splice(0, this.frames.length - this.capacity);
@@ -60,6 +64,12 @@ export class PredictionLedger<I, S> {
   }
 
   reconcile(ackTick: number, authoritative: S, options: ReconcileOptions<I, S>): ReconcileResult<S> {
+    // late or repeated: the inputs between it and the newest ack are gone, so
+    // replaying from it would skip them
+    if (ackTick <= this.settledTick) {
+      return { corrected: false, error: 0, state: null, replayedTicks: 0 };
+    }
+    this.settledTick = ackTick;
     // everything up to the ack is settled
     const index = this.frames.findIndex((frame) => frame.tick === ackTick);
     if (index < 0) {
