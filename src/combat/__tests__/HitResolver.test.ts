@@ -76,6 +76,24 @@ describe('resolveHit', () => {
     expect(hit).not.toBeNull();
   });
 
+  it.each([20, 45, 70])('puts the hit on the visible surface for a shot %i degrees downwards', (pitchDeg) => {
+    const t = target('t1', 0, 0, 0);
+    const pitch = (pitchDeg * Math.PI) / 180;
+    const down = new Vector3(0, -Math.sin(pitch), -Math.cos(pitch));
+    // aimed at the middle of the body, so the ray enters through the straight side
+    const side = new Vector3(0, 1.1, t.radius);
+    const from = side.clone().addScaledVector(down, -6);
+    const hit = resolveHit(from, down, 100, [t]);
+    expect(hit?.targetId).toBe('t1');
+    expect(hit!.distance).toBeCloseTo(6, 6);
+  });
+
+  it('puts a shot from straight above on the crown', () => {
+    const hit = resolveHit(new Vector3(0, 5, 0), new Vector3(0, -1, 0), 100, [target('t1', 0, 0, 0)]);
+    expect(hit?.hitbox).toBe('head');
+    expect(hit!.distance).toBeCloseTo(5 - 1.8, 6);
+  });
+
   it('returns null for an empty target list', () => {
     expect(resolveHit(origin, forward, 100, [])).toBeNull();
   });

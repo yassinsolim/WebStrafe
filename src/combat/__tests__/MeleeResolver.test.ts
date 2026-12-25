@@ -50,6 +50,15 @@ describe('resolveMeleeHit', () => {
     expect(hit?.point.z).toBeCloseTo(-(1.2 - CAP_DEPTH), 6);
   });
 
+  it('lands a downward swing on the near surface, not inside the body', () => {
+    const pitch = Math.PI / 4;
+    const down = new Vector3(0, -Math.sin(pitch), -Math.cos(pitch));
+    const ahead = 0.8;
+    const hit = resolveMeleeHit(sweep(down), [target('a', 0, -ahead)]);
+    expect(hit?.point.z).toBeCloseTo(-(ahead - RADIUS), 6);
+    expect(hit?.point.y).toBeCloseTo(STAND_EYE_HEIGHT - (ahead - RADIUS), 6);
+  });
+
   it('misses once the target surface is beyond the range', () => {
     expect(resolveMeleeHit(sweep(), [target('a', 0, -(aheadFor(1.45) + 0.02))])).toBeNull();
     expect(resolveMeleeHit(sweep(), [target('a', 0, -(aheadFor(1.45) - 0.02))])?.targetId).toBe('a');

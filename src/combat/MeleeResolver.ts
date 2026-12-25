@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { capsuleEntryDistance } from './HitResolver';
 
 export interface MeleeTarget {
   id: string;
@@ -116,11 +117,9 @@ function contactPoint(
   gap: number,
 ): Vector3 {
   const farEnd = origin.clone().addScaledVector(dir, 1e4);
-  const ray = closestSegmentPoints(origin, farEnd, bottom, top);
-  const rayGap = Math.sqrt(ray.distSq);
-  if (rayGap <= capsuleRadius) {
-    const along = ray.onA.distanceTo(origin);
-    const entry = Math.max(0, along - Math.sqrt(Math.max(0, capsuleRadius ** 2 - rayGap ** 2)));
+  const rayGapSq = closestSegmentPoints(origin, farEnd, bottom, top).distSq;
+  if (rayGapSq <= capsuleRadius ** 2) {
+    const entry = Math.max(0, capsuleEntryDistance(origin, dir, bottom, top, capsuleRadius));
     return origin.clone().addScaledVector(dir, entry);
   }
   if (gap < 1e-6) {

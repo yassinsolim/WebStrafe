@@ -93,6 +93,30 @@ function closestRayToSegment(origin: Vector3, dir: Vector3, a: Vector3, b: Vecto
 }
 
 /**
+ * Signed distance along a ray to where it enters a vertical capsule around the
+ * core segment a -> b (b above a). Only meaningful for a ray that crosses the
+ * capsule. Negative when the origin is already inside.
+ */
+export function capsuleEntryDistance(origin: Vector3, dir: Vector3, a: Vector3, b: Vector3, radius: number): number {
+  const x = origin.x - a.x;
+  const z = origin.z - a.z;
+  // straight side first, it is the entry whenever it lies between the caps
+  const flat = dir.x * dir.x + dir.z * dir.z;
+  let capY = dir.y > 0 ? a.y : b.y;
+  if (flat > 1e-9) {
+    const half = x * dir.x + z * dir.z;
+    const disc = half * half - flat * (x * x + z * z - radius * radius);
+    const side = (-half - Math.sqrt(Math.max(0, disc))) / flat;
+    const y = origin.y + side * dir.y;
+    if (y >= a.y && y <= b.y) return side;
+    capY = y < a.y ? a.y : b.y;
+  }
+  const y = origin.y - capY;
+  const half = x * dir.x + y * dir.y + z * dir.z;
+  return -half - Math.sqrt(Math.max(0, half * half - (x * x + y * y + z * z - radius * radius)));
+}
+
+/**
  * Resolves the nearest player hit along a ray, respecting effective range and
  * (optionally) wall occlusion. Pure and deterministic — no scene graph needed.
  *
@@ -126,9 +150,8 @@ export function resolveHit(
     const hitbox: Hitbox = segT >= 1 || heightOnBody >= (1 - headFraction) * target.height ? 'head' : 'body';
     // The closest-point distance lands on the capsule's center axis. Using it
     // as the visual endpoint buried impact effects inside remote models (or
-    // inside the local victim's camera). Move back to the ray's near surface.
-    const surfaceOffset = Math.sqrt(Math.max(0, target.radius ** 2 - gap ** 2));
-    const surfaceDistance = Math.max(0, distanceAlongRay - surfaceOffset);
+    // inside the local victim's camera), so report the ray's near surface.
+    const surfaceDistance = Math.max(0, capsuleEntryDistance(origin, direction, a, b, target.radius));
     if (surfaceDistance > maxRange) continue;
 
     if (!best || surfaceDistance < best.distance) {

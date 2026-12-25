@@ -68,6 +68,28 @@ describe('loadHeadlessMap bots', () => {
     }
   }, 30000);
 
+  it.each([
+    ['bhop_emberdrift', 3],
+    ['bhop_emberdrift', 4],
+    ['bhop_emberdrift', 8],
+    ['aim_ochrecut', 7],
+    ['surf_prismline', 8],
+  ])('gives every bot footing when the row runs past the floor (%s, %i bots)', async (mapId, count) => {
+    const map = await loadHeadlessMap(mapId);
+    const { position, yawDeg } = map!.botAnchor!;
+    const seats = Array.from({ length: count }, (_, i) =>
+      groundBotSpawn(map!.world, computeBotSpawnCandidate(position, yawDeg, i, count)));
+    seats.forEach((seat, i) => {
+      const ground = map!.world.queryGround(seat, SERVER_CAPSULE, 0.2);
+      expect(ground?.normal.y ?? 0, `bot ${i} has footing`).toBeGreaterThan(0.9);
+      expect(Math.abs(seat.y - position.y)).toBeLessThan(0.5);
+      // a full row on a small platform gets tight, but never two bots on one spot
+      for (const other of seats.slice(0, i)) {
+        expect(seat.distanceTo(other)).toBeGreaterThan(0.4);
+      }
+    });
+  }, 30000);
+
   it('shares the authored Movement Test Scene lane, cover, and peek LOS', async () => {
     const map = await loadHeadlessMap('movement_test_scene');
     expect(map).not.toBeNull();
