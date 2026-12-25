@@ -445,11 +445,14 @@ export const CREDITS: readonly CreditEntry[] = [
   {
     id: 'original-maps',
     category: 'original',
-    title: 'Prismline, Emberdrift, Ochre Cut and the movement test scene (built by our Blender scripts in tools/blender/maps)',
+    title: 'Prismline, Lumen, Cascade, Vanta, Emberdrift, Ochre Cut and the movement test scene (built by our Blender scripts in tools/blender/maps)',
     author: 'WebStrafe',
     license: 'Original work',
     files: [
       'public/maps/surf_prismline/scene.glb',
+      'public/maps/surf_lumen/scene.glb',
+      'public/maps/surf_cascade/scene.glb',
+      'public/maps/surf_vanta/scene.glb',
       'public/maps/bhop_emberdrift/scene.glb',
       'public/maps/aim_ochrecut/scene.glb',
       'public/maps/movement_test_scene/scene.glb',

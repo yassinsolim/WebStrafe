@@ -219,7 +219,8 @@ class Arena:
             self.box((x, y, 1.295 + 2.59 * i), (2.44, 6.06, 2.59), "cont_teal", chunk, rot=rot + (0.03 if i else 0.0), bevel=0.05)
             # corner posts and door bars in dark steel, render only
             for k, c in enumerate(((x, y), rot180((x, y)))):
-                r = rot + (math.pi if k else 0.0)
+                # the posts turn with their container, a stacked one is twisted a little
+                r = rot + (0.03 if i else 0.0) + (math.pi if k else 0.0)
                 ch = f"{chunk}_{'a' if k == 0 else 'b'}"
                 for sx in (-1, 1):
                     for sy in (-1, 1):
@@ -311,8 +312,8 @@ def build_nest(a, b):
                 off.rotate(M.Matrix.Rotation(r, 3, "Z"))
                 h = NEST_TOP * (i + 1) / steps
                 b.add(M.bm_box((c[0] + off.x, c[1] + off.y, h / 2), (3.2, run / steps + 0.01, h), rot_z=r, bevel=0.02), chs, "stone", rot_z=r)
-            # stringer rail
-            rail = Vector((1.65, 0.0, 0.0))
+            # stringer rail on the open side, away from the back wall
+            rail = Vector((s * 1.65, 0.0, 0.0))
             rail.rotate(M.Matrix.Rotation(r, 3, "Z"))
             ang = math.atan2(NEST_TOP, run)
             bm = M.bm_box((0, 0, 0), (0.08, math.hypot(run, NEST_TOP), 0.08), rot_x=ang)
@@ -384,11 +385,12 @@ def build_props(a, b):
     # a mobile crane outside side B's wall for the skyline
     base = (8.0, HALF_Y + 11.0)
     b.add(M.bm_box((base[0], base[1], WALL_H + 17.0), (4.0, 6.0, 3.0), bevel=0.1), "crane", "yellow", weight=0.05)
+    # the boom rises from the cab towards the arena, the cable hangs from its tip
     ang = math.radians(38)
-    boom = M.bm_box((0, 0, 0), (1.0, 34.0, 1.0), rot_x=ang)
+    boom = M.bm_box((0, 0, 0), (1.0, 34.0, 1.0), rot_x=-ang)
     M._transform(boom, 0.0, (base[0], base[1] - 12.0, WALL_H + 17.0 + 10.5))
     b.add(boom, "crane", "yellow", weight=0.05)
-    b.add(M.bm_box((base[0], base[1] - 26.0, WALL_H + 14.0), (0.1, 0.1, 22.0)), "crane", "steel", weight=0.05)
+    b.add(M.bm_box((base[0], base[1] - 25.2, WALL_H + 20.5), (0.1, 0.1, 35.0)), "crane", "steel", weight=0.05)
 
 
 def main():
@@ -419,6 +421,7 @@ def main():
         "license": "Original work (MIT, same as the project)",
         "attribution": "Original layout and procedural textures made for WebStrafe.",
         "spawns": spawns,
+        "modes": ["combat"],
         "notes": "AWP and Deagle duel arena. Sniper nests at both ends, six spawns per side, bots start on side B.",
     }
     layout = {

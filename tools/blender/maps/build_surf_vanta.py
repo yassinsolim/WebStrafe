@@ -146,7 +146,7 @@ def tex_ramp(folder, name, neon, seed):
     col = M.mix(col, M.hex_rgb("#c3cde6"), cell * 0.18)
     # panel grid: joints every sixth of a tile along the ramp, four bands up the face
     seam_u = 1.0 - M.smoothstep(0.001, 0.003, M.line_dist(u, 6) / 6)
-    seam_v = 1.0 - M.smoothstep(0.002, 0.005, M.line_dist(v, 4) / 4) * (M.smoothstep(0.05, 0.1, v) * (1 - M.smoothstep(0.9, 0.95, v)))
+    seam_v = (1.0 - M.smoothstep(0.002, 0.005, M.line_dist(v, 4) / 4)) * (M.smoothstep(0.05, 0.1, v) * (1 - M.smoothstep(0.9, 0.95, v)))
     col = col * (1 - 0.35 * np.maximum(seam_u, 0)[..., None])
     col = M.mix(col, M.hex_rgb(neon), seam_v * 0.35)
     # neon tinted ridge band and a dark foot

@@ -107,8 +107,8 @@ below is original WebStrafe work.
   Files: `src/audio/ProceduralSfx.ts`.
 - HUD, menu, crosshair, logo mark and weapon icons by WebStrafe. License: Original work.
   Files: `src/ui/hud/icons.ts`, `src/ui/brand.ts`, `public/favicon.svg`.
-- Prismline, Emberdrift, Ochre Cut and the movement test scene (built by our Blender scripts in tools/blender/maps) by WebStrafe. License: Original work.
-  Files: `public/maps/surf_prismline/scene.glb`, `public/maps/bhop_emberdrift/scene.glb`, `public/maps/aim_ochrecut/scene.glb`, `public/maps/movement_test_scene/scene.glb`.
+- Prismline, Lumen, Cascade, Vanta, Emberdrift, Ochre Cut and the movement test scene (built by our Blender scripts in tools/blender/maps) by WebStrafe. License: Original work.
+  Files: `public/maps/surf_prismline/scene.glb`, `public/maps/surf_lumen/scene.glb`, `public/maps/surf_cascade/scene.glb`, `public/maps/surf_vanta/scene.glb`, `public/maps/bhop_emberdrift/scene.glb`, `public/maps/aim_ochrecut/scene.glb`, `public/maps/movement_test_scene/scene.glb`.
 - First-person arms, wristwatch, Deagle, AWP and katana (built by our Blender scripts in tools/blender) by WebStrafe. License: Original work.
   Files: `public/viewmodels/v2/arms.glb`, `public/viewmodels/v2/deagle.glb`, `public/viewmodels/v2/awp.glb`, `public/viewmodels/v2/katana.glb`.
 - Procedural player models by WebStrafe. License: Original work.

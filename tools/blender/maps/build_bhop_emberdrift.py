@@ -3,7 +3,7 @@ of a lava sea at golden hour.
 
   blender -b --factory-startup --python-exit-code 1 -P tools/blender/maps/build_bhop_emberdrift.py -- [--no-bake] [--no-render] [--no-package]
 
-32 jumps in six sections: warm-up, drops, a 90 degree right turn over four
+33 jumps in six sections: warm-up, drops, a 90 degree right turn over four
 jumps, long jumps, a sharp corner and a zigzag, then the finish. checkpoints
 every six jumps, falling into the lava teleports you to the last one.
 

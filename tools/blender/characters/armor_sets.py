@@ -172,11 +172,10 @@ def chest(k, st):
             k.add(ak.strip(f"seam_{j}_l", k.torso(0.026 * st["bulk"] + 0.012 * t + 0.0015), k.TORSO, [(0.06, hz(z3 + 0.02 - e)), (0.17, hz(z3 + 0.06 - e))], 0.006,
                            thickness=0.003, n=28), "spine_03", "light", "chest")
     if style == "vest":
-        # cross straps and a utility plate instead of ribs
-        for side, sgn in (("l", 1), ("r", -1)):
-            k.add(ak.strip(f"strap_{side}", k.torso(0.026 * st["bulk"] + 0.012 * t + 0.002), k.TORSO,
-                           [(sgn * 0.12, hz(zc - 0.02)), (-sgn * 0.09, hz(z2 + 0.01))], 0.026, thickness=0.004, n=48),
-                  "spine_03", "cloth", "chest")
+        # cross straps and a utility plate instead of ribs (build_set mirrors the left strap)
+        k.add(ak.strip("strap_l", k.torso(0.026 * st["bulk"] + 0.012 * t + 0.002), k.TORSO,
+                       [(0.12, hz(zc - 0.02)), (-0.09, hz(z2 + 0.01))], 0.026, thickness=0.004, n=48),
+              "spine_03", "cloth", "chest")
         k.add(ak.plate("pouch_plate", T3, k.TORSO, k.rect(-0.07, 0.07, hz(z2 - 0.02), hz(z2 + 0.05)), **SMALL,
                        thickness=0.014, bevel=0.004, fillet_r=0.012), "spine_02", "secondary", "chest")
     # abdomen bands
@@ -607,10 +606,9 @@ def helmet(k, st):
         k.add(ak.plate("crest", T_H0, HEL_TOP, [(-0.014, -0.125), (0.014, -0.125), (0.022, 0.078), (-0.022, 0.078)],
                        n=44, rings=3, thickness=0.011, bevel=0.0035, fillet_r=0.009), "head", "paint", "helmet")
     elif crest == "twin":
-        for side, sx in (("l", 1), ("r", -1)):
-            k.add(ak.plate(f"crest_{side}", T_H0, HEL_TOP, [(sx * 0.030, -0.120), (sx * 0.052, -0.120), (sx * 0.058, 0.070),
-                                                          (sx * 0.036, 0.070)], n=40, rings=3, thickness=0.012,
-                           bevel=0.0035, fillet_r=0.008), "head", "paint", "helmet")
+        # build_set mirrors the left crest
+        k.add(ak.plate("crest_l", T_H0, HEL_TOP, [(0.030, -0.120), (0.052, -0.120), (0.058, 0.070), (0.036, 0.070)],
+                       n=40, rings=3, thickness=0.012, bevel=0.0035, fillet_r=0.008), "head", "paint", "helmet")
     elif crest == "plume":
         # swept plume: a fan of tapered strands from a metal clip on the crown
         clip = V((0, hc.y - 0.02, hc.z + 0.138))
