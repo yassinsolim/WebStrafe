@@ -12,7 +12,6 @@ import {
   MeshBasicMaterial,
   Object3D,
   PerspectiveCamera,
-  PlaneGeometry,
   PMREMGenerator,
   PointLight,
   Scene,
@@ -111,7 +110,7 @@ export class CharacterPreview {
     const room = new RoomEnvironment();
     this.environmentTarget = pmrem.fromScene(room, 0.04);
     this.scene.environment = this.environmentTarget.texture;
-    this.scene.environmentIntensity = 0.5;
+    this.scene.environmentIntensity = 0.68;
     room.dispose();
     pmrem.dispose();
 
@@ -125,47 +124,52 @@ export class CharacterPreview {
   }
 
   private setupLights(): void {
-    this.scene.add(new HemisphereLight(0xdfeaff, 0x0a0c12, 0.7));
+    this.scene.add(new HemisphereLight(0xdcebff, 0x0b1018, 0.72));
     this.scene.add(new AmbientLight(0xffffff, 0.08));
-    // warm key from the front-upper-left
-    const key = new DirectionalLight(0xfff2e6, 2.3);
-    key.position.set(-2.4, 3.4, 3.2);
+    // crisp studio key from front-upper-left
+    const key = new DirectionalLight(0xfff5ec, 2.5);
+    key.position.set(-2.4, 3.5, 3.2);
     this.scene.add(key);
-    // cool fill from the right
-    const fill = new DirectionalLight(0xaecbff, 0.6);
-    fill.position.set(3.0, 1.6, 1.4);
+    // cool cyan-slate fill from the right
+    const fill = new DirectionalLight(0x9ecaff, 0.75);
+    fill.position.set(3.2, 1.8, 1.6);
     this.scene.add(fill);
-    // hot rim from behind for the silhouette
-    const rim = new PointLight(0xff7a2c, 3.2, 12, 2);
-    rim.position.set(0.6, 2.6, -2.6);
+    // warm ember kicker from back-right for silhouette separation
+    const rim = new PointLight(0xff6b3d, 3.6, 12, 2);
+    rim.position.set(0.9, 2.5, -2.5);
     this.scene.add(rim);
-    const rimCool = new DirectionalLight(0x8fb8ff, 1.2);
-    rimCool.position.set(-2.5, 2.2, -3.5);
+    // crisp ice-blue rim from back-left
+    const rimCool = new DirectionalLight(0x7cc8ff, 1.65);
+    rimCool.position.set(-2.6, 2.4, -3.4);
     this.scene.add(rimCool);
   }
 
   private setupFloor(): void {
+    // Crisp circular CS2-style studio floor stage disc with subtle concentric rim
     const surface = document.createElement('canvas');
-    surface.width = surface.height = 128;
-    const surfaceContext = surface.getContext('2d');
-    if (!surfaceContext) return;
-    const depthFade = surfaceContext.createLinearGradient(0, 0, 0, 128);
-    depthFade.addColorStop(0, 'rgba(255,255,255,0)');
-    depthFade.addColorStop(0.35, 'white');
-    depthFade.addColorStop(0.7, 'white');
-    depthFade.addColorStop(1, 'rgba(255,255,255,0)');
-    surfaceContext.fillStyle = depthFade;
-    surfaceContext.fillRect(0, 0, 128, 128);
-    surfaceContext.globalCompositeOperation = 'destination-in';
-    const sideFade = surfaceContext.createLinearGradient(0, 0, 128, 0);
-    sideFade.addColorStop(0, 'rgba(255,255,255,0)');
-    sideFade.addColorStop(0.3, 'white');
-    sideFade.addColorStop(0.7, 'white');
-    sideFade.addColorStop(1, 'rgba(255,255,255,0)');
-    surfaceContext.fillStyle = sideFade;
-    surfaceContext.fillRect(0, 0, 128, 128);
-    const floor = new Mesh(new PlaneGeometry(12, 10), new MeshBasicMaterial({
-      color: 0x343d34, map: new CanvasTexture(surface), transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false,
+    surface.width = surface.height = 512;
+    const ctx2 = surface.getContext('2d');
+    if (!ctx2) return;
+    const radial = ctx2.createRadialGradient(256, 256, 18, 256, 256, 248);
+    radial.addColorStop(0, 'rgba(130, 175, 220, 0.34)');
+    radial.addColorStop(0.45, 'rgba(72, 102, 134, 0.22)');
+    radial.addColorStop(0.72, 'rgba(34, 48, 66, 0.12)');
+    radial.addColorStop(1, 'rgba(11, 15, 20, 0)');
+    ctx2.fillStyle = radial;
+    ctx2.fillRect(0, 0, 512, 512);
+    // Subtle precision stage rings under the operator
+    ctx2.strokeStyle = 'rgba(155, 198, 236, 0.22)';
+    ctx2.lineWidth = 2;
+    ctx2.beginPath();
+    ctx2.arc(256, 256, 122, 0, TAU);
+    ctx2.stroke();
+    ctx2.strokeStyle = 'rgba(240, 78, 62, 0.28)';
+    ctx2.lineWidth = 1.5;
+    ctx2.beginPath();
+    ctx2.arc(256, 256, 168, 0, TAU);
+    ctx2.stroke();
+    const floor = new Mesh(new CircleGeometry(2.35, 64), new MeshBasicMaterial({
+      color: 0xffffff, map: new CanvasTexture(surface), transparent: true, opacity: 0.92, depthWrite: false, toneMapped: false,
     }));
     floor.material.onBeforeCompile = shader => {
       shader.uniforms.groundViewport = { value: this.groundViewport };

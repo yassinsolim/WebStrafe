@@ -5,26 +5,26 @@
 @import './ui/styles/hud.css';
 
 :root {
-  --ws-ember: #ef493e;
-  --ws-ember-hi: #ff675d;
-  --ws-ember-lo: #c32c27;
-  --ws-ember-soft: #f5a39a;
+  --ws-ember: #f04e3e;
+  --ws-ember-hi: #ff6959;
+  --ws-ember-lo: #c73226;
+  --ws-ember-soft: #ffaba2;
   --ws-ember-ink: #fff8f6;
-  --ws-prism: #89c9c1;
-  --ws-prism-soft: #c2e4dc;
-  --ws-gold: #dfc077;
-  --ws-good: #a8cf80;
-  --ws-bad: #ef493e;
-  --ws-warn: #dfc077;
-  --ws-ink: #f0f0ea;
-  --ws-ink-2: #aaaead;
-  --ws-ink-3: #747b7a;
-  --ws-bg-0: #111514;
-  --ws-bg-1: #191e1c;
-  --ws-bg-2: #242b27;
-  --ws-line: rgba(220, 227, 214, 0.12);
-  --ws-line-2: rgba(220, 227, 214, 0.26);
-  --ws-glass: rgba(17, 21, 20, 0.88);
+  --ws-prism: #63d4df;
+  --ws-prism-soft: #adebf2;
+  --ws-gold: #ecc96d;
+  --ws-good: #7ee39b;
+  --ws-bad: #ff5757;
+  --ws-warn: #ecc96d;
+  --ws-ink: #f3f5f8;
+  --ws-ink-2: #a4b0be;
+  --ws-ink-3: #6e7d8f;
+  --ws-bg-0: #0b0f14;
+  --ws-bg-1: #121821;
+  --ws-bg-2: #1a2330;
+  --ws-line: rgba(210, 224, 240, 0.11);
+  --ws-line-2: rgba(210, 224, 240, 0.24);
+  --ws-glass: rgba(11, 16, 23, 0.86);
 
   --font-display: 'Barlow Semi Condensed', sans-serif;
   --font-ui: 'Barlow Semi Condensed', sans-serif;

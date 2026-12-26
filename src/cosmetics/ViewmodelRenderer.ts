@@ -169,6 +169,9 @@ export class ViewmodelRenderer {
   private readonly key = new DirectionalLight(0xffffff, 1.35);
   private readonly fill = new DirectionalLight(0xbcd2ff, 0.55);
   private readonly sun = new DirectionalLight(0xffffff, 1);
+  // subtle camera-space specular rim so metallic blade chamfers, serrations, and
+  // tactical glove leather bevels always read with CS2 crispness while strafing
+  private readonly rim = new DirectionalLight(0xdfeaff, 0.42);
   private readonly hemi = new HemisphereLight();
   private readonly flash = new PointLight(0xffc27a, 0, 1.6, 2);
   private studioEnvironment: Texture | null = null;
@@ -182,6 +185,9 @@ export class ViewmodelRenderer {
 
     this.root.name = 'ViewmodelRoot';
     this.camera.add(this.root);
+    this.camera.add(this.rim, this.rim.target);
+    this.rim.position.set(-1.1, 1.4, 0.9);
+    this.rim.target.position.set(0.12, -0.15, -0.35);
     this.scene.add(this.camera);
 
     this.root.position.set(0.18, -0.18, -0.35);
@@ -192,6 +198,7 @@ export class ViewmodelRenderer {
     // fill from the opposite side so the weapon never reads as a flat black silhouette
     this.fill.position.set(-1.6, 0.4, -1.2);
     this.sun.visible = false;
+    this.rim.visible = false;
     this.hemi.visible = false;
     // the flash light always exists so firing never changes the light count (no shader recompiles)
     this.flash.intensity = 0;
@@ -221,6 +228,8 @@ export class ViewmodelRenderer {
     this.sun.intensity = world.sunIntensity * world.sunVisibility;
     this.sun.position.copy(world.sunDirection).multiplyScalar(10);
     this.sun.target.position.set(0, 0, 0);
+    this.rim.visible = lit;
+    this.rim.intensity = 0.24 + 0.26 * world.sunVisibility;
     this.hemi.visible = world.environment === null && world.hemiIntensity > 0;
     if (this.hemi.visible) {
       this.hemi.color.copy(world.hemiSky);

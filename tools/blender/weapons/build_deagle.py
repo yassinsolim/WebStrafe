@@ -228,27 +228,26 @@ def make_materials():
         }
         metals["sight"] = metals["dark"]
     else:
-        # satin stainless slide and barrel (brushed along the bore), a rougher
-        # bead blasted frame as the second tone, darker steel controls and
-        # matte black sights. the black finish lost the gun against bright maps
-        # once the viewmodel took the world's light
+        # Crisp CS2 satin-brushed stainless steel slide and barrel (linearly brushed
+        # along the bore), contrasted with a slightly deeper bead-blasted stainless
+        # frame, dark gunmetal machined controls, and matte black sights.
         metals = {
-            "dark": W.finish("mat_stainless", base=0xa3a7ad, rough=0.28, metal=1.0, wear=0.55, wear_color=0xc9cdd2,
-                             wear_rough=0.16, grime=0.35, rvar=0.07, scratch=0.55, detail="brushed"),
-            "frame": W.finish("mat_stainless_frame", base=0x8e9298, rough=0.4, metal=1.0, wear=0.5, wear_color=0xbcc0c6,
-                              wear_rough=0.22, grime=0.45, rvar=0.09, scratch=0.45, detail="plastic"),
-            "steel": W.finish("mat_steel", base=0x62666c, rough=0.3, metal=1.0, wear=0.65, wear_color=0xa9adb3,
-                              wear_rough=0.2, grime=0.45, rvar=0.06, scratch=0.4, detail="brushed"),
-            "sight": W.finish("mat_sight_black", base=0x2a2b2e, rough=0.5, metal=0.6, wear=0.45, wear_color=0x8a8d92,
-                              wear_rough=0.3, wear_metal=1.0, grime=0.3, rvar=0.05, scratch=0.3, detail="plastic"),
+            "dark": W.finish("mat_stainless", base=0xc2c7ce, rough=0.23, metal=1.0, wear=0.42, wear_color=0xe6eaef,
+                             wear_rough=0.13, grime=0.22, rvar=0.05, scratch=0.35, detail="brushed"),
+            "frame": W.finish("mat_stainless_frame", base=0x9ea3aa, rough=0.36, metal=1.0, wear=0.42, wear_color=0xcfd4da,
+                              wear_rough=0.18, grime=0.32, rvar=0.06, scratch=0.30, detail="plastic"),
+            "steel": W.finish("mat_steel", base=0x494d54, rough=0.28, metal=1.0, wear=0.6, wear_color=0xaeb3ba,
+                              wear_rough=0.18, grime=0.38, rvar=0.05, scratch=0.35, detail="brushed"),
+            "sight": W.finish("mat_sight_black", base=0x202226, rough=0.52, metal=0.55, wear=0.35, wear_color=0x82868c,
+                              wear_rough=0.3, wear_metal=1.0, grime=0.25, rvar=0.04, scratch=0.2, detail="plastic"),
         }
     return {
         **metals,
         "worn": None,
-        "rubber": W.finish("mat_rubber", base=0x1c1c1e, rough=0.62, wear=0.25, wear_color=0x242428, wear_rough=0.45,
-                           grime=0.5, rvar=0.08, scratch=0.1, bump="grain"),
-        "grip": W.finish("mat_grip", base=0x161617, rough=0.85, wear=0.35, wear_color=0x202023, wear_rough=0.6,
-                         grime=0.6, rvar=0.05, scratch=0.05, bump="stipple"),
+        "rubber": W.finish("mat_rubber", base=0x191a1d, rough=0.66, wear=0.2, wear_color=0x25272b, wear_rough=0.48,
+                           grime=0.42, rvar=0.06, scratch=0.08, bump="grain"),
+        "grip": W.finish("mat_grip", base=0x131416, rough=0.86, wear=0.3, wear_color=0x1e2024, wear_rough=0.62,
+                         grime=0.55, rvar=0.04, scratch=0.04, bump="stipple", bump_depth=1.2),
         "dot": W.finish("mat_sight_dot", base=0xe9e6dc, rough=0.45, grime=0.3, rvar=0.03, scratch=0.05),
         "red": W.finish("mat_paint_red", base=0xc0221c, rough=0.5, wear=0.3, wear_color=0x8c8f94, wear_rough=0.3,
                         wear_metal=1.0, grime=0.3, rvar=0.04),
@@ -723,7 +722,7 @@ def bake(meshes, M):
     """high poly, uv atlas, bakes and the atlas material (replaces every material)"""
     highs = build_high(M)
     W.texture_set(meshes, highs, "deagle", SIZE, texel_weight, isolate=("mag_mesh",),
-                  look=dict(edge_gain=0.9, value_var=0.08))
+                  look=dict(edge_gain=1.15, value_var=0.035, smudge=0.24, grime=0.38))
     W.delete_high(highs)
 
 
