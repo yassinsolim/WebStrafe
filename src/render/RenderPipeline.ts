@@ -14,6 +14,7 @@ import {
   WebGLRenderTarget,
   type Camera,
   type Material,
+  type Object3D,
   type PerspectiveCamera,
   type Texture,
   type WebGLRenderer,
@@ -116,6 +117,22 @@ export interface PipelineStats {
 }
 
 /**
+ * three clones userData through json, which encodes every material and texture
+ * the knife finishes keep in it; the copies here only compile shaders.
+ */
+function withoutUserData<T>(owners: (Object3D | Material)[], copy: () => T): T {
+  const kept = owners.map((owner) => owner.userData);
+  for (const owner of owners) owner.userData = {};
+  try {
+    return copy();
+  } finally {
+    owners.forEach((owner, i) => {
+      owner.userData = kept[i];
+    });
+  }
+}
+
+/**
  * hdr frame: world into a half float target (msaa on medium and high), ssao
  * multiplied into the world only, then the viewmodel on top after a depth
  * clear, bloom, and one composite pass that grades, tone maps, vignettes,
@@ -173,14 +190,16 @@ export class RenderPipeline {
 
   async warmUp(scene: Scene, camera: Camera): Promise<void> {
     const generation = this.warmupGeneration;
-    const snapshot = scene.clone(true);
+    const nodes: Object3D[] = [];
+    scene.traverse((node) => nodes.push(node));
+    const snapshot = withoutUserData(nodes, () => scene.clone(true));
     const copies = new Map<Material, Material>();
     snapshot.traverse(node => {
       if (!(node instanceof Mesh)) return;
       const copy = (source: Material): Material => {
         let material = copies.get(source);
         if (!material) {
-          material = source.clone();
+          material = withoutUserData([source], () => source.clone());
           material.onBeforeCompile = source.onBeforeCompile;
           material.customProgramCacheKey = source.customProgramCacheKey.bind(source);
           copies.set(source, material);

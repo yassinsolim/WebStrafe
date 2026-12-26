@@ -239,7 +239,6 @@ export const CREDITS: readonly CreditEntry[] = [
     license: 'SIL Open Font License 1.1',
     licenseUrl: OFL,
     sourceUrl: 'https://fonts.google.com/specimen/Rajdhani',
-    notes: 'Loaded from Google Fonts.',
   },
   {
     id: 'audio-knife-swings',
@@ -352,7 +351,6 @@ export const CREDITS: readonly CreditEntry[] = [
     license: 'SIL Open Font License 1.1',
     licenseUrl: OFL,
     sourceUrl: 'https://fonts.google.com/specimen/Space+Mono',
-    notes: 'Loaded from Google Fonts.',
   },
   {
     id: 'font-barlow-semi-condensed',
@@ -362,7 +360,7 @@ export const CREDITS: readonly CreditEntry[] = [
     license: 'SIL Open Font License 1.1',
     licenseUrl: OFL,
     sourceUrl: 'https://fonts.google.com/specimen/Barlow+Semi+Condensed',
-    notes: 'Loaded from Google Fonts. Used for hud numbers and body text because it has tabular figures.',
+    notes: 'Used for hud numbers and body text because it has tabular figures.',
   },
   {
     id: 'lib-three',

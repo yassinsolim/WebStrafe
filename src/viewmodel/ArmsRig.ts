@@ -1,5 +1,5 @@
 import { Mesh, Object3D, Quaternion, SkinnedMesh, Vector3 } from 'three';
-import { sharedGltfLoader } from '../assets/gltfLoader';
+import { loadGlb } from '../assets/gltfLoader';
 import { constrainWristRotation, createSwivelFilter, frameFromYZ, signedAngleAbout, solveTwoBone, type SwivelFilter } from './ik';
 import { createSpring, quaternionToRotationVector, rotationVectorToQuaternion, springStep, type SpringState } from './motion';
 import type { HandPose } from './handPoses';
@@ -105,7 +105,7 @@ export class ArmsRig {
   private readonly watchHands: { hour: Object3D | null; minute: Object3D | null; second: Object3D | null };
 
   public static async load(url = ARMS_URL): Promise<ArmsRig> {
-    const gltf = await sharedGltfLoader().loadAsync(url);
+    const gltf = await loadGlb(url, 'viewmodel');
     return new ArmsRig(gltf.scene);
   }
 

@@ -233,11 +233,13 @@ export class CharacterPreview {
       this.character.setLook(this.look, this.team);
       return;
     }
+    this.container.classList.add('is-loading');
     const character = await createCharacter(this.look, this.team, { pose: 'menu', lod: 0, toneMap: 'aces' });
     if (token !== this.loadToken) {
       character.dispose();
       return;
     }
+    this.container.classList.remove('is-loading');
     this.character = character;
     this.pivot.add(character.root);
     this.frameCharacter();

@@ -4,16 +4,14 @@ import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Texture } from 'three';
 const loaded: Array<{ geometry: BoxGeometry; texture: Texture }> = [];
 
 vi.mock('../../assets/gltfLoader', () => ({
-  sharedGltfLoader: () => ({
-    loadAsync: async () => {
-      const geometry = new BoxGeometry();
-      const texture = new Texture();
-      loaded.push({ geometry, texture });
-      const scene = new Group();
-      scene.add(new Mesh(geometry, new MeshStandardMaterial({ map: texture })));
-      return { scene };
-    },
-  }),
+  loadGlb: async () => {
+    const geometry = new BoxGeometry();
+    const texture = new Texture();
+    loaded.push({ geometry, texture });
+    const scene = new Group();
+    scene.add(new Mesh(geometry, new MeshStandardMaterial({ map: texture })));
+    return { scene };
+  },
 }));
 
 const { disposeKnifeModel, loadKnifeModel, loadedKnifeModels } = await import('../knifeAssets');

@@ -18,7 +18,6 @@ import {
   ImageBitmapLoader,
   Vector3,
   type Camera,
-  type LoadingManager,
   type Material,
   type Object3D,
   type WebGLRenderTarget,
@@ -212,51 +211,52 @@ export function resolveMapAssetPath(path: string, metaPath: string): string {
 }
 
 /**
- * loads the lightmaps a map lists in its meta. they are sampled through the
+ * decodes the lightmaps a map lists in its meta. they are sampled through the
  * second uv set (GLTFLoader names TEXCOORD_1 `uv1`) and keep gltf orientation.
  * a failed lightmap is skipped so the map still loads with real-time lighting.
  */
-export async function loadMapLightmaps(
+export async function decodeMapLightmaps(
   meta: MapMeta,
-  metaPath: string,
-  manager?: LoadingManager,
+  files: ReadonlyMap<string, ArrayBuffer>,
   onLog?: (message: string) => void,
 ): Promise<Array<Texture | null>> {
-  const entries = resolveEnvironment(meta.environment).lightmaps;
-  if (entries.length === 0) {
-    return [];
-  }
-  // the alpha channel carries sun visibility, so the rgb must not be premultiplied
-  // by it on decode. ImageBitmap with premultiplyAlpha 'none' guarantees that.
-  const useBitmap = typeof createImageBitmap === 'function';
-  const loader = useBitmap
-    ? new ImageBitmapLoader(manager).setOptions({ imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
-    : new TextureLoader(manager);
-  const ktx2 = textureTranscoder();
-  const textures = await Promise.all(entries.map(async (entry) => {
-    const url = resolveMapAssetPath(entry.path, metaPath);
+  return Promise.all(resolveEnvironment(meta.environment).lightmaps.map(async ({ path }) => {
+    const bytes = files.get(path);
+    if (!bytes) return null;
     try {
-      if (url.endsWith('.ktx2') && ktx2) {
-        // gpu compressed, srgb rgb and linear alpha come from the file itself
-        const compressed = await ktx2.loadAsync(url);
-        compressed.name = entry.path;
-        compressed.channel = 1;
-        return compressed;
-      }
-      const loaded = await loader.loadAsync(url);
-      const texture = loaded instanceof Texture ? loaded : new Texture(loaded as ImageBitmap);
-      texture.name = entry.path;
-      texture.flipY = false;
-      texture.colorSpace = SRGBColorSpace;
+      const texture = await decodeLightmap(path, bytes);
+      texture.name = path;
       texture.channel = 1;
-      texture.needsUpdate = true;
       return texture;
     } catch (error) {
-      onLog?.(`[MapEnvironment] lightmap ${url} failed to load: ${String(error)}`);
+      onLog?.(`[MapEnvironment] lightmap ${path} failed to decode: ${String(error)}`);
       return null;
     }
   }));
-  return textures;
+}
+
+async function decodeLightmap(path: string, bytes: ArrayBuffer): Promise<Texture> {
+  const ktx2 = textureTranscoder();
+  if (path.endsWith('.ktx2') && ktx2) {
+    // gpu compressed, srgb rgb and linear alpha come from the file itself
+    return new Promise((resolve, reject) => ktx2.parse(bytes, resolve, reject));
+  }
+  // the alpha channel carries sun visibility, so the rgb must not be premultiplied
+  // by it on decode. ImageBitmap with premultiplyAlpha 'none' guarantees that.
+  const loader = typeof createImageBitmap === 'function'
+    ? new ImageBitmapLoader().setOptions({ imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+    : new TextureLoader();
+  const url = URL.createObjectURL(new Blob([bytes]));
+  try {
+    const loaded = await loader.loadAsync(url);
+    const texture = loaded instanceof Texture ? loaded : new Texture(loaded as ImageBitmap);
+    texture.flipY = false;
+    texture.colorSpace = SRGBColorSpace;
+    texture.needsUpdate = true;
+    return texture;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 const SKY_VERTEX = /* glsl */ `

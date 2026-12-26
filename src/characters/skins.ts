@@ -1,7 +1,7 @@
-import { BufferGeometry, NoColorSpace, Quaternion, SRGBColorSpace, type SkinnedMesh, type Texture, TextureLoader, Vector3 } from 'three';
+import { BufferGeometry, NoColorSpace, Quaternion, SRGBColorSpace, type SkinnedMesh, type Texture, Vector3 } from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { sharedGltfLoader } from '../assets/gltfLoader';
-import { SKINS, type SkinId } from './catalog';
+import { loadGlb, loadImageTexture } from '../assets/gltfLoader';
+import type { SkinId } from './catalog';
 import { extractPart, LOD_LEVELS, mergeParts, type DecalAnchor, type PartMesh } from './library';
 import { ALL_JOINTS, type JointSpec } from './skeleton';
 
@@ -10,11 +10,12 @@ export const SKIN_URL = '/characters/skins';
 export interface SkinTextures {
   /** srgb albedo */
   color: Texture;
-  normal: Texture;
   /** r glow, g roughness, b metalness */
   data: Texture;
-  /** r primary, g secondary, b accent paint zones */
-  mask: Texture;
+  /** null until loadSkinDetail is done */
+  normal: Texture | null;
+  /** r primary, g secondary, b accent paint zones; null until loadSkinDetail is done */
+  mask: Texture | null;
 }
 
 /** one whole-body skin: its meshes per lod, its own bind joints and its atlas */
@@ -87,44 +88,34 @@ export function skinFromGltf(id: SkinId, gltf: Pick<GLTF, 'scene'>): SkinAsset |
   return { id, parts, geometries: parts.map((list) => mergeParts(list)), joints, anchors, textures: null };
 }
 
-function loadTexture(url: string, srgb: boolean): Promise<Texture> {
-  return new TextureLoader().loadAsync(url).then((tex) => {
-    // gltf uv convention
-    tex.flipY = false;
-    tex.colorSpace = srgb ? SRGBColorSpace : NoColorSpace;
-    tex.anisotropy = 4;
-    tex.needsUpdate = true;
-    return tex;
-  });
+async function loadTexture(url: string, srgb: boolean): Promise<Texture> {
+  const tex = await loadImageTexture(url);
+  // gltf uv convention
+  tex.flipY = false;
+  tex.colorSpace = srgb ? SRGBColorSpace : NoColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
 }
 
-export async function loadSkin(id: SkinId, base = SKIN_URL): Promise<SkinAsset | null> {
-  const [gltf, color, normal, data, mask] = await Promise.all([
-    sharedGltfLoader().loadAsync(`${base}/${id}.glb`),
+/** the least a skin can be shown with: its meshes, colour and glow / roughness / metalness */
+export async function loadSkin(id: SkinId, base = SKIN_URL): Promise<SkinAsset> {
+  const [gltf, color, data] = await Promise.all([
+    loadGlb(`${base}/${id}.glb`),
     loadTexture(`${base}/${id}_color.webp`, true),
-    loadTexture(`${base}/${id}_normal.webp`, false),
     loadTexture(`${base}/${id}_data.webp`, false),
-    loadTexture(`${base}/${id}_mask.webp`, false),
   ]);
   const skin = skinFromGltf(id, gltf);
-  if (skin) skin.textures = { color, normal, data, mask };
+  if (!skin) throw new Error(`skin ${id} has no usable meshes`);
+  skin.textures = { color, data, normal: null, mask: null };
   return skin;
 }
 
-/** every skin that loads; one that fails is left out and its players fall back to the kit */
-export async function loadSkins(): Promise<Map<SkinId, SkinAsset>> {
-  const out = new Map<SkinId, SkinAsset>();
-  await Promise.all(
-    SKINS.map((id) =>
-      loadSkin(id)
-        .then((skin) => {
-          if (skin) out.set(id, skin);
-        })
-        .catch((error: unknown) => {
-          // eslint-disable-next-line no-console
-          console.warn(`[Characters] skin ${id} failed to load:`, error);
-        }),
-    ),
-  );
-  return out;
+/** the rest of a skin's atlas, about half its download: surface detail and the paint zones */
+export async function loadSkinDetail(skin: SkinAsset, base = SKIN_URL): Promise<void> {
+  const [normal, mask] = await Promise.all([
+    loadTexture(`${base}/${skin.id}_normal.webp`, false),
+    loadTexture(`${base}/${skin.id}_mask.webp`, false),
+  ]);
+  if (skin.textures) skin.textures = { ...skin.textures, normal, mask };
 }

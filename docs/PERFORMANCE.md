@@ -26,6 +26,56 @@ GPU, which is about a quarter of the memory of the WebP images they replaced
 they transcode to plain RGBA, because a software rasterizer would decode
 compressed blocks on every sample.
 
+## Loading
+
+What a slow link waits for, and in which order it gets the rest:
+
+1. The menu: page, two scripts (app and three.js), styles and fonts, all from
+   our own server. About 0.5 MB compressed.
+2. Behind the menu (`streamAssets` in `src/app/GameApp.ts`), one after the
+   other: the character you wear, the selected map, arms, knife and guns, then
+   the other bodies and the knife sounds.
+3. Play waits for the map only: scene, collision and lightmap, taken over from
+   the menu's prefetch when that already ran. `holdBackgroundDownloads`
+   (`src/assets/download.ts`) stops everything else meanwhile. The arms and the
+   weapon in hand come next and get 1.5 s before the map starts without them;
+   they appear once they are there. Bodies of other players never block: a
+   stand-in body plays until theirs arrives.
+
+Every download retries with a growing pause and drops a connection that sends
+nothing for 20 s. A texture whose transcoder worker died fails after 20 s
+instead of holding its map forever.
+
+**The content policy and KTX2.** The stock basis transcoder builds functions
+from strings, which our `script-src` blocks. The worker then died silently and
+maps stopped at 75%. `public/basis` holds a patched copy without them; after a
+three.js update run `npx tsx tools/assets/basis-transcoder.ts`
+(`src/assets/__tests__/textureTranscoder.test.ts` fails until then).
+
+**The server** (`server/staticFiles.ts`) sends text, scripts, GLB and WASM with
+brotli or gzip, compressed once per file version, plus an `ETag`. Hashed files
+in `/assets/` are cached for good, other assets for an hour, the page and the
+manifests are always revalidated. `X-Decoded-Length` gives the progress bar the
+real size of a compressed file. A static host that publishes `dist` instead
+needs its own compression for `.glb` and `.wasm`.
+
+Measured in headless Chromium on the production server, empty cache, 300 ms
+latency and 2 Mbps, with Prismline and the Karambit (26 December 2026, before
+at `c6372de`). Runs differed by less than 0.3 s before and 0.6 s after:
+
+| | Before | After |
+| --- | ---: | ---: |
+| Menu usable | 8.3 s, 1.70 MB | 3.3 to 3.5 s, 0.52 MB |
+| Character in the menu | 99 s | 8.7 s |
+| Play pressed at once: loading screen appears | 91 s | 0.4 s |
+| Play pressed at once: map playable | never (stuck at 75%) | 10.4 to 10.8 s |
+| Play pressed once the character shows | never | 9.4 s |
+| Play pressed after 30 s in the menu | not measured | 2.1 s |
+| Bytes until playable, Play pressed at once | 23.2 MB, still stuck | 2.10 MB |
+
+At 1.6 Mbps a map opened at once is playable after 13.3 s. The arms can follow
+the map by about 15 s when Play is pressed before anything else has arrived.
+
 ## Scaling
 
 - **Auto starts on Balanced**, or Low on software GL, phone GPUs and old Intel

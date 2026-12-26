@@ -44,7 +44,8 @@ import { AdaptiveResolution } from './AdaptiveResolution';
 import { RenderPipeline } from '../render/RenderPipeline';
 import { autoFallbackQuality, presetKey, readRendererName, resolveQuality, type QualityLevel, type QualityPreset } from '../render/quality';
 import { EFFECTS_LAYER } from '../render/layers';
-import { configureTextureTranscoder } from '../assets/gltfLoader';
+import { holdBackgroundDownloads } from '../assets/download';
+import { configureTextureTranscoder, preloadTextureTranscoder } from '../assets/gltfLoader';
 import { ViewmodelProbe } from '../render/ViewmodelProbe';
 import type { LoadoutSelection } from '../cosmetics/types';
 import { HUD } from '../ui/HUD';
@@ -112,7 +113,8 @@ import { runHudDemo } from '../ui/hud/hudDemo';
 import { damageDirection } from '../ui/hud/hudMath';
 import { showsRunTimer } from '../ui/menu/menuInfo';
 import { PlayerCharacter } from '../characters/PlayerCharacter';
-import { loadCharacterLibrary } from '../characters/CharacterFactory';
+import { BODIES } from '../characters/catalog';
+import { loadCharacterBody, loadCharacterLibrary } from '../characters/CharacterFactory';
 import { devCharacterRows, parseDevCharacters } from '../characters/devCharacters';
 import { setCharacterDetail } from '../characters/ArmorCharacter';
 import { decodeLook, encodeLook, lookToArmor } from '../characters/look';
@@ -136,6 +138,10 @@ type MapSource =
 type DebugCameraMode = 'firstPerson' | 'thirdPerson' | 'freecam';
 
 const FIXED_TICK_DT = 1 / 128;
+/** share of the loading bar the map's download fills; decoding and compiling take the rest */
+const MAP_DOWNLOAD_SHARE = 85;
+/** how long a loaded map waits for the arms and the weapon in hand before it starts without them */
+const EQUIPPED_WAIT_MS = 1500;
 /** Gives the slowest remote round several rendered arrival frames before UI cover. */
 const FATAL_CUE_LEAD_MS = 320;
 const RESPAWN_DELAY_MS = 3000;
@@ -270,7 +276,8 @@ export class GameApp {
   private runComplete = false;
   private localPlayerName = loadPlayerName();
   private resumeToggleInFlight = false;
-  private remotePlayersReady: Promise<void> = Promise.resolve();
+  /** settles once the transport is wired up and the loop runs */
+  private online: Promise<void> = Promise.resolve();
 
   private readonly tmpForward = new Vector3();
   private readonly tmpDesiredCameraPos = new Vector3();
@@ -386,22 +393,15 @@ export class GameApp {
       listCustomMaps(),
       loadCosmeticsManifest(),
     ]);
-    // The remote player models (~75 MB of GLBs) are only needed once a match
-    // starts — not for the menu or its character preview, which loads its own
-    // hero model. Kick the load off in the background so the menu paints
-    // immediately instead of blocking the first render on 75 MB. Awaited before
-    // a play session actually enters a map (see startPlaySession).
-    this.remotePlayersReady = this.remotePlayers.load().catch((error) => {
-      // eslint-disable-next-line no-console
-      console.warn('[Multiplayer] Failed to load remote player models:', error);
-    });
-    // arms, deagle and awp are about 1.4 MB; load them behind the menu
-    void this.viewmodel.load().then(() => {
-      this.viewmodel.equip(this.combatEnabled ? this.weapon.getActive() : 'knife');
-    }).catch((error) => {
-      // eslint-disable-next-line no-console
-      console.warn('[Viewmodel] Failed to load the first-person arms and weapons:', error);
-    });
+    // what arrives while a map runs compiles before it shows, not in a frame of play
+    this.viewmodel.warm = (part) => (this.loadedMap
+      ? this.renderer.compileAsync(part, this.viewmodelRenderer.camera, this.viewmodelRenderer.scene).then(() => undefined, () => undefined)
+      : undefined);
+    this.remotePlayers.warm = (body) => (this.loadedMap
+      ? this.remotePlayers.warmUp(this.renderer, this.worldScene, this.worldCamera, (scene, camera) => this.pipeline.warmUp(scene, camera), [body])
+      : undefined);
+    this.viewmodel.equip(this.combatEnabled ? this.weapon.getActive() : 'knife');
+    void this.remotePlayers.load();
     this.rebuildMapSources(builtinMaps, customRecords);
     const fallbackMapId =
       builtinMaps.find((map) => map.id === (this.combatEnabled ? DEFAULT_COMBAT_MAP_ID : DEFAULT_RUN_MAP_ID))?.id
@@ -442,6 +442,7 @@ export class GameApp {
         void this.refreshLeaderboard(mapId);
         this.syncBoardsPanel(mapId);
         this.syncMultiplayerIdentity();
+        void this.prefetchSelectedMap();
       },
       onSettingsChanged: (next) => this.applySettings(next),
       onLoadoutChanged: (next) => {
@@ -485,6 +486,41 @@ export class GameApp {
       void this.runShot(this.shot);
     }
 
+    void this.streamAssets();
+    this.online = this.goOnline();
+    await this.online;
+  }
+
+  /**
+   * everything the menu itself doesn't need, one after the other and most wanted
+   * first, so a slow link shows your character before it fetches the rest. play
+   * waits for none of it: it takes over the map and holds the others back.
+   */
+  private async streamAssets(): Promise<void> {
+    const optional = (what: string, load: Promise<unknown>): Promise<unknown> => load.catch((error: unknown) => {
+      // eslint-disable-next-line no-console
+      console.warn(`[GameApp] ${what} failed to load:`, error);
+    });
+    const worn = this.playerCharacter?.look.skin ?? 'kit';
+    await optional('character', loadCharacterBody(worn, { detail: false }));
+    await Promise.all([this.prefetchSelectedMap(), optional('texture transcoder', preloadTextureTranscoder())]);
+    await optional('viewmodel', this.viewmodel.load());
+    for (const body of new Set([worn, ...BODIES])) {
+      await optional('player model', this.remotePlayers.prepareBody(body));
+    }
+    this.knifeAudio.preload();
+  }
+
+  /** has the map in the menu ready (or at least on its way) for play */
+  private async prefetchSelectedMap(): Promise<void> {
+    const source = this.mapSources.get(this.selectedMapId);
+    if (source?.kind !== 'builtin' || this.loadedMap?.entry.id === source.entry.id) return;
+    // another pick replaced it, or play will try again and say what's wrong
+    await this.mapLoader.prefetch(source.entry).catch(() => undefined);
+  }
+
+  /** connects and starts the game loop; the menu is already up */
+  private async goOnline(): Promise<void> {
     // Pick the transport: Supabase Realtime when configured (serverless deploy),
     // else the self-hosted WebSocket client (local dev / LAN).
     this.multiplayer = this.shot && !this.shot.qa ? new OfflineMultiplayer() : await createMultiplayer();
@@ -897,15 +933,11 @@ export class GameApp {
     }
     // every mode has sound now; unlock inside the Play gesture
     this.audio.unlock();
-    this.knifeAudio.preload();
     if (this.combatEnabled) {
       // Begin Web Audio while the Play gesture is still active, before any map
       // or model await can consume browser user activation.
       void this.prepareCombatAudio(false);
     }
-    // The remote player models were loaded in the background during init; make
-    // sure they're ready before we drop into a map so other players render.
-    await this.remotePlayersReady;
     const source = this.mapSources.get(mapId);
     if (!source) {
       this.showLoadingError(new Error(`Unknown map id: ${mapId}`), mapId);
@@ -919,9 +951,6 @@ export class GameApp {
 
     const loadToken = ++this.currentLoadToken;
     const mapName = source.entry.name;
-    const progressByUrl = new Map<string, { loaded: number; total: number }>();
-    let managerItemsLoaded = 0;
-    let managerItemsTotal = 0;
     let lastResolvedUrl = '';
 
     this.showLoadingOverlay(mapName);
@@ -929,30 +958,14 @@ export class GameApp {
     this.multiplayer.setCombatReady(false);
     this.setCrosshairVisible(false);
 
-    const refreshProgress = (stageText?: string): void => {
-      let loadedKnown = 0;
-      let totalKnown = 0;
-
-      for (const progress of progressByUrl.values()) {
-        if (progress.total > 0) {
-          totalKnown += progress.total;
-          loadedKnown += Math.min(progress.loaded, progress.total);
-        }
-      }
-
-      let percent: number | null = null;
-      if (totalKnown > 0) {
-        percent = Math.max(0, Math.min(100, (loadedKnown / totalKnown) * 100));
-      } else if (managerItemsTotal > 0) {
-        percent = Math.max(0, Math.min(100, (managerItemsLoaded / managerItemsTotal) * 100));
-      }
-
-      this.updateLoadingOverlay(mapName, percent, stageText);
+    const showProgress = (percent: number | null, stage: string): void => {
+      if (loadToken === this.currentLoadToken) this.loadingScreen.setProgress(percent, stage);
     };
 
     const reporter: MapLoadReporter = {
       onStage: (message) => {
-        refreshProgress(message);
+        this.appendLoadingDetail(message);
+        showProgress(message === 'Building collision' ? 88 : 0, message);
       },
       onResolvedUrl: (url) => {
         lastResolvedUrl = url;
@@ -960,14 +973,10 @@ export class GameApp {
         console.log(`[MapLoader] resolved URL: ${url}`);
         this.appendLoadingDetail(`URL: ${url}`);
       },
-      onAssetProgress: ({ url, loaded, total }) => {
-        progressByUrl.set(url, { loaded, total });
-        refreshProgress();
-      },
-      onManagerProgress: ({ itemsLoaded, itemsTotal }) => {
-        managerItemsLoaded = itemsLoaded;
-        managerItemsTotal = itemsTotal;
-        refreshProgress();
+      onDownload: ({ loaded, total }) => {
+        const mb = (bytes: number) => (bytes / 1e6).toFixed(1);
+        if (total > 0) showProgress((loaded / total) * MAP_DOWNLOAD_SHARE, `Downloading map · ${mb(loaded)} of ${mb(total)} MB`);
+        else showProgress(null, `Downloading map · ${mb(loaded)} MB`);
       },
       onLog: (message) => {
         // eslint-disable-next-line no-console
@@ -977,16 +986,36 @@ export class GameApp {
     };
 
     try {
-      this.loadedMap =
-        source.kind === 'builtin'
-          ? await this.mapLoader.loadManifestEntry(source.entry, reporter)
-          : await this.mapLoader.loadCustomMap(source.record, reporter);
-
+      // first, so it takes the link before the viewmodel asks for it
+      const loading = source.kind === 'builtin'
+        ? this.mapLoader.loadManifestEntry(source.entry, reporter)
+        : this.mapLoader.loadCustomMap(source.record, reporter);
+      const release = holdBackgroundDownloads('viewmodel');
+      const equipped = this.viewmodel.loadEquipped().catch((error: unknown) => {
+        // eslint-disable-next-line no-console
+        console.warn('[Viewmodel] Failed to load the first-person arms and weapon:', error);
+      }).finally(release);
+      this.knifeAudio.preload();
+      const map = await loading;
+      await this.online;
       if (loadToken !== this.currentLoadToken) {
         return;
       }
 
-      this.activateLoadedMap(this.loadedMap);
+      // a slow link plays without hands for a moment rather than waiting for them
+      showProgress(90, 'Downloading viewmodel');
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([equipped, new Promise((resolve) => {
+        timer = setTimeout(resolve, EQUIPPED_WAIT_MS);
+      })]);
+      clearTimeout(timer);
+      if (loadToken !== this.currentLoadToken) {
+        return;
+      }
+
+      showProgress(94, 'Compiling viewmodel');
+      this.loadedMap = map;
+      this.activateLoadedMap(map);
       // compile the map's shaders behind the loading screen, not in the first frames of play
       await this.precompileShaders();
       if (loadToken !== this.currentLoadToken) {
@@ -997,6 +1026,7 @@ export class GameApp {
       }
       this.debugCameraMode = 'firstPerson';
       this.freecamInitialized = false;
+      showProgress(100, 'Ready');
       this.hideLoadingOverlay();
       this.hideRunSubmitOverlay();
       this.startRunTimer();
@@ -2265,16 +2295,6 @@ export class GameApp {
     );
   }
 
-  private updateLoadingOverlay(_mapName: string, percent: number | null, detail?: string): void {
-    if (!this.loadingScreen.isVisible()) {
-      return;
-    }
-    this.loadingScreen.setProgress(percent, detail);
-    if (detail) {
-      this.appendLoadingDetail(detail);
-    }
-  }
-
   private appendLoadingDetail(detail: string): void {
     const trimmed = detail.trim();
     if (trimmed.length === 0) {
@@ -3056,7 +3076,7 @@ export class GameApp {
     if (!request) return;
     if (request.detail) setCharacterDetail(request.detail);
     const library = await loadCharacterLibrary();
-    await this.remotePlayersReady;
+    await Promise.all(BODIES.map((body) => this.remotePlayers.prepareBody(body)));
     const eye = this.movement.getCameraPosition();
     const rows = devCharacterRows(request, eye, this.movement.getFeetPosition().y, this.movement.getYawRad(), library);
     this.remotePlayers.applySnapshot(rows, null);

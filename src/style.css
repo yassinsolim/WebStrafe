@@ -1,4 +1,4 @@
-/* fonts load from the stylesheet link in index.html (Barlow Semi Condensed, Rajdhani, Space Mono) */
+@import './ui/fonts/fonts.css';
 @import './ui/styles/menu.css';
 @import './ui/styles/settings.css';
 @import './ui/styles/loading.css';

@@ -1,5 +1,5 @@
 import { Euler, Group, Matrix4, Mesh, MeshBasicMaterial, Object3D, Quaternion, SphereGeometry, Vector3, type Camera } from 'three';
-import { sharedGltfLoader } from '../assets/gltfLoader';
+import { loadGlb } from '../assets/gltfLoader';
 import { DEFAULT_KNIFE_ID, getKnife, isKnifeId, type KnifeId } from '../combat/knives';
 import { buildProceduralKnife, disposeProceduralKnife, KNIFE_NODES } from '../cosmetics/ProceduralKnife';
 import { disposeKnifeModel, isKnifeModel, loadKnifeModel } from '../cosmetics/knifeAssets';
@@ -316,7 +316,10 @@ export class ViewmodelSystem {
   private action: ViewAction = 'idle';
   private clip: Clip | null = null;
   private time = 0;
-  private loadPromise: Promise<void> | null = null;
+  private armsLoad: Promise<void> | null = null;
+  private readonly gunLoads = new Map<GunItem, Promise<void>>();
+  /** the blender knife asked for; null until something needs the knife (procedural until then) */
+  private knifeModel: { id: KnifeId; shown: Promise<void> } | null = null;
   private nextSlash: 'slashA' | 'slashB' = 'slashA';
   private inspectVariant = 0;
   private startedAttack: 'primary' | 'secondary' | null = null;
@@ -389,20 +392,35 @@ export class ViewmodelSystem {
   /** how far down the straightened index a ring starts before it slides onto it, metres (public for tuning) */
   public ringThread = 0.008;
   private clockOverride: Date | null = null;
+  /** set to compile what arrives in a running game before it first shows; must not reject */
+  public warm: ((part: Object3D) => Promise<void> | undefined) | null = null;
 
   constructor() {
     this.root.name = 'ViewmodelSystem';
     this.itemPivot.name = 'ViewmodelItem';
     this.root.add(this.content);
     this.content.add(this.itemPivot);
+    // no gun or knife floating in the air before there are hands to hold it
+    this.content.visible = false;
   }
 
-  /** loads the arms and both guns; knives build on demand */
-  public load(): Promise<void> {
-    if (!this.loadPromise) {
-      this.loadPromise = this.loadAll();
-    }
-    return this.loadPromise;
+  /** the arms and the active item, all that has to be there before a map can be played */
+  public async loadEquipped(): Promise<void> {
+    await Promise.all([this.loadArms(), this.loadItem(this.active)]);
+  }
+
+  private loadItem(item: ViewItem): Promise<void> {
+    return item === 'knife' ? this.loadKnife() : this.loadGun(item);
+  }
+
+  /** the arms, every gun and the knife, one after the other */
+  public async load(): Promise<void> {
+    await this.loadEquipped();
+    await this.loadGun('deagle');
+    await this.loadGun('awp');
+    // the katana is optional: a failed load only leaves it without a model
+    await this.loadGun('katana').catch(() => undefined);
+    await this.loadKnife();
   }
 
   public isLoaded(): boolean {
@@ -445,6 +463,8 @@ export class ViewmodelSystem {
 
   public equip(item: ViewItem): void {
     this.active = item;
+    // still on its way: it draws itself when it arrives
+    if (this.armsLoad) void this.loadItem(item).catch(() => undefined);
     for (const id of GUN_ITEMS) {
       const gun = this.guns[id];
       if (gun) gun.root.visible = id === item;
@@ -1346,22 +1366,36 @@ export class ViewmodelSystem {
     return this.content.localToWorld(poleWorld.copy(local));
   }
 
-  private async loadAll(): Promise<void> {
-    const [arms, deagle, awp, katana] = await Promise.all([
-      ArmsRig.load(),
-      sharedGltfLoader().loadAsync(GUN_URLS.deagle),
-      sharedGltfLoader().loadAsync(GUN_URLS.awp),
-      // the katana is optional: a failed load only leaves it without a model
-      sharedGltfLoader().loadAsync(GUN_URLS.katana).catch(() => null),
-    ]);
-    this.arms = arms;
-    this.content.add(arms.root);
-    this.armsArmor.attach(arms.root);
-    this.guns.deagle = this.setupGun(deagle.scene);
-    this.guns.awp = this.setupGun(awp.scene);
-    if (katana) this.guns.katana = this.setupGun(katana.scene);
-    this.rebuildKnife();
-    this.equip(this.active);
+  private loadArms(): Promise<void> {
+    this.armsLoad ??= ArmsRig.load().then(async (arms) => {
+      this.content.add(arms.root);
+      this.armsArmor.attach(arms.root);
+      await this.warm?.(arms.root);
+      this.arms = arms;
+      this.content.visible = true;
+      this.equip(this.active);
+    }).catch((error: unknown) => {
+      this.armsLoad = null;
+      throw error;
+    });
+    return this.armsLoad;
+  }
+
+  private loadGun(id: GunItem): Promise<void> {
+    let load = this.gunLoads.get(id);
+    if (!load) {
+      load = loadGlb(GUN_URLS[id], 'viewmodel').then(async (gltf) => {
+        const gun = this.setupGun(gltf.scene);
+        await this.warm?.(gun.root);
+        this.guns[id] = gun;
+        if (this.active === id) this.equip(id);
+      }).catch((error: unknown) => {
+        this.gunLoads.delete(id);
+        throw error;
+      });
+      this.gunLoads.set(id, load);
+    }
+    return load;
   }
 
   private setupGun(scene: Object3D): GunParts {
@@ -1392,10 +1426,15 @@ export class ViewmodelSystem {
   }
 
   private rebuildKnife(): void {
-    const id = this.knifeId;
     this.installKnife(null, null);
-    // swap in the blender model once it's loaded (if one exists for this knife)
-    void Promise.all([loadKnifeModel(id), getKnife(id).shape.pair ? loadKnifeModel(id) : Promise.resolve(null)])
+    if (this.knifeModel) void this.loadKnife();
+  }
+
+  /** swaps in the blender model once it's loaded (if one exists for this knife) */
+  private loadKnife(): Promise<void> {
+    const id = this.knifeId;
+    if (this.knifeModel?.id === id) return this.knifeModel.shown;
+    const shown = Promise.all([loadKnifeModel(id), getKnife(id).shape.pair ? loadKnifeModel(id) : Promise.resolve(null)])
       .then(([model, second]) => {
         if (!model) return;
         if (this.knifeId !== id) {
@@ -1405,6 +1444,8 @@ export class ViewmodelSystem {
         }
         this.installKnife(model, second);
       });
+    this.knifeModel = { id, shown };
+    return shown;
   }
 
   /** builds the knife rigs from the given models, or procedural knives when null */

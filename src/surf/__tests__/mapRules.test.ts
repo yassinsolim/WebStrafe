@@ -4,7 +4,9 @@ import { RULES_MIGRATION, collectRules, renderMigration, ruleForMeta } from '../
 
 describe('surf map rules', () => {
   it('the seed migration matches the maps (run npx tsx tools/surf/mapRules.ts)', () => {
-    expect(readFileSync(RULES_MIGRATION, 'utf8')).toBe(renderMigration(collectRules()));
+    // windows checkouts may carry crlf
+    const migration = readFileSync(RULES_MIGRATION, 'utf8').replaceAll('\r\n', '\n');
+    expect(migration).toBe(renderMigration(collectRules()));
   });
 
   it('every timed map gets a positive minimum per stage', () => {

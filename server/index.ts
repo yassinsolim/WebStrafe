@@ -1,7 +1,7 @@
 import { decodeCosmetics, encodeCosmetics, type WireCosmetics } from '../src/network/cosmetics';
 import { clampDuck } from '../src/movement/hull';
 import crypto from 'node:crypto';
-import { createReadStream, promises as fs } from 'node:fs';
+import { promises as fs } from 'node:fs';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +20,7 @@ import { loadHeadlessMap } from './mapCollision';
 import { SourceClock } from '../src/netcode/SourceClock';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { clientIp, isOriginAllowed as originAllowed, readOriginPolicy } from './access';
+import { StaticFiles } from './staticFiles';
 
 type PlayerModel = 'terrorist' | 'counterterrorist';
 type AttackKind = 'primary' | 'secondary';
@@ -76,7 +77,7 @@ interface JsonObject {
 }
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DIST_DIR = path.join(ROOT_DIR, 'dist');
+const staticFiles = new StaticFiles(path.join(ROOT_DIR, 'dist'));
 const DATA_DIR = process.env.WEBSTRAFE_DATA_DIR
   ? path.resolve(process.env.WEBSTRAFE_DATA_DIR)
   : path.join(ROOT_DIR, 'data');
@@ -161,10 +162,16 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    await handleStaticRequest(res, requestUrl.pathname);
+    await handleStaticRequest(req, res, requestUrl.pathname);
   } catch (error) {
     // eslint-disable-next-line no-console
     console.error(error);
+    if (res.headersSent) {
+      res.destroy();
+      return;
+    }
+    // whatever the failed response had set describes a body that isn't coming
+    for (const name of res.getHeaderNames()) res.removeHeader(name);
     respondJson(res, 500, {
       error: 'Internal server error',
     });
@@ -889,71 +896,14 @@ function respondJson(res: ServerResponse, statusCode: number, payload: unknown):
   res.end(body);
 }
 
-async function handleStaticRequest(res: ServerResponse, pathname: string): Promise<void> {
-  const normalizedPathname = pathname === '/' ? '/index.html' : pathname;
-  const resolvedPath = path.resolve(DIST_DIR, `.${normalizedPathname}`);
-
-  if (!resolvedPath.startsWith(DIST_DIR)) {
-    respondJson(res, 403, {
-      error: 'Forbidden',
-    });
-    return;
-  }
-
-  const indexPath = path.join(DIST_DIR, 'index.html');
-  const candidate = await statSafe(resolvedPath);
-
-  let filePath = resolvedPath;
-  if (!candidate?.isFile()) {
-    filePath = indexPath;
-  }
-
-  const stat = await statSafe(filePath);
-  if (!stat?.isFile()) {
-    respondJson(res, 404, {
-      error: 'Build output not found. Run "npm run build" first.',
-    });
-    return;
-  }
-
+async function handleStaticRequest(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
   addSecurityHeaders(res);
-  res.statusCode = 200;
-  res.setHeader('Content-Type', getContentType(path.extname(filePath)));
-  createReadStream(filePath).pipe(res);
-}
-
-async function statSafe(filePath: string): Promise<import('node:fs').Stats | null> {
-  try {
-    return await fs.stat(filePath);
-  } catch {
-    return null;
-  }
-}
-
-function getContentType(extension: string): string {
-  const ext = extension.toLowerCase();
-  switch (ext) {
-    case '.html':
-      return 'text/html; charset=utf-8';
-    case '.js':
-      return 'application/javascript; charset=utf-8';
-    case '.css':
-      return 'text/css; charset=utf-8';
-    case '.json':
-      return 'application/json; charset=utf-8';
-    case '.svg':
-      return 'image/svg+xml';
-    case '.png':
-      return 'image/png';
-    case '.jpg':
-    case '.jpeg':
-      return 'image/jpeg';
-    case '.glb':
-      return 'model/gltf-binary';
-    case '.gltf':
-      return 'model/gltf+json';
-    default:
-      return 'application/octet-stream';
+  const refused = await staticFiles.serve(req, res, pathname);
+  if (refused?.status === 404 && pathname === '/config/webstrafe.config.json') {
+    // the file is optional: without it the game plays on this server alone
+    respondJson(res, 200, {});
+  } else if (refused) {
+    respondJson(res, refused.status, { error: refused.error });
   }
 }
 

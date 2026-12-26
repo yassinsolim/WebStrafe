@@ -20,9 +20,10 @@ import { InterpolationBuffer } from '../netcode/InterpolationBuffer';
 import { RemoteTimeline } from '../netcode/RemoteTimeline';
 import {
   createCharacterSync,
-  loadCharacterLibrary,
+  loadCharacterBody,
   type CharacterHandle,
 } from '../characters/CharacterFactory';
+import type { BodyId } from '../characters/catalog';
 import type { CharacterLibrary } from '../characters/library';
 import { armorToLook, decodeLook as decodeWire, defaultLook, encodeLook, lookForBot, type CharacterLook } from '../characters/look';
 import {
@@ -41,6 +42,8 @@ interface RemotePlayerActor {
   /** the cosmetics string the current look came from ('' = default or bot look) */
   cosmetics: string;
   character: CharacterHandle | null;
+  /** wears the procedural soldier until its body is loaded */
+  standIn: boolean;
   group: Group;
   targetPosition: Vector3;
   displayPosition: Vector3;
@@ -83,7 +86,13 @@ const tmpVelocity = new Vector3();
 export class RemotePlayersRenderer {
   public readonly root = new Group();
 
+  /** set to compile a body's shaders before it first shows in a running game */
+  public warm: ((body: BodyId) => Promise<void> | undefined) | null = null;
+
   private library: CharacterLibrary | null = null;
+  /** bodies that can be worn without a stall */
+  private readonly prepared = new Set<BodyId>();
+  private readonly preparing = new Map<BodyId, Promise<void>>();
   private knifeTemplate: Object3D | null = null;
   private readonly actors = new Map<string, RemotePlayerActor>();
   private readonly timeline = new RemoteTimeline();
@@ -94,26 +103,54 @@ export class RemotePlayersRenderer {
   }
 
   public async load(): Promise<void> {
-    // armored characters come from one shared part library; without it the
-    // old procedural soldiers stand in
-    this.library = await loadCharacterLibrary();
     // a failed knife build only costs the knife
     this.knifeTemplate = await this.loadKnifeTemplate().catch(() => null);
     this.loaded = true;
-    // anyone who showed up before the library did gets dressed now
+    // anyone who showed up before this gets dressed now
     for (const actor of [...this.actors.values()]) {
       if (!actor.character) this.redress(actor, actor.model, actor.cosmetics);
     }
   }
 
   /**
+   * loads a body players can wear and compiles it through `warm`. players who
+   * wear it stand in as the procedural soldier until then, and keep that when
+   * it can't be loaded.
+   */
+  public prepareBody(body: BodyId): Promise<void> {
+    let pending = this.preparing.get(body);
+    if (!pending) {
+      pending = this.loadBody(body);
+      this.preparing.set(body, pending);
+    }
+    return pending;
+  }
+
+  private async loadBody(body: BodyId): Promise<void> {
+    const library = await loadCharacterBody(body);
+    if (!library) return;
+    this.library = library;
+    await this.warm?.(body)?.catch(() => undefined);
+    this.prepared.add(body);
+    for (const actor of this.actors.values()) {
+      if (actor.standIn && this.resolveLook(actor.id, actor.model, actor.cosmetics).skin === body) this.redress(actor, actor.model, actor.cosmetics);
+    }
+  }
+
+  /**
    * compiles the armor shader against the real scene (lights, fog, environment)
    * behind a loading screen, so the first player who shows up doesn't cost a
-   * visible stall. no-op until load() finished.
+   * visible stall. covers the bodies loaded so far; later ones go through `warm`.
    */
-  public async warmUp(renderer: WebGLRenderer, scene: Scene, camera: Camera, retain?: (scene: Scene, camera: Camera) => Promise<void>): Promise<void> {
+  public async warmUp(
+    renderer: WebGLRenderer,
+    scene: Scene,
+    camera: Camera,
+    retain?: (scene: Scene, camera: Camera) => Promise<void>,
+    bodies: Iterable<BodyId> = this.prepared,
+  ): Promise<void> {
     if (!this.loaded || !this.library) return;
-    for (const skin of ['kit', ...this.library.skins.keys()] as const) {
+    for (const skin of bodies) {
       const probe = createCharacterSync(this.library, { ...defaultLook('terrorist'), skin, tag: 'WARM' }, 'terrorist', { pose: 'none', lod: 0 });
       if (probe.rig) attachKnifeModel(probe.rig.rightWeaponHand, this.knifeTemplate);
       probe.root.position.set(0, -1000, 0);
@@ -325,6 +362,7 @@ export class RemotePlayersRenderer {
       model,
       cosmetics,
       character: null,
+      standIn: false,
       group,
       targetPosition: displayPosition.clone(),
       displayPosition,
@@ -367,15 +405,21 @@ export class RemotePlayersRenderer {
       return;
     }
     const look = this.resolveLook(actor.id, model, cosmetics);
-    if (actor.character) {
+    const ready = this.prepared.has(look.skin);
+    if (!ready) void this.prepareBody(look.skin);
+    if (actor.character && (!actor.standIn || !ready)) {
       actor.character.setLook(look, model);
     } else {
+      actor.character?.dispose();
       actor.group.clear();
-      const character = createCharacterSync(this.library, look, model, { pose: 'none' });
+      const character = createCharacterSync(ready ? this.library : null, look, model, { pose: 'none' });
       actor.group.add(character.root);
       actor.character = character;
+      actor.standIn = !ready;
       actor.rig = character.rig;
       if (actor.rig) attachKnifeModel(actor.rig.rightWeaponHand, this.knifeTemplate);
+      // the next snapshot puts the player's own knife back
+      actor.knifeKey = remoteKnifeKey(undefined);
     }
     this.applyRigPose(actor, performance.now() * 0.001);
   }

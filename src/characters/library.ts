@@ -8,13 +8,12 @@ import {
   Quaternion,
   SkinnedMesh,
   type Texture,
-  TextureLoader,
   Vector3,
   Vector4,
 } from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { sharedGltfLoader } from '../assets/gltfLoader';
-import type { SkinId } from './catalog';
+import { loadGlb, loadImageTexture } from '../assets/gltfLoader';
+import type { BodyId, SkinId } from './catalog';
 import { ALL_JOINTS } from './skeleton';
 import type { SkinAsset } from './skins';
 
@@ -87,24 +86,44 @@ export class CharacterLibrary {
   public atlas: { normal: Texture; orm: Texture } | null = null;
   /** whole-body skins that loaded (skins.ts); a look whose skin is missing wears the kit */
   public skins = new Map<SkinId, SkinAsset>();
+  /**
+   * asks for a body the library doesn't have (yet). true when one is on its way,
+   * so a character can keep what it wears until then (see CharacterFactory.ts).
+   */
+  public request: ((body: BodyId) => boolean) | null = null;
 
   static async load(url = ARMOR_URL): Promise<CharacterLibrary> {
-    const [gltf, atlas] = await Promise.all([sharedGltfLoader().loadAsync(url), loadAtlas(url)]);
-    const lib = CharacterLibrary.fromGltf(gltf);
-    lib.atlas = atlas;
+    const lib = new CharacterLibrary();
+    await lib.loadKit(url);
     return lib;
+  }
+
+  /** loads the armor pieces into this library */
+  async loadKit(url = ARMOR_URL): Promise<void> {
+    const [gltf, atlas] = await Promise.all([loadGlb(url), loadAtlas(url)]);
+    this.atlas = atlas;
+    this.addKit(gltf);
+  }
+
+  hasBody(body: BodyId): boolean {
+    return body === 'kit' ? this.parts.size > 0 : this.skins.has(body);
   }
 
   static fromGltf(gltf: Pick<GLTF, 'scene'>): CharacterLibrary {
     const lib = new CharacterLibrary();
+    lib.addKit(gltf);
+    return lib;
+  }
+
+  private addKit(gltf: Pick<GLTF, 'scene'>): void {
     gltf.scene.updateMatrixWorld(true);
     gltf.scene.traverse((node: Object3D) => {
       const extras = node.userData as Record<string, unknown>;
       if ((node as SkinnedMesh).isSkinnedMesh && typeof extras.slot === 'string') {
-        lib.addPart(node as SkinnedMesh, extras);
+        this.addPart(node as SkinnedMesh, extras);
       } else if (typeof extras.kind === 'string' && typeof extras.bone === 'string' && typeof extras.set === 'string') {
         // decal spots are empties; gltf loading strips the dots from their names, so go by extras
-        lib.anchors.push({
+        this.anchors.push({
           set: String(extras.set),
           kind: extras.kind === 'tag' ? 'tag' : 'emblem',
           bone: extras.bone,
@@ -114,7 +133,6 @@ export class CharacterLibrary {
         });
       }
     });
-    return lib;
   }
 
   /** every mesh a slot/set brings at a level of detail (empty if the library lacks it) */
@@ -285,16 +303,15 @@ export function mergeParts(parts: PartMesh[]): BufferGeometry {
 /** the atlas pngs next to the glb, as webp (null when the library was built without one) */
 async function loadAtlas(glbUrl: string): Promise<{ normal: Texture; orm: Texture } | null> {
   const base = glbUrl.replace(/\.glb(\?.*)?$/, '');
-  const loader = new TextureLoader();
-  const load = (suffix: string) =>
-    loader.loadAsync(`${base}_${suffix}.webp`).then((tex) => {
-      // gltf uv convention, linear data
-      tex.flipY = false;
-      tex.colorSpace = NoColorSpace;
-      tex.anisotropy = 4;
-      tex.needsUpdate = true;
-      return tex;
-    });
+  const load = async (suffix: string) => {
+    const tex = await loadImageTexture(`${base}_${suffix}.webp`);
+    // gltf uv convention, linear data
+    tex.flipY = false;
+    tex.colorSpace = NoColorSpace;
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    return tex;
+  };
   try {
     const [normal, orm] = await Promise.all([load('normal'), load('orm')]);
     return { normal, orm };
