@@ -442,6 +442,8 @@ export class SettingsPanel {
     this.toggle(hud, 'showHud', 'Show HUD', 'Hides everything except the crosshair when off');
     this.toggle(hud, 'showSpeedometer', 'Speedometer', 'Speed in units per second under the crosshair');
     this.toggle(hud, 'showStrafeStats', 'Strafe stats', 'Takeoff speed, gain and sync under the speedometer');
+    this.toggle(hud, 'showRadar', 'Radar', 'Plan of the aim arenas, shows only the players you can see');
+    this.toggle(hud, 'speedEffects', 'Speed effects', 'Slightly wider view and air streaks at high speed, small dip on landing');
     this.toggle(hud, 'showNetGraph', 'Net graph', 'FPS, frame time and ping in the top left');
     this.toggle(hud, 'showMovementDebug', 'Movement debug', 'Raw movement readout, also on F3');
 

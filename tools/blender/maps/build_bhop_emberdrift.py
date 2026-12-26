@@ -1,5 +1,5 @@
-"""Emberdrift: a linear bhop course of sandstone caps on basalt pillars rising out
-of a lava sea at golden hour.
+"""Emberdrift: a linear bhop course of travertine caps on basalt pillars, the piers of a
+lost road across a flooded caldera. a fortress town looks down on the lava at golden hour.
 
   blender -b --factory-startup --python-exit-code 1 -P tools/blender/maps/build_bhop_emberdrift.py -- [--no-bake] [--no-render] [--no-package]
 
@@ -23,6 +23,7 @@ import bpy  # noqa: E402
 import numpy as np  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
+import archlib as A  # noqa: E402
 import maplib as M  # noqa: E402
 
 MAP_ID = "bhop_emberdrift"
@@ -31,69 +32,30 @@ TEX_SEED = 7
 
 ENV = {
     "sun_azimuth": 205.0,
-    "sun_elevation": 34.0,
-    "sun_strength": 5.4,
-    "sun_color": "#ffc893",
-    "sun_angle": 1.4,
-    "sky_strength": 1.7,
+    # the sun of the panorama stands at 12.8 degrees, two more keep the pillars lit
+    "sun_elevation": 15.0,
+    "sun_strength": 6.2,
+    "sun_color": "#ffc48c",
+    "sun_angle": 0.7,
+    "sky_strength": 1.0,
     "sky": {
-        "zenith": "#28305f",
-        "horizon": "#f2a36e",
-        "ground": "#7a3326",
-        "bake_ground": "#a8583e",
-        "bake_anti_sun": "#8f8cc4",
-        "bake_anti_sun_mix": 0.75,
-        "exponent": 0.55,
-        "sun_size_deg": 2.2,
-        "sun_glow": 0.45,
-        "sun_haze": 0.3,
-        "clouds": {"color": "#ffb48a", "shadow": "#6a4a78", "coverage": 0.46, "scale": 0.9, "speed": 0.004, "height": 0.35},
+        "panorama": {"path": f"/maps/{MAP_ID}/sky.webp", "intensity": 0.85},
+        "zenith": "#4a5f94",
+        "horizon": "#e8b08a",
+        "ground": "#7a4a38",
+        "bake_ground": "#8a5642",
     },
-    "bake_ground_scale": 0.6,
-    # the baked shade stays warm from the lava and ground bounce, cool it at runtime
-    "indirect_tint": "#c4ccff",
-    "indirect_intensity": 1.1,
-    "hemi": {"sky": "#9a9ed8", "ground": "#c0583a", "intensity": 2.4},
-    "fog": {"color": "#e9946a", "near": 55.0, "far": 460.0},
-    "grade": {"exposure": 1.05, "contrast": 1.1, "saturation": 1.06, "temperature": 0.02, "vignette": 0.26, "bloom": 0.09},
-    "exposure": 1.12,
+    "bake_ground_scale": 0.5,
+    "hemi": {"sky": "#b5bfdc", "ground": "#a0603c", "intensity": 2.0},
+    "fog": {"color": "#c9b4ac", "near": 130.0, "far": 7000.0},
+    "haze": {"sunColor": "#ffc890", "sunStrength": 0.6, "mist": {"low": LAVA_Z, "high": LAVA_Z + 16.0, "density": 0.0012}},
+    "exposure": 1.0,
+    "grade": {"bloomThreshold": 2.5, "shafts": 0.05},
 }
 
 
 # ---------------------------------------------------------------------------
 # textures
-
-
-def tex_sandstone(folder):
-    """irregular sandstone flagstones with grout, per-stone tint and pitting"""
-    tg = M.TexGen(1024, TEX_SEED)
-    f1, f2, idx = tg.voronoi(16, jitter=0.75)
-    edge = f2 - f1
-    grout = 1.0 - M.smoothstep(0.035, 0.07, edge)
-    bevel = 1.0 - M.smoothstep(0.07, 0.22, edge)
-    tint = tg.cell_values(idx, 16)
-    mottle = tg.fbm(4, 5)
-    grain = tg.noise(220)
-    p1, _, _ = tg.voronoi(160)
-    pits = 1.0 - M.smoothstep(0.04, 0.11, p1)
-    worn = M.smoothstep(0.55, 0.8, tg.fbm(6, 3))
-    t = 0.46 + 0.22 * (tint - 0.5) + 0.3 * (mottle - 0.5) + 0.1 * (grain - 0.5) + 0.08 * worn
-    col = M.mix(M.hex_rgb("#a67c50"), M.hex_rgb("#f3dbad"), np.clip(t, 0, 1))
-    col = col * (1 - 0.12 * bevel[..., None]) * (1 - 0.5 * grout[..., None]) * (1 - 0.14 * pits[..., None])
-    return M.save_texture("sandstone", col, folder)
-
-
-def tex_basalt(folder):
-    tg = M.TexGen(1024, TEX_SEED + 1)
-    f1, f2, idx = tg.voronoi(36, stretch_v=0.35)
-    edge = 1.0 - M.smoothstep(0.02, 0.09, f2 - f1)
-    cell = tg.cell_values(idx, 36)
-    cracks_h = 1.0 - M.smoothstep(0.0, 0.004, M.line_dist(tg.v + 0.03 * tg.fbm(6, 2), 5) / 5)
-    n = tg.fbm(5, 5)
-    t = 0.35 + 0.35 * n + 0.2 * (cell - 0.5)
-    col = M.mix(M.hex_rgb("#2e2630"), M.hex_rgb("#74646c"), np.clip(t, 0, 1))
-    col = col * (1 - 0.55 * edge[..., None]) * (1 - 0.35 * cracks_h[..., None])
-    return M.save_texture("basalt", col, folder)
 
 
 def tex_brass(folder):
@@ -109,42 +71,8 @@ def tex_brass(folder):
     return M.save_texture("brass", col, folder)
 
 
-def tex_ruin(folder):
-    tg = M.TexGen(1024, TEX_SEED + 3)
-    rows = 6
-    row = np.floor(tg.v * rows)
-    shift = (row % 2) * 0.5
-    cols = 3
-    bu = (tg.u * cols + shift) % 1.0
-    brick_id = (np.floor(tg.u * cols + shift) % cols) + row * 5
-    tint = (np.sin(brick_id * 78.233) * 43758.5453) % 1.0
-    mortar = np.minimum(np.minimum(bu, 1 - bu) / cols, np.minimum((tg.v * rows) % 1.0, 1 - (tg.v * rows) % 1.0) / rows)
-    mortar = 1.0 - M.smoothstep(0.003, 0.012, mortar)
-    wear = tg.fbm(6, 4)
-    chips = 1.0 - M.smoothstep(0.02, 0.07, tg.voronoi(120)[0])
-    t = 0.45 + 0.25 * (wear - 0.5) + 0.2 * (tint - 0.5)
-    col = M.mix(M.hex_rgb("#9c8163"), M.hex_rgb("#e3cfab"), np.clip(t, 0, 1))
-    col = col * (1 - 0.45 * mortar[..., None]) * (1 - 0.15 * chips[..., None])
-    return M.save_texture("ruin", col, folder)
-
-
-def tex_cliff(folder):
-    tg = M.TexGen(1024, TEX_SEED + 4)
-    warp = tg.fbm(2, 4)
-    layers = tg.v * 9 + (warp - 0.5) * 2.2
-    band = (np.sin(layers * 2 * np.pi) * 0.5 + 0.5)
-    band2 = (np.sin(layers * 2 * np.pi * 3.0 + 1.3) * 0.5 + 0.5)
-    n = tg.fbm(8, 5)
-    f1, f2, _ = tg.voronoi(40, stretch_v=2.5)
-    crack = 1.0 - M.smoothstep(0.01, 0.06, f2 - f1)
-    t = 0.3 + 0.3 * band + 0.1 * band2 + 0.3 * (n - 0.5)
-    col = M.mix(M.hex_rgb("#2e1a18"), M.hex_rgb("#7e4c3a"), np.clip(t, 0, 1))
-    col = col * (1 - 0.35 * crack[..., None])
-    return M.save_texture("cliff", col, folder)
-
-
 def tex_lava(folder):
-    tg = M.TexGen(1024, TEX_SEED + 5)
+    tg = M.TexGen(512, TEX_SEED + 5)
     # winding rivers from ridged noise, fine cracks only where the crust is thin
     river_a = 1.0 - M.smoothstep(0.0, 0.05, np.abs(tg.fbm(2, 4) - 0.5))
     river_b = 1.0 - M.smoothstep(0.0, 0.03, np.abs(tg.fbm(3, 4) - 0.5))
@@ -153,33 +81,36 @@ def tex_lava(folder):
     pools = M.smoothstep(0.7, 0.84, tg.fbm(3, 5))
     glow = np.clip(river_a * 0.95 + river_b * 0.45 + crack * 0.3 + pools, 0, 1)
     heat = tg.fbm(10, 4)
-    crust = M.mix(M.hex_rgb("#0d0807"), M.hex_rgb("#33170f"), heat)
+    crust = M.mix(M.hex_rgb("#1c1210"), M.hex_rgb("#5a3527"), heat)
     base = M.mix(crust, M.hex_rgb("#d8541a"), glow * 0.7)
     emit = M.mix(M.hex_rgb("#000000"), M.hex_rgb("#ff4a0c"), glow)
     emit = M.mix(emit, M.hex_rgb("#ffc45a"), np.clip(glow - 0.7, 0, 1) * 2.5)
     return M.save_texture("lava", base, folder), M.save_texture("lava_emit", emit, folder)
 
 
-def tex_iron(folder):
-    tg = M.TexGen(256, TEX_SEED + 6)
-    n = tg.fbm(4, 4)
-    col = M.mix(M.hex_rgb("#1f1a19"), M.hex_rgb("#4a3f3a"), n)
-    return M.save_texture("iron", col, folder)
-
-
 def make_materials(folder):
-    M.material("sandstone", image=tex_sandstone(folder), tile=3.0, roughness=0.9)
-    M.material("basalt", image=tex_basalt(folder), tile=(4.0, 6.0), roughness=0.9, weight=0.45)
+    M.material("limestone", cc0="limestone", tile=2.4, roughness=0.9, tint=M.lin("#f8e8d2"), weight=0.3)
+    M.material("limestone_great", cc0="limestone", tile=6.5, roughness=0.9, tint=M.lin("#f0dfc8"), weight=0.02)
+    M.material("travertine", cc0="travertine", tile=4.0, roughness=0.8, tint=M.lin("#fff3e0"), weight=0.6)
+    M.material("plaster", cc0="plaster", tile=3.4, roughness=0.92, tint=M.lin("#fff2e2"), weight=0.03, normal_scale=0.0)
+    M.material("terracotta", cc0="terracotta", tile=2.5, roughness=0.9, weight=0.03, normal_scale=0.0)
+    M.material("basalt", cc0="basalt", tile=3.0, roughness=0.9, weight=0.3)
+    M.material("cliff", cc0="quarry", tile=20.0, roughness=0.95, weight=0.004, smooth=True, normal_scale=1.4)
+    # dry volcanic grass
+    M.material("meadow", image=A.tex_meadow(folder, TEX_SEED), tint=M.lin("#fff0cc"), tile=30.0, roughness=1.0, weight=0.004, smooth=True)
+    M.material("foliage", image=A.tex_foliage(folder, TEX_SEED + 1), tile=2.4, roughness=1.0, weight=0.01, smooth=True,
+               vertex_light=True)
+    M.material("shutter", color=M.lin("#2c2622"), roughness=0.7, weight=0.01)
+    M.material("clock", image=A.tex_clock(folder), roughness=0.7, weight=0.05, uv_mode="face")
     M.material("brass", image=tex_brass(folder), tile=(1.5, 0.3), roughness=0.4, metallic=0.6, weight=0.6)
-    M.material("ruin", image=tex_ruin(folder), tile=3.0, roughness=0.9, weight=0.7)
-    M.material("cliff", image=tex_cliff(folder), tile=(14.0, 18.0), roughness=0.95, weight=0.1)
     lava, lava_emit = tex_lava(folder)
     M.material("lava", image=lava, emissive_image=lava_emit, emissive_strength=3.0, lit=False, tile=46.0,
                bake_emission_scale=3.0)
-    M.material("iron", image=tex_iron(folder), tile=1.0, roughness=0.6, metallic=0.4, weight=0.5)
-    M.material("glow_teal", color=(0.05, 0.3, 0.28), emissive=M.lin("#35f0d2"), emissive_strength=2.6, lit=False)
-    M.material("glow_gold", color=(0.4, 0.25, 0.05), emissive=M.lin("#ffb627"), emissive_strength=2.6, lit=False)
+    M.material("steel_dark", cc0="steel", tile=2.0, roughness=0.5, metallic=0.0, weight=0.05, tint=M.lin("#5a5550"), normal_scale=0.0)
+    M.material("paint_teal", color=M.lin("#1f7f7c"), roughness=0.5, weight=0.3)
     M.material("glow_fire", color=(0.4, 0.12, 0.02), emissive=M.lin("#ff7a1a"), emissive_strength=5.0, lit=False)
+    # the game draws lava_fall with its own shader, this only lights the bake
+    M.material("lava_fall", color=(0.4, 0.1, 0.02), emissive=M.lin("#ff5a14"), emissive_strength=3.0, lit=False)
 
 
 # ---------------------------------------------------------------------------
@@ -298,11 +229,11 @@ def chunk_of(p):
     return f"s{p.section}"
 
 
-def build_platform(b, p, rng):
+def build_platform(b, p):
     ch = chunk_of(p)
     cap_h = 0.8 if p.kind == "jump" else 1.0
     b.add(M.bm_box((p.center.x, p.center.y, p.z - cap_h / 2), (p.width, p.length, cap_h), rot_z=p.rot, bevel=0.07, segments=2),
-          ch, "sandstone", rot_z=p.rot)
+          ch, "travertine", rot_z=p.rot)
     # brass band wrapped just under the lip
     b.add(M.bm_band((p.center.x, p.center.y, p.z - 0.36), (p.width + 0.06, p.length + 0.06, 0.14), rot_z=p.rot),
           ch, "brass", rot_z=p.rot)
@@ -319,15 +250,16 @@ def build_platform(b, p, rng):
     b.collide(M.bm_box((p.center.x, p.center.y, p.z - cap_h / 2), (p.width, p.length, cap_h), rot_z=p.rot))
     b.collide(M.bm_cylinder((p.center.x, p.center.y), r, LAVA_Z + 0.5, top, segments=8, phase=math.radians(22.5) + p.rot))
     if p.kind == "checkpoint":
-        glow_ring(b, p, "glow_teal", ch)
-        beacon(b, p, "glow_teal", ch, rng)
+        inlay(b, p, "paint_teal", ch)
+        beacon(b, p, ch)
     elif p.kind == "finish":
-        glow_ring(b, p, "glow_gold", ch)
+        inlay(b, p, "brass", ch)
     elif p.index % 3 == 1:
         lantern(b, p, ch, side=1 if p.index % 2 else -1)
 
 
-def glow_ring(b, p, mat, ch, inset=0.35, width=0.14):
+def inlay(b, p, mat, ch, inset=0.35, width=0.14):
+    """a border set into the floor"""
     f = M.heading_vec(p.heading)
     r = M.heading_vec(p.heading + 90)
     z = p.z + 0.004
@@ -340,12 +272,12 @@ def glow_ring(b, p, mat, ch, inset=0.35, width=0.14):
         b.add(M.bm_box((c.x, c.y, z), (width, L - width, 0.008), rot_z=p.rot), ch, mat, rot_z=p.rot)
 
 
-def beacon(b, p, mat, ch, rng):
+def beacon(b, p, ch):
     """tall lantern post beside a checkpoint so it reads from far away"""
     side = M.heading_vec(p.heading + 90) * (p.width / 2 + 0.55)
     c = p.center - side
-    b.add(M.bm_box((c.x, c.y, p.z + 2.2), (0.34, 0.34, 6.4), rot_z=p.rot, bevel=0.04), ch, "ruin", rot_z=p.rot)
-    b.add(M.bm_box((c.x, c.y, p.z + 5.6), (0.5, 0.5, 0.7), rot_z=p.rot, bevel=0.03), ch, mat, rot_z=p.rot)
+    b.add(M.bm_box((c.x, c.y, p.z + 2.2), (0.34, 0.34, 6.4), rot_z=p.rot, bevel=0.04), ch, "limestone", rot_z=p.rot)
+    b.add(M.bm_box((c.x, c.y, p.z + 5.6), (0.5, 0.5, 0.7), rot_z=p.rot, bevel=0.03), ch, "glow_fire", rot_z=p.rot)
     b.add(M.bm_box((c.x, c.y, p.z + 6.1), (0.62, 0.62, 0.18), rot_z=p.rot, bevel=0.03), ch, "brass", rot_z=p.rot)
     b.collide(M.bm_box((c.x, c.y, p.z + 2.2), (0.34, 0.34, 6.4), rot_z=p.rot))
 
@@ -359,15 +291,18 @@ def arch(b, center, heading, span, height, ch, depth=1.2, pillar=1.1, collide=Tr
     r = span / 2
     spring = max(0.5, height - r + 1.5)
     b.add(M.bm_arch((center.x, center.y), rot, span, spring, depth, pillar, 0.9, base, segments=12, bevel=0.04),
-          ch, "ruin", rot_z=rot)
+          ch, "limestone", rot_z=rot)
+    # arch stones standing proud of both faces, cut at the same angles as the opening behind them
+    b.add(M._transform(A._bm_voussoirs(r - 0.03, r + 0.5, depth + 0.16, 12), rot, (center.x, center.y, base + spring)),
+          ch, "travertine", rot_z=rot)
     top = base + spring + r + 0.9
     b.add(M.bm_box((center.x, center.y, top + 0.2), (span + 2 * pillar + 0.5, depth + 0.3, 0.4), rot_z=rot, bevel=0.05),
-          ch, "ruin", rot_z=rot)
-    b.add(M.bm_band((center.x, center.y, top - 0.25), (span + 2 * pillar + 0.08, depth + 0.08, 0.14), rot_z=rot), ch, "brass", rot_z=rot)
+          ch, "travertine", rot_z=rot)
     for s in (-1, 1):
         c = center + right * (s * (r + pillar / 2))
+        b.add(M.bm_band((c.x, c.y, base + spring - 0.12), (pillar + 0.14, depth + 0.14, 0.24), rot_z=rot), ch, "travertine", rot_z=rot)
         b.add(M.bm_box((c.x, c.y, LAVA_Z - 1.0 + (base - LAVA_Z + 1.0) / 2), (pillar, depth, base - LAVA_Z + 1.0), rot_z=rot),
-              ch, "ruin", rot_z=rot, weight=0.04)
+              ch, "limestone", rot_z=rot, weight=0.04)
         if collide:
             z0 = LAVA_Z + 0.5
             z1 = base + spring + r * 0.6
@@ -381,19 +316,19 @@ def lantern(b, p, ch, side=1):
     c = p.center + out * (r + 0.35)
     z = p.z - 1.9
     rot = -math.radians(p.heading)
-    b.add(M.bm_box((c.x - out.x * 0.2, c.y - out.y * 0.2, z + 0.3), (0.12, 0.12, 0.7), rot_z=rot), ch, "iron", rot_z=rot)
-    b.add(M.bm_cylinder((c.x, c.y), 0.26, z - 0.15, z + 0.05, segments=8, radius_top=0.34), ch, "iron")
+    b.add(M.bm_box((c.x - out.x * 0.2, c.y - out.y * 0.2, z + 0.3), (0.12, 0.12, 0.7), rot_z=rot), ch, "steel_dark", rot_z=rot)
+    b.add(M.bm_cylinder((c.x, c.y), 0.26, z - 0.15, z + 0.05, segments=8, radius_top=0.34), ch, "steel_dark")
     b.add(M.bm_cylinder((c.x, c.y), 0.24, z + 0.02, z + 0.2, segments=8, radius_top=0.12), ch, "glow_fire")
 
 
 def build_start(b, p):
     ch = "s0"
-    b.add(M.bm_box((p.center.x, p.center.y, p.z - 0.6), (p.width, p.length, 1.2), bevel=0.08, segments=2), ch, "sandstone")
+    b.add(M.bm_box((p.center.x, p.center.y, p.z - 0.6), (p.width, p.length, 1.2), bevel=0.08, segments=2), ch, "travertine")
     b.add(M.bm_band((p.center.x, p.center.y, p.z - 0.4), (p.width + 0.06, p.length + 0.06, 0.14)), ch, "brass")
     b.collide(M.bm_box((p.center.x, p.center.y, p.z - 0.6), (p.width, p.length, 1.2)))
     # stepped plinth under the plaza
     for k, (grow, depth) in enumerate(((1.0, 3.5), (1.6, 6.0))):
-        b.add(M.bm_box((p.center.x, p.center.y, p.z - 1.2 - depth / 2), (p.width - 1.5 * grow, p.length - 1.5 * grow, depth), bevel=0.06), ch, "basalt", weight=0.2)
+        b.add(M.bm_box((p.center.x, p.center.y, p.z - 1.2 - depth / 2), (p.width - 1.5 * grow, p.length - 1.5 * grow, depth), bevel=0.06), ch, "limestone", weight=0.2)
     b.add(M.bm_cylinder((p.center.x, p.center.y), 3.2, LAVA_Z - 1, p.z - 8.0, segments=8, radius_top=3.6), ch, "basalt", weight=0.05)
     # low walls on three sides keep you on the plaza
     y0 = p.center.y - p.length / 2
@@ -405,44 +340,44 @@ def build_start(b, p):
         ((x1 - 0.4, p.center.y - 1.0, p.z + 1.0), (0.8, p.length - 2.0, 2.0)),
     ]
     for c, s in walls:
-        b.add(M.bm_box(c, s, bevel=0.06), ch, "ruin")
-        b.add(M.bm_box((c[0], c[1], c[2] + 1.05), (s[0] + 0.14, s[1] + 0.14, 0.12), bevel=0.02), ch, "brass", bottom_weight=0.02)
+        b.add(M.bm_box(c, s, bevel=0.06), ch, "limestone")
+        b.add(M.bm_box((c[0], c[1], c[2] + 1.05), (s[0] + 0.14, s[1] + 0.14, 0.12), bevel=0.02), ch, "travertine", bottom_weight=0.02)
         b.collide(M.bm_box(c, s))
     # braziers in the back corners
     for sx in (-1, 1):
         c = (p.center.x + sx * (p.width / 2 - 1.5), y0 + 1.5)
-        b.add(M.bm_cylinder(c, 0.35, p.z, p.z + 0.9, segments=8, radius_top=0.28), ch, "iron")
-        b.add(M.bm_cylinder(c, 0.62, p.z + 0.9, p.z + 1.25, segments=8, radius_top=0.7), ch, "iron")
+        b.add(M.bm_cylinder(c, 0.35, p.z, p.z + 0.9, segments=8, radius_top=0.28), ch, "steel_dark")
+        b.add(M.bm_cylinder(c, 0.62, p.z + 0.9, p.z + 1.25, segments=8, radius_top=0.7), ch, "steel_dark")
         b.add(M.bm_cylinder(c, 0.5, p.z + 1.1, p.z + 1.35, segments=8, radius_top=0.3), ch, "glow_fire")
         b.collide(M.bm_cylinder(c, 0.62, p.z, p.z + 1.25, segments=8))
     # start pad marking
-    glow_ring(b, p, "glow_teal", ch, inset=1.2)
+    inlay(b, p, "paint_teal", ch, inset=1.2)
     front = Vector((p.center.x, p.center.y + p.length / 2 - 0.6, p.z))
     arch(b, front, 0.0, p.width + 0.2, 7.2, ch)
 
 
 def build_finish(b, p):
     ch = f"s{p.section}"
-    b.add(M.bm_box((p.center.x, p.center.y, p.z - 0.6), (p.width, p.length, 1.2), rot_z=p.rot, bevel=0.08, segments=2), ch, "sandstone", rot_z=p.rot)
+    b.add(M.bm_box((p.center.x, p.center.y, p.z - 0.6), (p.width, p.length, 1.2), rot_z=p.rot, bevel=0.08, segments=2), ch, "travertine", rot_z=p.rot)
     b.add(M.bm_band((p.center.x, p.center.y, p.z - 0.4), (p.width + 0.06, p.length + 0.06, 0.14), rot_z=p.rot), ch, "brass", rot_z=p.rot)
     b.collide(M.bm_box((p.center.x, p.center.y, p.z - 0.6), (p.width, p.length, 1.2), rot_z=p.rot))
     b.add(M.bm_cylinder((p.center.x, p.center.y), 3.4, LAVA_Z - 1, p.z - 1.1, segments=8, radius_top=4.2), ch, "basalt", weight=0.06)
-    glow_ring(b, p, "glow_gold", ch, inset=0.8)
-    # sun emblem: gold disc with rays in the middle of the pad
-    b.add(M.bm_cylinder((p.center.x, p.center.y), 1.3, p.z, p.z + 0.01, segments=24), ch, "glow_gold")
+    inlay(b, p, "brass", ch, inset=0.8)
+    # sun emblem: brass disc with rays in the middle of the pad
+    b.add(M.bm_cylinder((p.center.x, p.center.y), 1.3, p.z, p.z + 0.01, segments=24), ch, "brass")
     for k in range(12):
         a = k * math.pi / 6
         c = (p.center.x + math.cos(a) * 2.1, p.center.y + math.sin(a) * 2.1, p.z + 0.004)
-        b.add(M.bm_box(c, (0.9, 0.16, 0.008), rot_z=a), ch, "glow_gold")
+        b.add(M.bm_box(c, (0.9, 0.16, 0.008), rot_z=a), ch, "brass")
     # back wall with a tall arch so the finish reads from the course
     f = M.heading_vec(p.heading)
     back = p.center + f * (p.length / 2 - 0.5)
-    b.add(M.bm_box((back.x, back.y, p.z + 1.1), (p.width, 1.0, 2.2), rot_z=p.rot, bevel=0.06), ch, "ruin", rot_z=p.rot)
+    b.add(M.bm_box((back.x, back.y, p.z + 1.1), (p.width, 1.0, 2.2), rot_z=p.rot, bevel=0.06), ch, "limestone", rot_z=p.rot)
     b.collide(M.bm_box((back.x, back.y, p.z + 1.1), (p.width, 1.0, 2.2), rot_z=p.rot))
     arch(b, Vector((back.x, back.y, p.z)), p.heading, p.width - 3.0, 7.5, ch, depth=1.4, pillar=1.4)
     for s in (-1, 1):
         c = p.center + M.heading_vec(p.heading + 90) * (s * (p.width / 2 - 0.45))
-        b.add(M.bm_box((c.x, c.y, p.z + 0.5), (0.9, p.length - 2.0, 1.0), rot_z=p.rot, bevel=0.05), ch, "ruin", rot_z=p.rot)
+        b.add(M.bm_box((c.x, c.y, p.z + 0.5), (0.9, p.length - 2.0, 1.0), rot_z=p.rot, bevel=0.05), ch, "limestone", rot_z=p.rot)
         b.collide(M.bm_box((c.x, c.y, p.z + 0.5), (0.9, p.length - 2.0, 1.0), rot_z=p.rot))
 
 
@@ -460,73 +395,139 @@ def rock_mass(b, center, radius, z_top, rng, ch, mat="cliff", segments=11, weigh
                     segments=8, rings=3, taper=0.5, jitter=0.2), ch, mat, weight=weight)
 
 
-def floating_ruin(b, center, rng, ch):
-    """decorative island with broken columns, too far to reach"""
-    x, y, z = center
-    r = rng.uniform(4.0, 7.0)
-    b.add(M.bm_cylinder((x, y), r, z - 1.2, z, segments=7, bevel=0.15, phase=rng.uniform(0, 1)), ch, "sandstone", weight=0.08)
-    b.add(M.bm_cylinder((x, y), r * 0.95, z - r * 1.6, z - 1.2, segments=7, radius_top=r * 0.98, phase=rng.uniform(0, 1)), ch, "basalt", weight=0.03)
-    b.add(M.bm_cylinder((x, y), r * 0.4, z - r * 2.6, z - r * 1.6, segments=7, radius_top=r * 0.9), ch, "basalt", weight=0.03)
-    for k in range(rng.randint(2, 4)):
-        a = rng.uniform(0, math.tau)
-        d = rng.uniform(0.3, 0.7) * r
-        h = rng.uniform(1.5, 5.5)
-        cx, cy = x + math.cos(a) * d, y + math.sin(a) * d
-        b.add(M.bm_cylinder((cx, cy), 0.45, z, z + h, segments=8, bevel=0.03), ch, "ruin", weight=0.06)
-        b.add(M.bm_box((cx, cy, z + h + 0.12), (1.1, 1.1, 0.24), rot_z=a, bevel=0.03), ch, "ruin", weight=0.06)
-    if rng.random() < 0.6:
-        a = rng.uniform(0, math.tau)
-        b.add(M.bm_box((x, y, z + 1.4), (r * 1.2, 0.7, 2.8), rot_z=a, bevel=0.05), ch, "ruin", weight=0.06)
+CENTER = (46.0, 66.0)
+RADII = (118.0, 138.0)
 
 
-def build_scenery(b, plats, rng, keep_out):
-    # lava sea, one big slab
-    b.add(M.bm_box((40, 60, LAVA_Z - 0.5), (900, 900, 1.0)), "lava", "lava")
-    xs = [p.center.x for p in plats]
-    ys = [p.center.y for p in plats]
-    cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+class Caldera:
+    """the crater wall: high in the north where the town is, broken open towards the sun"""
 
-    def path_dist(x, y):
-        return min(math.hypot(x - p.center.x, y - p.center.y) for p in plats)
+    def __init__(self):
+        self.sun = 90.0 - ENV["sun_azimuth"]
+        pts = []
+        for k in range(73):
+            a = self.sun + 8.0 + (360.0 - 16.0) * k / 72
+            wander = 1.0 + 0.12 * (float(A.fbm(k / 5.0, 3.0, 61, 3)) - 0.3)
+            pts.append((CENTER[0] + math.cos(math.radians(a)) * RADII[0] * wander, CENTER[1] + math.sin(math.radians(a)) * RADII[1] * wander))
+        self.rim = A.Path(pts, 1)
 
-    def clear_of_cameras(x, y, r):
-        return all(math.hypot(x - k[0], y - k[1]) > r + 12 for k in keep_out)
+    def at(self, bearing):
+        """distance along the rim at a compass-like angle from the centre, 0 = +x, 90 = +y"""
+        a = math.radians(bearing)
+        return self.rim.nearest(CENTER[0] + math.cos(a) * RADII[0], CENTER[1] + math.sin(a) * RADII[1])
 
-    # an uneven ring of mesas framing the course like a caldera wall
-    for k in range(30):
-        a = k * math.tau / 30 + rng.uniform(-0.06, 0.06)
-        rx = (max(xs) - min(xs)) / 2 + rng.uniform(95, 130)
-        ry = (max(ys) - min(ys)) / 2 + rng.uniform(95, 130)
-        c = (cx + math.cos(a) * rx, cy + math.sin(a) * ry)
-        r = rng.uniform(20, 32)
-        h = rng.uniform(24, 70)
-        if not clear_of_cameras(c[0], c[1], r):
-            continue
-        rock_mass(b, c, r, h, rng, f"cliff{k * 4 // 30}", weight=0.0015)
-    # big mesas in the inside corners so the course bends around them
-    rock_mass(b, (cx + 12, cy - 30), 19.0, 26.0, rng, "cliff_core", segments=12, weight=0.02)
-    rock_mass(b, (cx + 2, cy + 64), 12.0, 18.0, rng, "cliff_core", segments=12, weight=0.02)
-    # closer basalt spires between the course and the ring
+    def foot(self, s):
+        return LAVA_Z - 5.0
+
+    def top(self, s):
+        p = self.rim.at(s)
+        a = math.degrees(math.atan2((p.y - CENTER[1]) / RADII[1], (p.x - CENTER[0]) / RADII[0]))
+        off = abs((a - self.sun + 180.0) % 360.0 - 180.0)
+        breach = float(M.smoothstep(8.0, 26.0, off))
+        wall = float(M.smoothstep(30.0, 100.0, off))
+        swell = float(A.fbm(s / 85.0, 2.0, 67, 3)) - 0.5
+        # flat where the old town and its castle stand
+        return LAVA_Z - 2.0 + 13.0 * breach + 26.0 * wall + 26.0 * swell * wall
+
+
+def build_town(b, c, land, rng):
+    """the fortress town along the north rim. returns the ground it takes up"""
+    taken = []
+
+    def spot(bearing, away):
+        s = c.at(bearing)
+        inward = c.rim.frame(s)[1]
+        return land.ground(s, away), math.atan2(inward.y, inward.x) + math.pi / 2
+
+    def tower(bearing, away, w, height, ch, clock):
+        p, rot = spot(bearing, away)
+        taken.append((p[0], p[1], w * 1.5))
+        A.bell_tower(b, p, rot, w, p[2] - 6.0, p[2] + height, ch, "limestone", "travertine", "terracotta", "shutter", "steel_dark", clock=clock)
+
+    def houses(first, last, rows, count, ch):
+        for row in range(rows):
+            for i in range(count):
+                p, rot = spot(first + (last - first) * (i + 0.5 * (row % 2)) / count, 9.0 + row * 15.0 + rng.uniform(-2, 2))
+                w = rng.uniform(8.5, 12.5)
+                if any(math.hypot(p[0] - q[0], p[1] - q[1]) < (w + q[2]) * 0.56 for q in taken):
+                    continue
+                taken.append((p[0], p[1], w))
+                A.house(b, p, rot + rng.uniform(-0.12, 0.12), w, rng.uniform(8, 10), rng.uniform(6.5, 13), p[2] - 0.5, rng, ch,
+                        rng.choice(("plaster", "limestone", "limestone")), "travertine", "terracotta", "shutter")
+
+    # straight ahead of the start, behind the first corner
+    tower(113.0, 22.0, 9.0, 46.0, "town", "clock")
+    houses(97.0, 142.0, 4, 11, "town")
+    # a hamlet on the east rim, what you face on the long jumps
+    tower(12.0, 18.0, 7.0, 32.0, "hamlet", None)
+    houses(-2.0, 28.0, 2, 7, "hamlet")
+
+    # the castle behind the finish
+    corners = [spot(bearing, away)[0] for bearing, away in ((80.0, 12.0), (67.0, 9.0), (54.0, 12.0), (55.0, 56.0), (79.0, 56.0))]
+    top = max(p[2] for p in corners) + 13.0
+    for i, p in enumerate(corners):
+        q = corners[(i + 1) % len(corners)]
+        A.round_tower(b, p, 6.5, top + 8.0, p[2] - 16.0, "castle", "limestone", "travertine", dark="shutter")
+        A.rampart(b, p, q, top, min(p[2], q[2]) - 16.0, "castle", "limestone", "travertine", thick=3.4)
+        taken.append((p[0], p[1], 30.0))
+    keep, rot = spot(67.0, 36.0)
+    A.bell_tower(b, keep, rot, 14.0, keep[2] - 8.0, top + 34.0, "castle", "limestone", "travertine", "terracotta", "shutter", "steel_dark", spire=0.7)
+    taken.append((keep[0], keep[1], 56.0))
+    return taken
+
+
+def build_bridge(b, c, land, rng):
+    """the broken causeway: two gate towers either side of the course, an abbey rock on its way east"""
+    deck = 9.0
+    (west, _), (east, _) = (land.ground(c.rim.nearest(x, 48.0), 9.0)[:2] for x in (-80.0, 170.0))
+    for x0, x1 in ((west, -25.0), (25.0, 60.0), (60.0, east)):
+        A.arcade(b, (x0, 48.0), (x1, 48.0), deck, deck, LAVA_Z - 2.0, "bridge", "limestone_great", "travertine", width=5.0, bay=14.0,
+                 tier=40.0, leg=2.4, segments=12, parapet=1.2, weight=0.03)
+    for x in (west, -24.0, 24.0, east):
+        A.round_tower(b, (x, 48.0), 4.6, 19.0, LAVA_Z - 2.0, "bridge", "limestone", "travertine", dark="shutter")
+    rock_mass(b, (63.0, 44.0), 27.0, 5.0, rng, "abbey", segments=14, weight=0.01)
+    A.bell_tower(b, (63.0, 41.0), 0.0, 8.0, 0.0, 44.0, "abbey", "limestone", "travertine", "terracotta", "shutter", "steel_dark", clock="clock")
+    A.house(b, (63.0, 30.5), 0.0, 10.0, 15.0, 10.0, 4.0, rng, "abbey", "limestone", "travertine", "terracotta", "shutter")
+    for x, y, w, d, h in ((51.0, 38.0, 9.0, 8.0, 7.0), (75.0, 38.5, 9.5, 8.5, 8.0), (50.5, 55.0, 8.0, 7.5, 6.5), (73.0, 56.0, 9.0, 8.0, 9.0), (62.0, 57.0, 8.5, 8.0, 7.0)):
+        A.house(b, (x, y), rng.uniform(-0.15, 0.15), w, d, h, 4.0, rng, "abbey", "plaster", "travertine", "terracotta", "shutter")
+    # a watchtower inside the last corner
+    rock_mass(b, (46.0, 131.0), 15.0, 2.0, rng, "abbey", segments=12, weight=0.01)
+    A.round_tower(b, (46.0, 131.0), 5.5, 22.0, -4.0, "abbey", "limestone", "travertine", roof="terracotta", dark="shutter")
+
+
+def build_scenery(b, plats, folder, rng):
+    """everything out of reach: nothing in here collides"""
+    b.add(M.bm_box((CENTER[0], CENTER[1], LAVA_Z - 0.5), (1700, 1700, 1.0)), "lava", "lava")
+    c = Caldera()
+    land = A.cliff(b, c.rim, c.foot, c.top, 71, "cliffs", "cliff", "meadow", setback=22.0, relief=12.0, hills=0.06)
+    for bearing, width in ((88.0, 11.0), (148.0, 14.0), (36.0, 12.0), (-28.0, 10.0)):
+        land.fall("lavafalls", "lava_fall", c.at(bearing), width, LAVA_Z - 0.4)
+    taken = build_town(b, c, land, rng)
+    build_bridge(b, c, land, rng)
+    A.vista(b, CENTER, LAVA_Z + 2.0, folder, ENV, 73, r0=640.0, r1=2600.0, peak=820.0, snow=0.9, forest=0.2,
+            rock=("#6b5a50", "#a58d78"), low_side=(ENV["sun_azimuth"], 42.0, 0.25))
+
     placed = 0
-    tries = 0
-    while placed < 18 and tries < 600:
-        tries += 1
-        x = rng.uniform(min(xs) - 80, max(xs) + 80)
-        y = rng.uniform(min(ys) - 80, max(ys) + 80)
-        if path_dist(x, y) < 22 or not clear_of_cameras(x, y, 8):
+    while placed < 260:
+        d = rng.uniform(20.0, c.rim.length - 20.0)
+        if c.top(d) < -2.0 or float(A.fbm(d / 45.0, 4.0, 79, 3)) < rng.uniform(0.3, 0.6):
             continue
-        rock_mass(b, (x, y), rng.uniform(3.0, 7.0), rng.uniform(-4, 16), rng, f"spire{placed % 3}", mat="basalt",
-                  segments=8, weight=0.01, spire=True)
+        p = land.ground(d, 4.0 + 95.0 * rng.random() ** 1.6)
+        if any(math.hypot(p[0] - q[0], p[1] - q[1]) < q[2] * 0.62 + 2.5 for q in taken):
+            continue
+        A.cypress(b, (p[0], p[1], p[2] - 0.6), rng.uniform(8.0, 16.0), rng, f"trees{int(3 * d / c.rim.length)}", "foliage")
         placed += 1
+
+    # basalt spires in the open lava
     placed = 0
-    tries = 0
-    while placed < 9 and tries < 400:
-        tries += 1
-        x = rng.uniform(min(xs) - 60, max(xs) + 60)
-        y = rng.uniform(min(ys) - 60, max(ys) + 60)
-        if path_dist(x, y) < 24 or not clear_of_cameras(x, y, 8):
+    while placed < 16:
+        a = rng.uniform(0, math.tau)
+        k = rng.uniform(0.3, 0.86)
+        x, y = CENTER[0] + math.cos(a) * RADII[0] * k, CENTER[1] + math.sin(a) * RADII[1] * k
+        near = min(math.hypot(x - p.center.x, y - p.center.y) for p in plats)
+        if near < 24 or math.hypot(x - 63.0, y - 44.0) < 42 or math.hypot(x - 46.0, y - 131.0) < 26 or abs(y - 48.0) < 14:
             continue
-        floating_ruin(b, (x, y, rng.uniform(-2, 9)), rng, f"isle{placed % 3}")
+        rock_mass(b, (x, y), rng.uniform(3.0, 6.5), rng.uniform(-6, 9), rng, "spires", mat="basalt", segments=8, weight=0.01, spire=True)
         placed += 1
 
 
@@ -591,6 +592,7 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     folder = M.tmp_dir(MAP_ID)
     make_materials(folder)
+    # scenery only: the course itself has nothing random in it
     rng = random.Random(1234)
     plats = layout_course()
     start = plats[0]
@@ -604,16 +606,16 @@ def main():
         "thumb": {"location": (start.center.x - 22, start.center.y - 18, 18), "target": (plats[8].center.x, plats[8].center.y, -2), "lens": 22, "resolution": (960, 540)},
         "finish": {"location": (fin.center.x - 16, fin.center.y - 26, fin.z + 9), "target": (fin.center.x, fin.center.y, fin.z + 2), "lens": 24},
     }
-    b = M.MapBuilder(MAP_ID, sink_z=LAVA_Z)
+    b = M.MapBuilder(MAP_ID, sink_z=LAVA_Z, vertex_light=True)
     for p in plats:
         if p.kind == "start":
             build_start(b, p)
         elif p.kind == "finish":
             build_finish(b, p)
         else:
-            build_platform(b, p, rng)
+            build_platform(b, p)
     build_arches(b, plats)
-    build_scenery(b, plats, rng, [v["location"] for v in views.values()])
+    build_scenery(b, plats, folder, rng)
 
     spawns = [{"position": M.to_three(spawn), "yawDeg": 0.0}]
     for dx in (-2.0, 2.0):
@@ -625,7 +627,7 @@ def main():
         "author": "WebStrafe Team",
         "source": "Original map built in Blender by tools/blender/maps/build_bhop_emberdrift.py",
         "license": "Original work (MIT, same as the project)",
-        "attribution": "Original layout and procedural textures made for WebStrafe.",
+        "attribution": "Original layout made for WebStrafe. Stone, rock and roof textures and the sky from Poly Haven (CC0).",
         "spawns": spawns,
         "triggers": make_triggers(plats),
         # autobhop bhop servers run 1000 (sharptimer's bhop config, shavit's normal style)

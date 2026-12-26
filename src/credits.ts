@@ -56,6 +56,11 @@ const CC_BY = 'https://creativecommons.org/licenses/by/4.0/';
 const OFL = 'https://openfontlicense.org/open-font-license-official-text/';
 const MIT = 'https://opensource.org/license/mit';
 
+/** packed by tools/assets/pack-cc0.ts, baked into the map glbs */
+function cc0Textures(...names: string[]): string[] {
+  return names.flatMap((name) => ['albedo', 'normal'].map((kind) => `tools/blender/maps/textures/cc0/${name}_${kind}.webp`));
+}
+
 export const CREDITS: readonly CreditEntry[] = [
   {
     id: 'players-skin-ronin',
@@ -415,6 +420,94 @@ export const CREDITS: readonly CreditEntry[] = [
     license: 'MIT',
     licenseUrl: MIT,
     sourceUrl: 'https://github.com/websockets/ws',
+  },
+  {
+    id: 'textures-polyhaven-tuytel',
+    category: 'maps',
+    title: '"White Sandstone Blocks 02", "Floor Tiles 02" and "Yellow Plaster", dressed stone, paving and plaster in the maps',
+    author: 'Rob Tuytel (Poly Haven)',
+    license: 'CC0 1.0',
+    licenseUrl: CC0,
+    sourceUrl: 'https://polyhaven.com/a/white_sandstone_blocks_02',
+    files: cc0Textures('limestone', 'travertine', 'plaster'),
+    notes: 'Other sources: https://polyhaven.com/a/floor_tiles_02, https://polyhaven.com/a/yellow_plaster. Resized, ambient occlusion painted into the colour.',
+  },
+  {
+    id: 'textures-polyhaven-planks',
+    category: 'maps',
+    title: '"Weathered Brown Planks", crates, doors and shutters in the maps',
+    author: 'Dimitrios Savva (photography) and Rico Cilliers (processing), Poly Haven',
+    license: 'CC0 1.0',
+    licenseUrl: CC0,
+    sourceUrl: 'https://polyhaven.com/a/weathered_brown_planks',
+    files: cc0Textures('planks'),
+    notes: 'Resized, ambient occlusion painted into the colour.',
+  },
+  {
+    id: 'textures-polyhaven-kumar',
+    category: 'maps',
+    title: '"Clay Roof Tiles 02", "Rusty Metal 04", "Marble Cliff 05", "Marble Cliff 03" and "Rock Wall 16", roofs, ironwork and cliffs in the maps',
+    author: 'Amal Kumar (Poly Haven)',
+    license: 'CC0 1.0',
+    licenseUrl: CC0,
+    sourceUrl: 'https://polyhaven.com/a/clay_roof_tiles_02',
+    files: cc0Textures('terracotta', 'steel', 'alpine', 'quarry', 'basalt'),
+    notes: 'Other sources: https://polyhaven.com/a/rusty_metal_04, https://polyhaven.com/a/marble_cliff_05, https://polyhaven.com/a/marble_cliff_03, https://polyhaven.com/a/rock_wall_16. Resized, ambient occlusion painted into the colour.',
+  },
+  {
+    id: 'textures-polyhaven-granite',
+    category: 'maps',
+    title: '"Granite Tile", polished surf ramp stone',
+    author: 'Charlotte Baglioni (Poly Haven)',
+    license: 'CC0 1.0',
+    licenseUrl: CC0,
+    sourceUrl: 'https://polyhaven.com/a/granite_tile',
+    files: cc0Textures('slate'),
+    notes: 'Resized and lightened, ambient occlusion painted into the colour.',
+  },
+  {
+    id: 'textures-polyhaven-gravel',
+    category: 'maps',
+    title: '"Stadium Limestone Gravel Floor", courtyard ground in the maps',
+    author: 'Dimitrios Savva (Poly Haven)',
+    license: 'CC0 1.0',
+    licenseUrl: CC0,
+    sourceUrl: 'https://polyhaven.com/a/stadium_limestone_gravel_floor',
+    files: cc0Textures('gravel'),
+    notes: 'Resized, ambient occlusion painted into the colour.',
+  },
+  {
+    id: 'sky-cascade',
+    category: 'maps',
+    title: '"Evening Road 01 (Pure Sky)", the sky over Cascade',
+    author: 'Sergej Majboroda (original) and Jarod Guest (sky edits), Poly Haven',
+    license: 'CC0 1.0',
+    licenseUrl: CC0,
+    sourceUrl: 'https://polyhaven.com/a/evening_road_01_puresky',
+    files: ['public/maps/surf_cascade/sky.webp'],
+    notes: 'Upper half only, turned to the map sun, range compressed to 8 bits.',
+  },
+  {
+    id: 'sky-ochrecut',
+    category: 'maps',
+    title: '"Kloofendal 48d Partly Cloudy (Pure Sky)", the sky over Ochre Cut',
+    author: 'Greg Zaal (original) and Jarod Guest (sky edits), Poly Haven',
+    license: 'CC0 1.0',
+    licenseUrl: CC0,
+    sourceUrl: 'https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky',
+    files: ['public/maps/aim_ochrecut/sky.webp'],
+    notes: 'Upper half only, turned to the map sun, range compressed to 8 bits.',
+  },
+  {
+    id: 'sky-emberdrift',
+    category: 'maps',
+    title: '"Table Mountain 1 (Pure Sky)", the sky over Emberdrift',
+    author: 'Greg Zaal (original) and Jarod Guest (sky edits), Poly Haven',
+    license: 'CC0 1.0',
+    licenseUrl: CC0,
+    sourceUrl: 'https://polyhaven.com/a/table_mountain_1_puresky',
+    files: ['public/maps/bhop_emberdrift/sky.webp'],
+    notes: 'Upper half only, turned to the map sun, range compressed to 8 bits.',
   },
   {
     id: 'original-knives',

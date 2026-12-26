@@ -1,7 +1,7 @@
-"""Cascade: six short surf stages stepping down a canyon of waterfalls at dusk.
-flagstone ledges walled in red cliff stone, carved stone ramps whose colour
-cools from ochre to teal slate as you drop, lantern gates, sea stacks with
-waterfalls pouring into a misty basin.
+"""Cascade: six short surf stages down a mountain valley on roman aqueducts.
+dressed stone ramps standing on tiers of arches, terraces of pale limestone with
+arched gates, a hill town and its clock tower on the rim, waterfalls, a river that
+runs down to a lake and snow peaks behind it all, in low golden sun.
 
   blender -b --factory-startup --python-exit-code 1 -P tools/blender/maps/build_surf_cascade.py -- [--no-bake] [--no-render] [--no-package]
 
@@ -12,6 +12,9 @@ onto the next chain. the stages zigzag (right, left, right...) so no stage ever
 sits over another one, and a teleport under each stage sends you back to its
 start. gaps of 4 to 4.5 m and drops of 8.5 to 9.5 m keep a slow rider (about
 12 m/s) above the next face.
+
+the valley, the town and everything the ramps stand on is render only, from
+archlib.py.
 """
 
 import math
@@ -21,51 +24,48 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import bmesh  # noqa: E402
 import bpy  # noqa: E402
 import numpy as np  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
+import archlib as A  # noqa: E402
 import maplib as M  # noqa: E402
 import surflib as S  # noqa: E402
 
 MAP_ID = "surf_cascade"
-TEX_SEED = 83
+SEED = 83
 
 ENV = {
-    "sun_azimuth": 292.0,
-    "sun_elevation": 12.0,
-    "sun_strength": 4.2,
-    "sun_color": "#ffb073",
-    "sun_angle": 1.4,
-    "sky_strength": 2.2,
+    "sun_azimuth": 196.0,
+    "sun_elevation": 27.0,
+    "sun_strength": 6.0,
+    "sun_color": "#ffd6a4",
+    "sun_angle": 0.7,
+    "sky_strength": 1.0,
     "sky": {
-        "zenith": "#2b3571",
-        "horizon": "#eaa684",
-        "ground": "#3d3142",
-        "bake_ground": "#7c6c72",
-        "exponent": 0.42,
-        "sun_size_deg": 2.4,
-        "sun_glow": 0.55,
-        "sun_haze": 0.4,
-        "clouds": {"color": "#ffbc9c", "shadow": "#5c4b74", "coverage": 0.44, "scale": 0.8, "speed": 0.004, "height": 0.18},
+        "panorama": {"path": f"/maps/{MAP_ID}/sky.webp", "intensity": 0.8},
+        "zenith": "#4d78b4",
+        "horizon": "#d9cbb8",
+        "ground": "#8d8371",
+        "bake_ground": "#8d8371",
     },
-    "bake_ground_scale": 0.8,
-    "hemi": {"sky": "#9a97cc", "ground": "#6b4b4b", "intensity": 2.1},
-    "fog": {"color": "#dea286", "near": 170.0, "far": 1250.0},
-    "exposure": 1.05,
+    "bake_ground_scale": 0.5,
+    "hemi": {"sky": "#b9cdea", "ground": "#94836a", "intensity": 1.9},
+    "fog": {"color": "#b7c4d4", "near": 200.0, "far": 13000.0},
+    "haze": {"sunColor": "#ffdcae", "sunStrength": 0.5},
+    "exposure": 1.0,
+    # pale stone in the sun sits around 1.5, only the sun, flashes and glints may bloom
+    "grade": {"bloomThreshold": 2.5, "shafts": 0.05},
 }
-# cool twilight from the east for the faces turned away from the low sun (bake only)
-FILL = {"azimuth": 112.0, "elevation": 35.0, "strength": 1.6, "color": "#8f94d8"}
 
-# per stage: (name, base, deep) for the carved ramp stone, ochre down to teal slate
+# per stage: (name, tint) of the dressed ramp stone, warm at the top, cooler by the lake
 STAGE_STONE = [
-    ("ochre", "#c9915d", "#6e4428"),
-    ("terracotta", "#c27b5b", "#6a3727"),
-    ("rose", "#b27177", "#5e3339"),
-    ("plum", "#907094", "#473350"),
-    ("slate", "#7282a8", "#343f5f"),
-    ("teal", "#62919a", "#284a52"),
+    ("ochre", "#fff0d8"),
+    ("terracotta", "#ffe3d2"),
+    ("rose", "#f6dedd"),
+    ("plum", "#e6deea"),
+    ("slate", "#dde4f2"),
+    ("teal", "#d8ebea"),
 ]
 
 # two or three ramps per stage. the first starts under the gate, later ones
@@ -100,7 +100,7 @@ STAGES = [
         dict(length=72, height=19.5, angle=60, gap=4.5, drop=9.5, tilt=4.0),
     ],
 ]
-# turn into the next stage: +1 right, -1 left. zigzag, so the canyon runs diagonally
+# turn into the next stage: +1 right, -1 left. zigzag, so the valley runs diagonally
 TURNS = [1, -1, 1, -1, 1]
 
 START_HALF = (13.0, 11.0)
@@ -109,148 +109,32 @@ LANDING_HALF_LAT = 15.0      # ledge half width across the stage that lands on i
 FINISH_LEN = 46.0
 FINISH_HALF_LAT = 16.0
 GATE_HALF = 6.0
-BASIN_DROP = 76.0            # basin water under the finish ledge
+LAKE_DROP = 76.0             # lake under the finish ledge
+FLOOR_DROP = 64.0            # valley floor under the course
 # fastest full run of the headless test rider (src/world/__tests__/surfRiders.ts), rounded
 PAR_TIME_MS = 112200
 
 
-# ---------------------------------------------------------------------------
-# textures
-
-
-def tex_flagstone(folder):
-    tg = M.TexGen(1024, TEX_SEED)
-    f1, f2, idx = tg.voronoi(56, jitter=0.9)
-    joint = 1.0 - M.smoothstep(0.015, 0.05, f2 - f1)
-    tint = tg.cell_values(idx, 56)
-    n = tg.fbm(5, 5)
-    grain = tg.noise(280)
-    t = 0.55 + 0.22 * (tint - 0.5) + 0.18 * (n - 0.5) + 0.06 * (grain - 0.5)
-    col = M.mix(M.hex_rgb("#8c7d70"), M.hex_rgb("#d3c2ab"), np.clip(t, 0, 1))
-    moss = M.smoothstep(0.45, 0.7, tg.fbm(6, 3))
-    col = M.mix(col, M.mix(M.hex_rgb("#6a6450"), M.hex_rgb("#62703f"), moss), joint * 0.75)
-    return M.save_texture("flagstone", col, folder)
-
-
-def _ashlar(tg, rows, cols, offset=0.5):
-    """running bond blocks: returns (joint mask, per block random value)"""
-    row = np.floor(tg.v * rows)
-    shift = (row % 2) * offset
-    bu = (tg.u * cols + shift) % 1.0
-    bv = (tg.v * rows) % 1.0
-    block = (np.floor(tg.u * cols + shift) % cols) + row * (cols + 3)
-    rand = (np.sin(block * 12.9898 + 4.1) * 43758.5453) % 1.0
-    edge = np.minimum(np.minimum(bu, 1 - bu) / cols, np.minimum(bv, 1 - bv) / rows)
-    return edge, rand
-
-
-def tex_cliffstone(folder):
-    tg = M.TexGen(1024, TEX_SEED + 1)
-    edge, rand = _ashlar(tg, 3, 2)
-    wobble = (tg.fbm(8, 3) - 0.5) * 0.006
-    joint = 1.0 - M.smoothstep(0.002, 0.007, edge + wobble)
-    n = tg.fbm(6, 5)
-    speck = tg.noise(300)
-    t = 0.52 + 0.1 * (rand - 0.5) + 0.22 * (n - 0.5) + 0.08 * (speck - 0.5)
-    col = M.mix(M.hex_rgb("#8a6a58"), M.hex_rgb("#cdb096"), np.clip(t, 0, 1))
-    chip = M.smoothstep(0.7, 0.85, tg.fbm(14, 3))
-    col = col * (1 - 0.1 * chip[..., None])
-    col = M.mix(col, M.hex_rgb("#4a3a33"), joint * 0.55)
-    return M.save_texture("cliffstone", col, folder)
-
-
-# ramps get 512 textures so the map fits the 16 MB texture memory budget (tools/assets/budgets.test.ts)
-def tex_ramp(folder, name, base, deep, seed):
-    tg = M.TexGen(512, TEX_SEED + seed)
-    u, v = tg.u, tg.v
-    # big granite slabs, three courses up the face and one per tile along it
-    edge, rand = _ashlar(tg, 3, 1)
-    joint = 1.0 - M.smoothstep(0.0015, 0.0045, edge)
-    grad = M.smoothstep(0.0, 1.0, v)
-    col = M.mix(M.hex_rgb(deep), M.hex_rgb(base), 0.5 + 0.5 * grad)
-    col = col * (0.96 + 0.08 * rand[..., None])
-    # granite speckle: a few dark and pale grains
-    dark = M.smoothstep(0.9, 0.97, 1.0 - tg.noise(520))
-    pale = M.smoothstep(0.9, 0.97, tg.noise(480))
-    col = col * (1 - 0.12 * dark[..., None])
-    col = M.mix(col, M.hex_rgb("#efe6da"), pale * 0.16)
-    cloud = tg.fbm(4, 4)
-    col = col * (0.92 + 0.14 * cloud[..., None])
-    col = M.mix(col, np.array(M.hex_rgb(deep), np.float32) * 0.7, joint * 0.6)
-    # pale quartz cap on the ridge, wet mossy foot
-    ridge = M.smoothstep(0.935, 0.95, v)
-    col = M.mix(col, M.hex_rgb("#f1e5d4"), ridge * 0.9)
-    foot = 1.0 - M.smoothstep(0.03, 0.06, v)
-    col = M.mix(col, M.hex_rgb("#2a2c22"), foot * 0.8)
-    moss = M.smoothstep(0.6, 0.78, tg.fbm(10, 3)) * (1.0 - M.smoothstep(0.05, 0.3, v))
-    col = M.mix(col, M.hex_rgb("#56663a"), moss * 0.5)
-    return M.save_texture(name, col, folder)
-
-
-def tex_rock(folder):
-    tg = M.TexGen(1024, TEX_SEED + 12)
-    warp = tg.fbm(3, 5)
-    layer = tg.fbm(2, 4, cells_v=6) + (warp - 0.5) * 0.6
-    band = M.smoothstep(0.35, 0.65, layer)
-    n = tg.fbm(8, 5)
-    f1, f2, idx = tg.voronoi(60, stretch_v=1.6)
-    crack = 1.0 - M.smoothstep(0.01, 0.05, f2 - f1)
-    facet = tg.cell_values(idx, 60)
-    t = 0.4 + 0.2 * band + 0.25 * (n - 0.5) + 0.15 * (facet - 0.5)
-    col = M.mix(M.hex_rgb("#4d3f3c"), M.hex_rgb("#a8927f"), np.clip(t, 0, 1))
-    col = col * (1 - 0.35 * crack[..., None])
-    moss = M.smoothstep(0.62, 0.8, tg.fbm(5, 3))
-    col = M.mix(col, M.hex_rgb("#4d5a33"), moss * 0.35)
-    return M.save_texture("rock", col, folder)
-
-
-def tex_waterfall(folder):
-    """mapped once over each sheet (face uvs): v = 0 at the basin, 1 at the lip"""
-    tg = M.TexGen(512, TEX_SEED + 13)
-    v = tg.v
-    streak = tg.fbm(12, 4, cells_v=1)
-    fine = tg.fbm(36, 3, cells_v=2)
-    clumps = tg.fbm(5, 3, cells_v=6)
-    t = np.clip(0.3 + 0.7 * streak + 0.3 * (fine - 0.5) + 0.3 * (clumps - 0.5), 0, 1)
-    col = M.mix(M.hex_rgb("#6f97ad"), M.hex_rgb("#eef6f8"), t ** 1.3)
-    # white water pouring over the lip, mist rising at the bottom
-    lip = M.smoothstep(0.9, 0.985, v)
-    mist = 1.0 - M.smoothstep(0.0, 0.18, v)
-    col = M.mix(col, M.hex_rgb("#f7fbfc"), np.maximum(lip * 0.85, mist * 0.7))
-    return M.save_texture("waterfall", col, folder), M.save_texture("waterfall_emit", col * 0.5, folder)
-
-
-def tex_basin(folder):
-    tg = M.TexGen(1024, TEX_SEED + 14)
-    swell = tg.fbm(2, 5)
-    foam = M.smoothstep(0.64, 0.82, tg.fbm(9, 4)) * M.smoothstep(0.45, 0.7, tg.fbm(3, 3))
-    col = M.mix(M.hex_rgb("#1f3f4f"), M.hex_rgb("#43727c"), np.clip(0.25 + 0.6 * swell, 0, 1))
-    col = M.mix(col, M.hex_rgb("#dbe9ec"), foam * 0.4)
-    return M.save_texture("basin", col, folder), M.save_texture("basin_emit", col * 0.35, folder)
-
-
-def tex_iron(folder):
-    tg = M.TexGen(256, TEX_SEED + 15)
-    n = tg.fbm(4, 4)
-    col = M.mix(M.hex_rgb("#2a2422"), M.hex_rgb("#5a4a40"), n)
-    return M.save_texture("iron", col, folder)
-
-
 def make_materials(folder):
-    M.material("flagstone", image=tex_flagstone(folder), tile=5.0, roughness=0.9)
-    M.material("cliffstone", image=tex_cliffstone(folder), tile=(6.0, 5.0), roughness=0.9, weight=0.7)
-    for i, (name, base, deep) in enumerate(STAGE_STONE):
-        M.material(f"ramp_{name}", image=tex_ramp(folder, f"ramp_{name}", base, deep, 2 + i), tile=(10.0, 1.0),
-                   roughness=0.8, weight=0.2)
-    M.material("rock", image=tex_rock(folder), tile=(14.0, 16.0), roughness=0.95, weight=0.05)
-    fall, fall_emit = tex_waterfall(folder)
-    M.material("waterfall", image=fall, emissive_image=fall_emit, emissive_strength=1.0, lit=False, uv_mode="face")
-    basin, basin_emit = tex_basin(folder)
-    M.material("basin", image=basin, emissive_image=basin_emit, emissive_strength=1.0, lit=False, tile=70.0, roughness=0.3)
-    M.material("iron", image=tex_iron(folder), tile=1.0, roughness=0.6, metallic=0.4, weight=0.3)
-    M.material("glow_lantern", color=(0.35, 0.2, 0.08), emissive=M.lin("#ffb760"), emissive_strength=3.0, lit=False,
-               bake_emission_scale=2.0)
-    M.material("glow_mist", color=(0.45, 0.5, 0.55), emissive=M.lin("#b9cfd9"), emissive_strength=0.7, lit=False)
+    M.material("limestone", cc0="limestone", tile=2.6, roughness=0.9, tint=M.lin("#fbf0de"))
+    # the same ashlar in blocks big enough to read from across the valley
+    M.material("limestone_great", cc0="limestone", tile=6.5, roughness=0.9, tint=M.lin("#f4e6d0"), weight=0.02)
+    M.material("travertine", cc0="travertine", tile=4.0, roughness=0.8)
+    M.material("terracotta", cc0="terracotta", tile=2.5, roughness=0.9, weight=0.05, normal_scale=0.0)
+    for name, tint in STAGE_STONE:
+        M.material(f"ramp_{name}", cc0="slate", tile=2.3, roughness=0.6, weight=0.35, tint=M.lin(tint))
+    M.material("cliff_alpine", cc0="alpine", tile=20.0, roughness=0.95, weight=0.004, smooth=True, normal_scale=1.4)
+    M.material("meadow", image=A.tex_meadow(folder, SEED), tile=30.0, roughness=1.0, weight=0.004, smooth=True)
+    M.material("foliage", image=A.tex_foliage(folder, SEED + 1), tile=2.4, roughness=1.0, weight=0.01, smooth=True,
+               vertex_light=True)
+    M.material("steel", cc0="steel", tile=2.0, roughness=0.45, metallic=0.0, weight=0.1, tint=M.lin("#9c9a98"))
+    M.material("steel_dark", cc0="steel", tile=2.0, roughness=0.5, metallic=0.0, weight=0.05, tint=M.lin("#5a5550"))
+    M.material("shutter", color=M.lin("#2c2622"), roughness=0.7, weight=0.01)
+    M.material("clock", image=A.tex_clock(folder), roughness=0.7, weight=0.05, uv_mode="face")
+    M.material("glow_lantern", color=(0.35, 0.2, 0.08), emissive=M.lin("#ffc47a"), emissive_strength=2.4, lit=False)
+    # the game draws water_* with its own shader, the colours here only feed the bake
+    M.material("water_lake", color=M.lin("#31525a"), roughness=0.2, lit=False)
+    M.material("water_fall", color=M.lin("#c9d6da"), roughness=0.8, lit=False)
 
 
 # ---------------------------------------------------------------------------
@@ -287,124 +171,262 @@ def layout():
 
 
 # ---------------------------------------------------------------------------
-# geometry
+# valley
 
 
-def build_ramp(b, ramp, basin_z, rng):
-    name = STAGE_STONE[ramp.stage][0]
+class Valley:
+    """the land around the course in its own coordinates: s runs from the start ledge
+    to the finish, x to the right of that line"""
+
+    def __init__(self, start, finish, course_pts, lake_z):
+        self.a = Vector((start.origin.x, start.origin.y, 0.0))
+        e = Vector((finish.origin.x, finish.origin.y, 0.0))
+        self.axis = (e - self.a).normalized()
+        self.perp = Vector((self.axis.y, -self.axis.x, 0.0))
+        self.length = (e - self.a).length
+        self.z0, self.z1 = start.z, finish.z
+        self.lake_z = lake_z
+        across = [(Vector((p[0], p[1], 0.0)) - self.a).dot(self.perp) for p in course_pts]
+        self.mid = (min(across) + max(across)) / 2
+        self.half = (max(across) - min(across)) / 2 + 82.0
+        self.rim = self._rim()
+        self.s_of = lambda d: self.local(self.rim.at(d))[0]
+
+    def world(self, s, x):
+        p = self.a + self.axis * s + self.perp * x
+        return (p.x, p.y)
+
+    def local(self, p):
+        v = Vector((p[0], p[1], 0.0)) - self.a
+        return v.dot(self.axis), v.dot(self.perp)
+
+    def _rim(self):
+        """down the left side from the lake, round behind the start and back"""
+        def wander(s, k):
+            return 34.0 * float(A.fbm(s / 120.0, 7.0 * k, SEED + 20, 2))
+        end = self.length + 250.0
+        pts = [self.world(s, self.mid - self.half - wander(s, 1)) for s in np.arange(end, -90.0, -30.0)]
+        for i in range(1, 12):
+            a = math.pi * i / 12
+            r = self.half + 16.0
+            pts.append(self.world(-95.0 - math.sin(a) * r * 0.8, self.mid - math.cos(a) * r))
+        pts += [self.world(s, self.mid + self.half + wander(s, 2)) for s in np.arange(-90.0, end, 30.0)]
+        return A.Path(pts, 1)
+
+    def level(self, s):
+        """height of the course above this part of the valley"""
+        return self.z0 + (self.z1 - self.z0) * min(1.0, max(-0.12, s / self.length))
+
+    def river(self, s):
+        return self.mid + self.half * 0.42 * math.sin(s / 105.0 + 2.2)
+
+    def floor(self, s, x):
+        base = self.level(s) - FLOOR_DROP - 34.0 * float(M.smoothstep(self.length - 230.0, self.length + 10.0, s))
+        side = abs(x - self.mid) / self.half
+        bumps = 11.0 * (float(A.fbm(s / 48.0, x / 48.0, SEED + 30, 4)) - 0.5) + 13.0 * float(M.smoothstep(0.6, 1.05, side))
+        bed = math.exp(-((x - self.river(s)) / 13.0) ** 2)
+        return base + bumps * (1.0 - 0.8 * bed) - 4.0 * bed
+
+    def foot(self, d):
+        s, x = self.local(self.rim.at(d))
+        return max(self.lake_z - 14.0, self.floor(s, x) - 9.0)
+
+    def top(self, d):
+        """rim height: high on the left where the town is, low on the sun's side"""
+        s, x = self.local(self.rim.at(d))
+        left = float(M.smoothstep(40.0, -40.0, x - self.mid))
+        swell = float(A.fbm(d / 130.0, 2.0, SEED + 40, 3)) - 0.5
+        rim = self.level(s) + 6.0 + 26.0 * left + 46.0 * swell
+        sink = float(M.smoothstep(self.length + 90.0, self.length + 245.0, s))
+        return max(self.foot(d) + 4.0, rim + (self.lake_z - 8.0 - rim) * sink)
+
+
+def build_valley(b, v, center):
+    """floor, river, cliffs, falls and lake"""
+    cell = 9.0
+    ss = np.arange(-95.0 - v.half, v.length + 110.0, cell)
+    xs = np.arange(v.mid - v.half - 45.0, v.mid + v.half + 45.0 + cell, cell)
+    # looking uphill from the lake, rows climb and columns run right to left in x
+    rows, uvs = [], []
+    for s in ss[::-1]:
+        row = [(*v.world(s, x), v.floor(s, x)) for x in xs[::-1]]
+        rows.append(row)
+        uvs.append([(p[0] / 18.0, p[1] / 18.0) for p in row])
+    b.add_grid(rows, uvs, "valley", "meadow")
+
+    rows, uvs, run, prev = [], [], 0.0, None
+    for s in np.arange(v.length + 20.0, -60.0, -7.0):
+        x = v.river(s)
+        w = 8.0 + 2.5 * math.sin(s / 31.0)
+        z = max(v.lake_z + 0.05, v.floor(s, x) + 2.2)
+        row = [(*v.world(s, x + w * t), z) for t in (1.0, 0.5, 0.0, -0.5, -1.0)]
+        if prev is not None:
+            run += (Vector(row[2]) - Vector(prev)).length
+        prev = row[2]
+        rows.append(row)
+        uvs.append([(t, run / 40.0) for t in (0.0, 0.25, 0.5, 0.75, 1.0)])
+    b.add_grid(rows, uvs, "river", "water_fall")
+
+    land = A.cliff(b, v.rim, v.foot, v.top, SEED + 50, "cliffs", "cliff_alpine", "meadow")
+    for s, x, width in ((104.0, -1, 15.0), (322.0, -1, 20.0), (560.0, -1, 13.0), (236.0, 1, 12.0), (470.0, 1, 15.0)):
+        d = v.rim.nearest(*v.world(s, v.mid + x * v.half))
+        fs, fx = v.local(v.rim.at(d))
+        land.fall("falls", "water_fall", d, width, max(v.lake_z, v.floor(fs, fx) - 1.0))
+
+    size = 1500.0
+    x, y = center
+    b.add_grid([[(x - size, y - size, v.lake_z), (x + size, y - size, v.lake_z)],
+                [(x - size, y + size, v.lake_z), (x + size, y + size, v.lake_z)]],
+               [[(0, 0), (1, 0)], [(0, 1), (1, 1)]], "lake", "water_lake")
+    return land
+
+
+def build_town(b, v, land, rng):
+    """houses stepping back from the rim around a clock tower, facing the valley"""
+    taken = []
+
+    def spot(s, side, away):
+        d = v.rim.nearest(*v.world(s, v.mid + side * v.half))
+        p, inward = v.rim.frame(d)
+        return land.ground(d, away), math.atan2(inward.y, inward.x) + math.pi / 2
+
+    def put(s, side, away, w, dd, h, ch):
+        p, rot = spot(s, side, away)
+        if any(math.hypot(p[0] - q[0], p[1] - q[1]) < (w + q[2]) * 0.56 for q in taken):
+            return
+        taken.append((p[0], p[1], w))
+        A.house(b, p, rot + rng.uniform(-0.12, 0.12), w, dd, h, p[2] - 0.5, rng, ch, "limestone", "travertine", "terracotta", "shutter")
+
+    def tower(s, side, away, w, height, ch, clock):
+        p, rot = spot(s, side, away)
+        taken.append((p[0], p[1], w * 1.4))
+        A.bell_tower(b, p, rot, w, p[2] - 6.0, p[2] + height, ch, "limestone", "travertine", "terracotta", "shutter", "steel_dark", clock=clock)
+
+    # the town, straight ahead of the first stage
+    tower(208.0, -1, 24.0, 10.0, 52.0, "town", "clock")
+    for row, away in enumerate((15.0, 32.0, 50.0, 70.0)):
+        for i in range(11):
+            put(146.0 + i * 14.5 + rng.uniform(-3, 3) + row * 5.0, -1, away + rng.uniform(-3, 3), rng.uniform(9, 13), rng.uniform(8, 10.5),
+                rng.uniform(6.5, 12.5), "town")
+    # a hamlet with its own campanile across the valley, further down
+    tower(404.0, 1, 20.0, 7.0, 34.0, "hamlet", None)
+    for row, away in enumerate((14.0, 31.0)):
+        for i in range(6):
+            put(366.0 + i * 15.0 + rng.uniform(-3, 3) + row * 6.0, 1, away, rng.uniform(8.5, 12), rng.uniform(8, 10), rng.uniform(6, 10), "hamlet")
+
+    # fortress on the left rim over the last stages
+    corners = [spot(s, -1, away)[0] for s, away in ((468.0, 12.0), (520.0, 9.0), (572.0, 12.0), (566.0, 62.0), (474.0, 62.0))]
+    top = max(c[2] for c in corners) + 15.0
+    for i, c in enumerate(corners):
+        A.round_tower(b, c, 7.0, top + 8.0, c[2] - 14.0, "fort", "limestone", "travertine", dark="shutter")
+        A.rampart(b, c, corners[(i + 1) % len(corners)], top, min(c[2], corners[(i + 1) % len(corners)][2]) - 14.0, "fort", "limestone",
+                  "travertine", thick=3.4)
+        taken.append((c[0], c[1], 30.0))
+    keep, rot = spot(520.0, -1, 40.0)
+    A.bell_tower(b, keep, rot, 15.0, keep[2] - 8.0, top + 38.0, "fort", "limestone", "travertine", "terracotta", "shutter", "steel_dark", spire=0.7)
+    taken.append((keep[0], keep[1], 60.0))
+    return taken
+
+
+def build_viaducts(b, v):
+    """two great bridges over the valley: one behind the start, one between the finish and the lake"""
+    reach = v.half + 34.0
+    for s, deck, ch in ((-104.0, v.level(-104.0) + 13.0, "viaduct_a"), (v.length + 96.0, v.z1 + 30.0, "viaduct_b")):
+        lo = min(v.floor(s, v.mid + x) for x in np.arange(-v.half, v.half, 12.0))
+        A.arcade(b, v.world(s, v.mid - reach), v.world(s, v.mid + reach), deck, deck, max(lo, v.lake_z) - 7.0, ch, "limestone_great", "travertine",
+                 width=7.0, bay=25.0, tier=44.0, leg=3.2, segments=12, parapet=1.5, weight=0.02)
+
+
+def plant(b, v, land, taken, course_pts, rng):
+    """cypress and spruce groves on the rims, spruce woods on the valley floor"""
+    def free(p, room):
+        return all(math.hypot(p[0] - q[0], p[1] - q[1]) > q[2] * 0.62 + room for q in taken)
+
+    placed = 0
+    while placed < 420:
+        d = rng.uniform(30.0, v.rim.length - 30.0)
+        s = v.s_of(d)
+        # groves, not an even sprinkle
+        if s > v.length + 130.0 or float(A.fbm(d / 55.0, 4.0, SEED + 60, 3)) < rng.uniform(0.3, 0.62):
+            continue
+        p = land.ground(d, 5.0 + 110.0 * rng.random() ** 1.7)
+        if not free(p, 2.5):
+            continue
+        ch = f"trees{int(4 * d / v.rim.length)}"
+        p = (p[0], p[1], p[2] - 0.6)
+        if rng.random() < 0.42:
+            A.cypress(b, p, rng.uniform(9.0, 17.0), rng, ch, "foliage")
+        else:
+            A.spruce(b, p, rng.uniform(9.0, 19.0), rng, ch, "foliage")
+        placed += 1
+    placed = 0
+    while placed < 420:
+        s = rng.uniform(-90.0, v.length + 20.0)
+        x = v.mid + v.half * rng.uniform(-0.95, 0.95)
+        z = v.floor(s, x)
+        p = v.world(s, x)
+        if z < v.lake_z + 2.0 or abs(x - v.river(s)) < 17.0 or float(A.fbm(s / 50.0, x / 50.0, SEED + 61, 3)) < rng.uniform(0.3, 0.65):
+            continue
+        if min(math.hypot(p[0] - q[0], p[1] - q[1]) for q in course_pts) < 24.0:
+            continue
+        A.spruce(b, (p[0], p[1], z - 0.8), rng.uniform(9.0, 20.0), rng, f"woods{int(3 * max(0.0, s) / (v.length + 21.0))}", "foliage")
+        placed += 1
+
+
+# ---------------------------------------------------------------------------
+# course
+
+
+def build_ramp(b, ramp, v):
     ch = f"st{ramp.stage}"
-    S.build_ramp(b, ramp, ch, f"ramp_{name}", "rock")
+    S.build_ramp(b, ramp, ch, f"ramp_{STAGE_STONE[ramp.stage][0]}", "limestone", along_ridge=True)
+    S.ridge_cap(b, ramp, ch, "steel", width=0.3, rise=0.03)
+    for side in (-1, 1):
+        S.edge_strip(b, ramp, side, ch, "steel", size=0.3, inset=0.16, below=0.16)
+    # the aqueduct it stands on
     fr = ramp.frame
-    w = ramp.half_width
-    # rough stone spires holding the slab up from the basin
-    n = max(2, int(ramp.length / 28))
-    for i in range(n):
-        t = (i + 0.5) / n
-        fwd = ramp.s0 + ramp.length * t
-        bottom = fr.z + ramp.ridge_at(fwd) - ramp.height
-        c = fr.p(ramp.lateral + rng.uniform(-1.5, 1.5), fwd)
-        b.add(M.bm_rock((c[0], c[1]), w * 0.42, basin_z - 3.0, bottom + 0.4, rng, segments=9, rings=5, taper=-0.35,
-                        jitter=0.18, bulge=0.05), ch, "rock", weight=0.01)
+    ends = [fr.p(ramp.lateral, f) for f in (ramp.s0 + 1.5, ramp.s1 - 1.5)]
+    ground = [v.floor(*v.local(fr.p(ramp.lateral, ramp.s0 + ramp.length * t))) for t in (0.0, 0.25, 0.5, 0.75, 1.0)]
+    A.arcade(b, ends[0], ends[1], fr.z + ramp.ridge_z - ramp.height + 0.2, fr.z + ramp.end_bottom() + 0.2, min(ground) - 4.0, ch, "limestone",
+             "travertine", width=ramp.half_width * 0.62, bay=14.0, tier=23.0, leg=1.7, weight=0.03, segments=8)
 
 
 def lantern(b, p, z, ch, height=2.2):
-    b.add(M.bm_box((p[0], p[1], z + height / 2), (0.22, 0.22, height)), ch, "iron")
-    b.add(M.bm_box((p[0], p[1], z + height + 0.25), (0.55, 0.55, 0.5), bevel=0.06), ch, "glow_lantern")
-    b.add(M.bm_box((p[0], p[1], z + height + 0.56), (0.7, 0.7, 0.12)), ch, "iron")
+    b.add(M.bm_box((p[0], p[1], z + 0.2), (0.5, 0.5, 0.4), bevel=0.05), ch, "travertine")
+    b.add(M.bm_box((p[0], p[1], z + height / 2), (0.14, 0.14, height)), ch, "steel_dark")
+    b.add(M.bm_box((p[0], p[1], z + height + 0.25), (0.3, 0.3, 0.42)), ch, "glow_lantern")
+    b.add(M.bm_box((p[0], p[1], z + height + 0.03), (0.42, 0.42, 0.06)), ch, "steel_dark")
+    b.add(M.bm_cylinder((p[0], p[1]), 0.36, z + height + 0.46, z + height + 0.76, segments=4, radius_top=0.05), ch, "steel_dark")
 
 
-def hanging_rock(b, fr, hl, hf, ch, rng):
-    """rock mass under a ledge, tapering down like the ledge was cut from a stack.
-    it sits towards the back so it stays clear of the first ramp under the gate"""
-    c = fr.p(0, -hf * 0.3)
-    r = min(hl, hf) * 0.6
-    b.add(M.bm_rock((c[0], c[1]), r, fr.z - 1.5, fr.z - 1.5 - rng.uniform(26, 38), rng, segments=12, rings=5, taper=0.8,
-                    jitter=0.2, bulge=0.1), ch, "rock", weight=0.02)
-
-
-def ledge_waterfall(b, fr, width, edge_fwd, ch, basin_z):
-    """water pouring over a rock lip past one end of a ledge (edge_fwd = +-hf)
-    down into the basin (render only)"""
-    out_sign = 1 if edge_fwd > 0 else -1
-    lip = fr.p(0.0, edge_fwd + out_sign * 1.6)
-    b.add(M.bm_box((lip[0], lip[1], fr.z - 0.6), (width + 2.0, 3.2, 1.2), rot_z=fr.rot, bevel=0.25), ch, "cliffstone",
-          rot_z=fr.rot)
-    out = fr.p(0.0, edge_fwd + out_sign * 3.4)
-    top = fr.z - 0.3
-    height = top - basin_z
-    b.add(M.bm_box((out[0], out[1], top - height / 2), (width, 0.3, height), rot_z=fr.rot), ch, "waterfall", rot_z=fr.rot)
-    b.add(M.bm_cylinder((out[0], out[1]), width * 0.7, basin_z - 0.2, basin_z + 0.7, segments=12, radius_top=width * 0.95),
-          "basin_fx", "glow_mist")
-
-
-def build_platform(b, fr, hl, hf, kind, ch, turn, digit_value, basin_z, rng):
-    S.slab(b, fr, hl, hf, ch, "flagstone", rim=("cliffstone", 0.5))
-    S.platform_walls(b, fr, hl, hf, kind, ch, "cliffstone", turn=turn, gate_half=GATE_HALF, height=2.6,
-                     far_height=6.0, end_height=9.0)
-    hanging_rock(b, fr, hl, hf, ch, rng)
+def build_platform(b, fr, hl, hf, kind, ch, turn, digit_value, v):
+    S.slab(b, fr, hl, hf, ch, "travertine", rim=("limestone", 0.5))
+    S.platform_walls(b, fr, hl, hf, kind, ch, "limestone", turn=turn, gate_half=GATE_HALF, height=2.6, far_height=6.0, end_height=9.0,
+                     cap=("travertine", 0.32))
+    # cornice, then an arched pier kept back from the first ramp, which starts under the gate
+    b.add(M.bm_box(fr.p(0, 0, -1.85), (hl * 2 - 0.9, hf * 2 - 0.9, 0.5), rot_z=fr.rot), ch, "travertine", rot_z=fr.rot)
+    front = hf - S.GATE_TUCK - 3.0
+    back = -hf + 1.2
+    c = fr.p(0.0, (front + back) / 2)
+    ground = min(v.floor(*v.local(fr.p(x * hl, y))) for x in (-0.9, 0.0, 0.9) for y in (back, front))
+    A.pier_tower(b, c, fr.rot, hl * 2 - 3.0, front - back, fr.z - 2.0, ground - 4.0, ch, "limestone", "travertine", weight=0.03, tier=23.0)
     if kind in ("start", "corner"):
-        # gate lanterns and the stage number on the inside of the gate wall
+        # arched gate with a lantern on each side and the stage number on its inside
         for side in (-1, 1):
             p = fr.p(side * (GATE_HALF + 0.3), hf - 0.4)
-            b.add(M.bm_box((p[0], p[1], fr.z + 2.3), (0.8, 1.2, 4.6), rot_z=fr.rot, bevel=0.1), ch, "cliffstone", rot_z=fr.rot)
+            b.add(M.bm_box((p[0], p[1], fr.z + 2.3), (0.8, 1.2, 4.6), rot_z=fr.rot, bevel=0.1), ch, "limestone", rot_z=fr.rot)
             b.collide(M.bm_box((p[0], p[1], fr.z + 2.3), (0.8, 1.2, 4.6), rot_z=fr.rot))
-            b.add(M.bm_box((p[0], p[1], fr.z + 4.85), (0.6, 0.6, 0.5), rot_z=fr.rot, bevel=0.06), ch, "glow_lantern", rot_z=fr.rot)
+            b.add(M.bm_box((p[0], p[1], fr.z + 4.75), (1.1, 1.5, 0.3), rot_z=fr.rot, bevel=0.05), ch, "travertine", rot_z=fr.rot)
+            q = fr.p(side * (GATE_HALF + 0.3), hf - 1.1)
+            b.add(M.bm_box((q[0], q[1], fr.z + 3.4), (0.3, 0.3, 0.5), rot_z=fr.rot), ch, "glow_lantern", rot_z=fr.rot)
+            b.add(M.bm_box((q[0], q[1], fr.z + 3.72), (0.44, 0.5, 0.12), rot_z=fr.rot), ch, "steel_dark", rot_z=fr.rot)
         top = fr.p(0, hf - 0.4)
-        b.add(M.bm_box((top[0], top[1], fr.z + 5.35), (GATE_HALF * 2 + 2.4, 1.3, 0.7), rot_z=fr.rot, bevel=0.12), ch,
-              "cliffstone", rot_z=fr.rot)
-        S.digit(b, fr, digit_value, -GATE_HALF - 4.2, hf - 0.88, 0.4, 1.8, "glow_lantern", ch)
+        b.add(M.bm_arch((top[0], top[1]), fr.rot, GATE_HALF * 2 - 0.2, 0.0, 1.1, 0.8, 1.0, fr.z + 4.9, segments=20, bevel=0.0), ch,
+              "travertine", rot_z=fr.rot)
+        S.digit(b, fr, digit_value, -GATE_HALF - 4.2, hf - 0.88, 0.4, 1.8, "steel_dark", ch)
     for sx in (-1, 1):
         for sy in (-1, 1):
             lantern(b, fr.p(sx * (hl - 1.5), sy * (hf - 1.5)), fr.z, ch)
-
-
-def build_canyon(b, rng, course_pts, start, finish, basin_z):
-    """two broken canyon walls of rock masses along the course's diagonal, with
-    waterfalls pouring off them towards the course. the wall on the sun's side
-    stays low so the low dusk sun still reaches the ramps"""
-    a = Vector((start.origin.x, start.origin.y, 0.0))
-    z_a = start.z
-    e = Vector((finish.origin.x, finish.origin.y, 0.0))
-    z_e = finish.z
-    axis = (e - a).normalized()
-    perp = Vector((axis.y, -axis.x, 0.0))
-    sun = M.sun_vector(ENV["sun_azimuth"], ENV["sun_elevation"])
-    sun_side = 1 if perp.dot(Vector((sun.x, sun.y, 0.0))) > 0 else -1
-    length = (e - a).length
-    k = 0
-    s = -170.0
-    while s < length + 170.0:
-        for side in (-1, 1):
-            r = rng.uniform(34, 58)
-            off = rng.uniform(150, 195) + r * 0.4
-            c = a + axis * (s + rng.uniform(-12, 12)) + perp * side * off
-            near = min(math.hypot(c.x - p[0], c.y - p[1]) for p in course_pts)
-            if near < r + 42:
-                continue
-            level = z_a + (z_e - z_a) * min(1.0, max(0.0, s / length))
-            top = level + (rng.uniform(-35, 5) if side == sun_side else rng.uniform(5, 55))
-            ch = f"canyon{k % 4}"
-            taper = rng.uniform(0.1, 0.25)
-            b.add(M.bm_rock((c.x, c.y), r, basin_z - 4.0, top, rng, segments=14, rings=6, taper=taper,
-                            jitter=0.14, bulge=0.06, top_dome=r * 0.04), ch, "rock", weight=0.004)
-            if k % 3 != 1:
-                # a sheet of water just off the cliff, fed by a rock lip at the top
-                to = -perp * side
-                rot = math.atan2(to.y, to.x) + math.pi / 2
-                d_w = r * 1.12
-                r_top = r * (1 - taper) * 0.8
-                width = r * rng.uniform(0.28, 0.5)
-                fx, fy = c.x + to.x * d_w, c.y + to.y * d_w
-                height = top - 3.0 - basin_z
-                b.add(M.bm_box((fx, fy, basin_z + height / 2), (width, 0.5, height), rot_z=rot), "falls", "waterfall", rot_z=rot)
-                lip_len = d_w - r_top + 2.0
-                lc = (c.x + to.x * (r_top + lip_len / 2 - 1.0), c.y + to.y * (r_top + lip_len / 2 - 1.0))
-                b.add(M.bm_box((lc[0], lc[1], top - 2.2), (width + 3.0, lip_len, 3.2), rot_z=rot, bevel=0.4), ch, "rock",
-                      rot_z=rot, weight=0.004)
-                b.add(M.bm_cylinder((fx + to.x * 4, fy + to.y * 4), width * 0.8, basin_z - 0.2, basin_z + 0.9, segments=12,
-                                    radius_top=width * 1.15), "basin_fx", "glow_mist")
-            k += 1
-        s += rng.uniform(52, 70)
 
 
 def main():
@@ -412,33 +434,33 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     folder = M.tmp_dir(MAP_ID)
     make_materials(folder)
-    rng = random.Random(41)
+    rng = random.Random(SEED)
     frames, platforms, landings, ramps, finish = layout()
-    basin_z = finish.z - BASIN_DROP
-    b = M.MapBuilder(MAP_ID, sink_z=basin_z + 1.0)
+    lake_z = finish.z - LAKE_DROP
+    b = M.MapBuilder(MAP_ID, sink_z=lake_z - 0.5, vertex_light=True)
+    course_pts = [fr.p(0, 0)[:2] for fr in frames] + [finish.p(0, 0)[:2]]
+    for r in ramps:
+        for t in (0.0, 0.25, 0.5, 0.75, 1.0):
+            course_pts.append(r.frame.p(r.lateral, r.s0 + r.length * t)[:2])
+    v = Valley(frames[0], finish, course_pts, lake_z)
 
     for r in ramps:
-        build_ramp(b, r, basin_z, rng)
+        build_ramp(b, r, v)
     for k, fr in enumerate(frames):
         hl, hf = platforms[k]
         kind = "start" if k == 0 else "corner"
         turn = TURNS[k - 1] if k > 0 else 1
-        build_platform(b, fr, hl, hf, kind, f"pl{k}", turn, k + 1, basin_z, rng)
-        # water pours off the back of every ledge, on the left or right of the
-        # riders coming in from the previous stage
-        ledge_waterfall(b, fr, hl * 0.6, -hf, f"pl{k}", basin_z)
-    build_platform(b, finish, FINISH_HALF_LAT, FINISH_LEN / 2, "finish", "pl_end", 1, 0, basin_z, rng)
-    ledge_waterfall(b, finish, FINISH_HALF_LAT * 1.2, FINISH_LEN / 2, "pl_end", basin_z)
+        build_platform(b, fr, hl, hf, kind, f"pl{k}", turn, k + 1, v)
+    build_platform(b, finish, FINISH_HALF_LAT, FINISH_LEN / 2, "finish", "pl_end", 1, 0, v)
 
-    xs = [v[0] for v in b.col_verts]
-    ys = [v[1] for v in b.col_verts]
+    xs = [c[0] for c in b.col_verts]
+    ys = [c[1] for c in b.col_verts]
     center = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
-    course_pts = [fr.p(0, 0)[:2] for fr in frames] + [finish.p(0, 0)[:2]]
-    for r in ramps:
-        for t in (0.0, 0.5, 1.0):
-            course_pts.append(r.frame.p(r.lateral, r.s0 + r.length * t)[:2])
-    build_canyon(b, rng, course_pts, frames[0], finish, basin_z)
-    b.add(M.bm_box((center[0], center[1], basin_z - 0.5), (4200.0, 4200.0, 1.0)), "basin", "basin")
+    land = build_valley(b, v, center)
+    taken = build_town(b, v, land, rng)
+    build_viaducts(b, v)
+    plant(b, v, land, taken, course_pts, rng)
+    A.vista(b, center, lake_z, folder, ENV, SEED + 70, r0=1300.0, r1=3700.0, peak=1250.0, snow=0.4, forest=0.26)
 
     # spawns, triggers
     f0 = frames[0]
@@ -473,7 +495,7 @@ def main():
         "author": "WebStrafe Team",
         "source": "Original map built in Blender by tools/blender/maps/build_surf_cascade.py",
         "license": "Original work (MIT, same as the project)",
-        "attribution": "Original layout and procedural textures made for WebStrafe.",
+        "attribution": "Original layout and architecture made for WebStrafe. Stone, metal and sky photography from Poly Haven (CC0).",
         "spawns": spawns,
         "triggers": triggers,
         "cvars": {"sv_airaccelerate": 150},
@@ -488,10 +510,7 @@ def main():
     views = {
         "overview": {"location": (center[0] - 330, center[1] - 260, 150), "target": (center[0], center[1], -70), "lens": 24},
         "eye": {"location": f0.p(-2.0, 2.0, 1.6), "target": f0.p(3.0, 40.0, -12.0), "lens": M.world_lens_for_fov(100)},
-        "thumb": {"location": f0.p(-58.0, -30.0, 28.0), "target": f0.p(0.0, 62.0, -16.0), "lens": 22, "resolution": (960, 540)},
-        "ride": {"location": f0.p(7.0, 50.0, -9.0), "target": f0.p(3.0, 130.0, -18.0), "lens": M.world_lens_for_fov(100)},
     }
-    S.add_fill_light(FILL)
     M.finish_map(b, ENV, meta, views, opts, layout=layout_json)
 
 

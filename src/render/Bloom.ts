@@ -100,6 +100,38 @@ void main() {
 }
 `;
 
+// light shafts: walks from each pixel towards the sun through the thresholded
+// scene, so a wall or a tower in front of the sun cuts its rays. only light
+// close to the sun counts, a muzzle flash or a glint must not grow rays.
+const SHAFTS = /* glsl */ `
+uniform sampler2D tInput;
+uniform vec2 sun;
+uniform float strength;
+uniform float aspect;
+varying vec2 vUv;
+const int STEPS = 24;
+void main() {
+  vec2 toSun = sun - vUv;
+  float reach = length(toSun * vec2(aspect, 1.0));
+  float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < STEPS; i++) {
+    float t = (float(i) + jitter) / float(STEPS);
+    float near = 1.0 - smoothstep(0.02, 0.22, reach * (1.0 - t));
+    sum += min(texture2D(tInput, vUv + toSun * t).rgb, vec3(24.0)) * near;
+  }
+  float fade = 1.0 - smoothstep(0.1, 1.1, reach);
+  gl_FragColor = vec4(sum * (strength * fade / float(STEPS)), 1.0);
+}
+`;
+
+/** where the sun sits on screen (uv, may be outside 0..1) and how strong its shafts are */
+export interface SunShafts {
+  x: number;
+  y: number;
+  strength: number;
+}
+
 /**
  * physically based bloom: a mip chain of downsamples from half resolution,
  * then tent upsamples added back up the chain. the result is a wide soft glow
@@ -109,6 +141,8 @@ export class Bloom {
   private readonly levels: WebGLRenderTarget[] = [];
   private readonly downMaterial: ShaderMaterial;
   private readonly upMaterial: ShaderMaterial;
+  private readonly shaftMaterial: ShaderMaterial;
+  private shaftsCompiled = false;
   private readonly quad: FullScreenQuad;
   private width = 0;
   private height = 0;
@@ -137,6 +171,23 @@ export class Bloom {
         tInput: { value: null },
         texel: { value: new Vector2() },
         radius: { value: 1 },
+      },
+      depthTest: false,
+      depthWrite: false,
+      blending: CustomBlending,
+      blendEquation: AddEquation,
+      blendSrc: OneFactor,
+      blendDst: OneFactor,
+    });
+    this.shaftMaterial = new ShaderMaterial({
+      name: 'SunShafts',
+      vertexShader: VERTEX,
+      fragmentShader: SHAFTS,
+      uniforms: {
+        tInput: { value: null },
+        sun: { value: new Vector2() },
+        strength: { value: 0 },
+        aspect: { value: 1 },
       },
       depthTest: false,
       depthWrite: false,
@@ -187,7 +238,7 @@ export class Bloom {
   }
 
   /** returns the half resolution bloom texture for the composite */
-  render(renderer: WebGLRenderer, input: Texture, threshold: number): Texture {
+  render(renderer: WebGLRenderer, input: Texture, threshold: number, shafts: SunShafts | null = null): Texture {
     const down = this.downMaterial.uniforms;
     this.quad.material = this.downMaterial;
     let source = input;
@@ -205,6 +256,18 @@ export class Bloom {
       source = target.texture;
       sourceW = target.width;
       sourceH = target.height;
+    }
+    // drawn once at zero strength so the first look at the sun doesn't stall on a compile
+    if (shafts && this.levels.length > 2 && (shafts.strength > 0 || !this.shaftsCompiled)) {
+      const u = this.shaftMaterial.uniforms;
+      u.tInput.value = this.levels[2].texture;
+      (u.sun.value as Vector2).set(shafts.x, shafts.y);
+      u.strength.value = shafts.strength;
+      u.aspect.value = this.width / this.height;
+      this.quad.material = this.shaftMaterial;
+      renderer.setRenderTarget(this.levels[1]);
+      this.quad.render(renderer);
+      this.shaftsCompiled = true;
     }
     const up = this.upMaterial.uniforms;
     this.quad.material = this.upMaterial;
@@ -224,6 +287,7 @@ export class Bloom {
     this.levels.length = 0;
     this.downMaterial.dispose();
     this.upMaterial.dispose();
+    this.shaftMaterial.dispose();
     this.quad.dispose();
   }
 }

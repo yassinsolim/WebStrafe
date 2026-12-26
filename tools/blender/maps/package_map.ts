@@ -56,8 +56,12 @@ export async function packageMap(mapId: string): Promise<void> {
     textureSize: 1024,
     webp: true,
     simplifyRatio: null,
+    dropFlatNormals: true,
+    compactNormals: true,
   });
-  const ktx2 = (...args: string[]) => execFileSync('npx', ['tsx', path.join(root, 'tools/assets/ktx2-textures.ts'), ...args], { stdio: 'inherit' });
+  // node with the tsx loader instead of npx, which execFile cannot start on windows
+  const ktx2 = (...args: string[]) =>
+    execFileSync(process.execPath, ['--import', 'tsx', path.join(root, 'tools/assets/ktx2-textures.ts'), ...args], { stdio: 'inherit' });
   ktx2(path.join(out, 'scene.glb'), path.join(out, 'scene.glb'));
   await copyFile(path.join(tmp, 'collision.glb'), path.join(out, 'collision.glb'));
   // srgb rgb (indirect light) and linear alpha (sun visibility) in one etc1s texture
@@ -79,7 +83,7 @@ export async function packageMap(mapId: string): Promise<void> {
     }
   }
 
-  const files = ['scene.glb', 'collision.glb', 'lightmap.ktx2', 'thumbnail.webp', 'meta.json'];
+  const files = ['scene.glb', 'collision.glb', 'lightmap.ktx2', 'sky.webp', 'thumbnail.webp', 'meta.json'];
   let total = 0;
   const rows: string[] = [];
   for (const file of files) {

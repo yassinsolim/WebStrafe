@@ -20,7 +20,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
-import { Bloom } from './Bloom';
+import { Bloom, type SunShafts } from './Bloom';
 import { DEFAULT_GRADE, GRADE_GLSL, whiteBalanceGains, type ColorGrade } from './grade';
 import { QUALITY_PRESETS, type QualityPreset } from './quality';
 import { Ssao } from './Ssao';
@@ -46,7 +46,7 @@ uniform float fxaa;
 varying vec2 vUv;
 ${GRADE_GLSL}
 
-vec3 graded(vec2 uv) {
+vec3 lit(vec2 uv) {
   vec3 c = texture2D(tScene, uv).rgb;
 #ifdef USE_AO
   // after the viewmodel pass the depth buffer only holds the gun and arms
@@ -58,37 +58,42 @@ vec3 graded(vec2 uv) {
   // the chain sums every mip, strength already folds in 1 / mip count
   c += texture2D(tBloom, uv).rgb * bloomStrength;
 #endif
-  return gradeColor(c);
+  return c;
+}
+
+// fxaa works on light squeezed into 0..1, so an edge against the sun still
+// blends and the grade only runs once per pixel instead of once per tap
+vec3 squeezed(vec2 uv) {
+  vec3 c = lit(uv) * gradeExposure;
+  return c / (1.0 + c);
 }
 
 float luma(vec3 c) {
-  return dot(c, vec3(0.299, 0.587, 0.114));
+  return sqrt(dot(c, vec3(0.299, 0.587, 0.114)));
 }
 
-// fxaa 2 style edge blend on the graded color, only on the low preset
+// fxaa 2 style edge blend, only on the presets without msaa
 vec3 antialiased(vec2 uv) {
   vec2 px = 1.0 / resolution;
-  vec3 rgbM = graded(uv);
-  vec3 rgbNW = graded(uv + vec2(-1.0, -1.0) * px);
-  vec3 rgbNE = graded(uv + vec2(1.0, -1.0) * px);
-  vec3 rgbSW = graded(uv + vec2(-1.0, 1.0) * px);
-  vec3 rgbSE = graded(uv + vec2(1.0, 1.0) * px);
+  vec3 rgbM = squeezed(uv);
   float lM = luma(rgbM);
-  float lNW = luma(rgbNW);
-  float lNE = luma(rgbNE);
-  float lSW = luma(rgbSW);
-  float lSE = luma(rgbSE);
+  float lNW = luma(squeezed(uv + vec2(-1.0, -1.0) * px));
+  float lNE = luma(squeezed(uv + vec2(1.0, -1.0) * px));
+  float lSW = luma(squeezed(uv + vec2(-1.0, 1.0) * px));
+  float lSE = luma(squeezed(uv + vec2(1.0, 1.0) * px));
   float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
   float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
-  if (lMax - lMin < max(0.0312, lMax * 0.125)) return rgbM;
-  vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
-  float reduce = max((lNW + lNE + lSW + lSE) * 0.03125, 1.0 / 128.0);
-  float rcpMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
-  dir = clamp(dir * rcpMin, vec2(-8.0), vec2(8.0)) * px;
-  vec3 a = 0.5 * (graded(uv + dir * (1.0 / 3.0 - 0.5)) + graded(uv + dir * (2.0 / 3.0 - 0.5)));
-  vec3 b = a * 0.5 + 0.25 * (graded(uv - dir * 0.5) + graded(uv + dir * 0.5));
-  float lB = luma(b);
-  return (lB < lMin || lB > lMax) ? a : b;
+  if (lMax - lMin >= max(0.0312, lMax * 0.125)) {
+    vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+    float reduce = max((lNW + lNE + lSW + lSE) * 0.03125, 1.0 / 128.0);
+    float rcpMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
+    dir = clamp(dir * rcpMin, vec2(-8.0), vec2(8.0)) * px;
+    vec3 a = 0.5 * (squeezed(uv + dir * (1.0 / 3.0 - 0.5)) + squeezed(uv + dir * (2.0 / 3.0 - 0.5)));
+    vec3 b = a * 0.5 + 0.25 * (squeezed(uv - dir * 0.5) + squeezed(uv + dir * 0.5));
+    float lB = luma(b);
+    rgbM = (lB < lMin || lB > lMax) ? a : b;
+  }
+  return rgbM / (max(vec3(1e-4), 1.0 - rgbM) * gradeExposure);
 }
 
 vec3 toSrgb(vec3 c) {
@@ -96,7 +101,7 @@ vec3 toSrgb(vec3 c) {
 }
 
 void main() {
-  vec3 color = fxaa > 0.5 ? antialiased(vUv) : graded(vUv);
+  vec3 color = gradeColor(fxaa > 0.5 ? antialiased(vUv) : lit(vUv));
   vec2 v = vUv - 0.5;
   color *= 1.0 - vignette * smoothstep(0.18, 0.9, dot(v, v) * 2.2);
   color = toSrgb(clamp(color, 0.0, 1.0));
@@ -133,6 +138,24 @@ function withoutUserData<T>(owners: (Object3D | Material)[], copy: () => T): T {
 }
 
 /**
+ * the sun's place on screen for its light shafts. they fade out while the sun
+ * moves past the edge, so rays don't pop, and are gone when it is behind.
+ */
+export function sunShaftsOnScreen(direction: Vector3, camera: PerspectiveCamera, strength: number, out: SunShafts): SunShafts {
+  const p = projected.copy(direction).transformDirection(camera.matrixWorldInverse);
+  const facing = -p.z;
+  out.strength = 0;
+  if (facing <= 0.05) return out;
+  p.applyMatrix4(camera.projectionMatrix);
+  out.x = p.x * 0.5 + 0.5;
+  out.y = p.y * 0.5 + 0.5;
+  const outside = Math.max(Math.abs(p.x), Math.abs(p.y)) - 1;
+  out.strength = strength * Math.min(1, Math.max(0, 1 - outside / 0.4));
+  return out;
+}
+const projected = new Vector3();
+
+/**
  * hdr frame: world into a half float target (msaa on medium and high), ssao
  * multiplied into the world only, then the viewmodel on top after a depth
  * clear, bloom, and one composite pass that grades, tone maps, vignettes,
@@ -151,6 +174,8 @@ export class RenderPipeline {
   private width = 1;
   private height = 1;
   private readonly wb = new Vector3();
+  private readonly sunDirection = new Vector3(0, 1, 0);
+  private readonly shafts: SunShafts = { x: 0, y: 0, strength: 0 };
 
   constructor(private readonly renderer: WebGLRenderer) {
     this.composite = new ShaderMaterial({
@@ -256,8 +281,10 @@ export class RenderPipeline {
     if (changed) this.composite.needsUpdate = true;
   }
 
-  setGrade(grade: ColorGrade): void {
+  /** `sunDirection` points from the world to the sun, it places the light shafts */
+  setGrade(grade: ColorGrade, sunDirection?: Vector3): void {
     this.grade = { ...grade };
+    if (sunDirection) this.sunDirection.copy(sunDirection);
   }
 
   /** drawing buffer size in pixels */
@@ -303,7 +330,14 @@ export class RenderPipeline {
     }
     let bloom: Texture | null = null;
     if (this.preset.bloom && this.grade.bloom > 0) {
-      bloom = this.bloom.render(renderer, target.texture, this.grade.bloomThreshold / Math.max(0.05, this.grade.exposure));
+      const threshold = this.grade.bloomThreshold / Math.max(0.05, this.grade.exposure);
+      let shafts: SunShafts | null = null;
+      if (this.grade.shafts > 0) {
+        // the composite scales the whole chain by the bloom strength, undo that here
+        const gain = this.grade.shafts * this.bloom.getLevelCount() / this.grade.bloom;
+        shafts = sunShaftsOnScreen(this.sunDirection, worldCamera, gain, this.shafts);
+      }
+      bloom = this.bloom.render(renderer, target.texture, threshold, shafts);
     }
     const u = this.composite.uniforms;
     u.tScene.value = target.texture;

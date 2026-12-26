@@ -265,12 +265,13 @@ export const TEAM_GLOW_STRENGTH = 3.2;
 
 /**
  * the team light in the world. aces turns the bright t orange pale gold, the
- * grade's neutral tone map keeps it orange and washes it to peach, so the world
- * gets a yellower, slightly stronger light that grades to the menu's look
- * (within a few levels on every map's grade). ct already reads the same blue
+ * grade's agx tone map takes the same light to a flatter yellow with too little
+ * green and blue, so the world gets a deeper, stronger orange that grades to
+ * the menu's look (within a few levels on every map's grade). ct already reads
+ * the same blue
  */
 export const WORLD_TEAM_LIGHT: Record<keyof typeof TEAM_LIGHT, { color: string; strength: number }> = {
-  terrorist: { color: '#ffde42', strength: 3.55 },
+  terrorist: { color: '#f18511', strength: 6.4 },
   counterterrorist: { color: TEAM_LIGHT.counterterrorist, strength: TEAM_GLOW_STRENGTH },
 };
 

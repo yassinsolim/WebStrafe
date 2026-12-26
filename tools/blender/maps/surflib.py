@@ -136,14 +136,20 @@ def split_faces(bm, keep):
     return a, b
 
 
-def build_ramp(b, ramp, chunk, face_mat, under_mat):
+def build_ramp(b, ramp, chunk, face_mat, under_mat, along_ridge=False):
     """the prism into collision, its two surf faces into `face_mat` (name must start
-    with ramp_ so the render test finds them) and the rest into `under_mat`"""
+    with ramp_ so the render test finds them) and the rest into `under_mat`.
+    along_ridge tiles the texture in metres with its courses running along the ridge,
+    instead of stretching it once from foot to ridge"""
     fr = ramp.frame
     bm = ramp.mesh()
     b.collide(bm.copy())
     faces, rest = split_faces(bm, lambda f: 0.3 < f.normal.z < 0.95)
-    b.add(faces, chunk, face_mat, rot_z=fr.rot, uv_hint=fr.f, fit_v=True)
+    if along_ridge:
+        start, end = (Vector(p) for p in ramp.quad(1)[:2])
+        b.add(faces, chunk, face_mat, uv_frame=((end - start).normalized(), start))
+    else:
+        b.add(faces, chunk, face_mat, rot_z=fr.rot, uv_hint=fr.f, fit_v=True)
     b.add(rest, chunk, under_mat, rot_z=fr.rot)
 
 

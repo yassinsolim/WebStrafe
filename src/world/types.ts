@@ -43,8 +43,12 @@ export interface MapSkyConfig {
   sunGlow?: number;
   sunHaze?: number;
   clouds?: MapSkyClouds;
-  /** equirectangular image instead of the procedural dome */
-  panorama?: string;
+  /**
+   * photographed sky instead of the gradient dome: the upper half of an hdr
+   * equirect, packed by tools/assets/pack-cc0.ts. the colours above still
+   * set the ground, and the dome when the image can't be loaded
+   */
+  panorama?: { path: string; intensity?: number; tint?: string };
 }
 
 export interface MapLightmapConfig {
@@ -94,6 +98,16 @@ export interface MapEnvironmentConfig {
     vignette?: number;
     bloom?: number;
     bloomThreshold?: number;
+    /** light shafts around the sun, 0 (default) = off */
+    shafts?: number;
+  };
+  /** distance haze that glows towards the sun, on top of `fog` */
+  haze?: {
+    /** glow added to the fog colour when looking at the sun, linear light */
+    sunColor?: string;
+    sunStrength?: number;
+    /** mist pooling in low ground: full below `low`, gone above `high` (world y, metres) */
+    mist?: { low?: number; high?: number; density?: number };
   };
 }
 
@@ -154,6 +168,8 @@ export interface LoadedMap {
   spawnYawDeg: number;
   /** textures listed in meta.environment.lightmaps, same order (null when one failed to load) */
   lightmaps?: Array<Texture | null>;
+  /** meta.environment.sky.panorama, decoded; null when the map has none or it failed to load */
+  sky?: Texture | null;
 }
 
 export interface CustomMapRecord {

@@ -4,6 +4,7 @@ import { Crosshair } from './Crosshair';
 import { ordinal, scoreSummary } from './hudFormat';
 import { createIcon } from './icons';
 import { NetGraph } from './NetGraph';
+import { Radar } from './Radar';
 import { Scoreboard } from './Scoreboard';
 import { ScoreboardTally, type ScoreboardPlayer } from './ScoreboardTally';
 import { Speedometer } from './Speedometer';
@@ -44,6 +45,8 @@ const SCOREBOARD_REFRESH_MS = 250;
  */
 export class GameHud {
   readonly crosshair: Crosshair;
+  /** arena plan, GameApp feeds it the players in view */
+  readonly radar: Radar;
   readonly scores = new ScoreboardTally();
   private readonly layer: HTMLDivElement;
   private readonly top: HTMLDivElement;
@@ -66,6 +69,7 @@ export class GameHud {
   private pingMs: number | null = null;
   private playing = false;
   private combat = false;
+  private timedRun = false;
   private runTimerVisible = false;
   private hudEnabled = true;
   private speedEnabled = true;
@@ -130,6 +134,7 @@ export class GameHud {
 
     this.speedometer = new Speedometer(this.layer);
     this.netGraph = new NetGraph(this.layer);
+    this.radar = new Radar(this.layer);
     this.scoreboard = new Scoreboard(parent);
     parent.appendChild(this.layer);
     window.addEventListener('keydown', this.onKeyDown, true);
@@ -160,8 +165,17 @@ export class GameHud {
   /** free for all combat: score summary in the top bar and on the scoreboard */
   setCombatMode(combat: boolean): void {
     this.combat = combat;
-    this.top.classList.toggle('is-combat', combat);
+    this.syncScoreBar();
     this.topDirty = true;
+  }
+
+  /** timed maps put their run timer where the score bar sits, the scoreboard keeps the kills */
+  setTimedRun(timed: boolean): void {
+    if (timed === this.timedRun) {
+      return;
+    }
+    this.timedRun = timed;
+    this.syncScoreBar();
   }
 
   /** GameApp's run timer and best time labels live in the middle of the top bar */
@@ -265,6 +279,10 @@ export class GameHud {
     this.crosshair.dispose();
     this.scoreboard.root.remove();
     this.layer.remove();
+  }
+
+  private syncScoreBar(): void {
+    this.top.classList.toggle('is-combat', this.combat && !this.timedRun);
   }
 
   private syncVisibility(): void {

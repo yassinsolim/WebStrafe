@@ -1,7 +1,30 @@
-import { DirectionalLight, Mesh, MeshStandardMaterial, PerspectiveCamera, Scene, type ShaderMaterial, type WebGLRenderer } from 'three';
+import { DirectionalLight, Mesh, MeshStandardMaterial, PerspectiveCamera, Scene, Vector3, type ShaderMaterial, type WebGLRenderer } from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { RenderPipeline } from '../RenderPipeline';
+import { RenderPipeline, sunShaftsOnScreen } from '../RenderPipeline';
 import { QUALITY_PRESETS } from '../quality';
+
+describe('sun shafts', () => {
+  const camera = new PerspectiveCamera(90, 1, 0.1, 100);
+  camera.position.set(5, 40, -3);
+  camera.updateMatrixWorld();
+  const at = (x: number, y: number, z: number) =>
+    sunShaftsOnScreen(new Vector3(x, y, z).normalize(), camera, 1, { x: 0, y: 0, strength: 0 });
+
+  it('follow the sun on screen wherever the camera stands', () => {
+    const ahead = at(0.5, 0.25, -1);
+    expect(ahead.x).toBeCloseTo(0.75, 5);
+    expect(ahead.y).toBeCloseTo(0.625, 5);
+    expect(ahead.strength).toBe(1);
+  });
+
+  it('fade past the edge of the screen and stay off with the sun behind', () => {
+    const edge = at(1.2, 0, -1).strength;
+    expect(edge).toBeGreaterThan(0);
+    expect(edge).toBeLessThan(1);
+    expect(at(2, 0, -1).strength).toBe(0);
+    expect(at(0, 0, 1).strength).toBe(0);
+  });
+});
 
 describe('shader warm-up ownership', () => {
   it('prepares the low composite without changing the active preset', async () => {

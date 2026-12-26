@@ -41,7 +41,10 @@ import { parseShotRequest, type ShotRequest } from './shotMode';
 import { runGripCheck } from '../viewmodel/gripCheckRun';
 import { FramePerf } from './FramePerf';
 import { AdaptiveResolution } from './AdaptiveResolution';
+import { SpeedFeel } from './SpeedFeel';
 import { RenderPipeline } from '../render/RenderPipeline';
+import { AirStreaks } from '../render/AirStreaks';
+import { installSafeCompile } from '../render/compileScene';
 import { autoFallbackQuality, presetKey, readRendererName, resolveQuality, type QualityLevel, type QualityPreset } from '../render/quality';
 import { EFFECTS_LAYER } from '../render/layers';
 import { holdBackgroundDownloads } from '../assets/download';
@@ -111,7 +114,7 @@ import type { DeathEvent, HitEvent, ShotEvent } from '../network/MultiplayerTran
 import { GameHud } from '../ui/hud/GameHud';
 import { runHudDemo } from '../ui/hud/hudDemo';
 import { damageDirection } from '../ui/hud/hudMath';
-import { showsRunTimer } from '../ui/menu/menuInfo';
+import { mapTypeFromId, showsRunTimer } from '../ui/menu/menuInfo';
 import { PlayerCharacter } from '../characters/PlayerCharacter';
 import { BODIES } from '../characters/catalog';
 import { loadCharacterBody, loadCharacterLibrary } from '../characters/CharacterFactory';
@@ -145,6 +148,8 @@ const EQUIPPED_WAIT_MS = 1500;
 /** Gives the slowest remote round several rendered arrival frames before UI cover. */
 const FATAL_CUE_LEAD_MS = 320;
 const RESPAWN_DELAY_MS = 3000;
+/** the radar only looks where the player looks: cosine of 65 degrees off the view direction */
+const RADAR_VIEW_COS = 0.42;
 /** built-in maps the menu opens on when nothing is stored */
 const DEFAULT_RUN_MAP_ID = 'surf_prismline';
 const DEFAULT_COMBAT_MAP_ID = 'aim_ochrecut';
@@ -214,6 +219,9 @@ export class GameApp {
   private framePerf: FramePerf | null = null;
   private qaMove: { forwardMove: number; sideMove: number; jumpHeld: boolean; jumpPressed: boolean } | null = null;
   private readonly adaptiveResolution = new AdaptiveResolution();
+  private readonly speedFeel = new SpeedFeel();
+  private readonly airStreaks = new AirStreaks();
+  private readonly radarScratch = new Vector3();
   private viewmodelSunVisibility = 1;
   /** qa only: effects stop aging at this time */
   private effectsFreezeAtMs: number | null = null;
@@ -314,8 +322,10 @@ export class GameApp {
     this.renderer.autoClear = false;
     this.renderer.shadowMap.type = PCFSoftShadowMap;
     configureTextureTranscoder(this.renderer);
+    installSafeCompile(this.renderer);
     this.container.appendChild(this.renderer.domElement);
     this.pipeline = new RenderPipeline(this.renderer);
+    this.worldScene.add(this.airStreaks.mesh);
     this.viewmodelProbe = new ViewmodelProbe(this.renderer);
     this.quality = resolveQuality('auto', readRendererName(this.renderer));
 
@@ -639,6 +649,7 @@ export class GameApp {
     this.pipeline.dispose();
     this.renderer.dispose();
     this.combatEffects?.dispose();
+    this.airStreaks.dispose();
     this.combatHud?.dispose();
     this.scopeOverlay?.dispose();
     this.gunAudio.dispose();
@@ -835,7 +846,9 @@ export class GameApp {
       }
     }
 
+    this.updateSpeedFeel(frameDt);
     this.updateCameras(frameDt, look);
+    this.airStreaks.update(this.worldCamera, this.movement.getVelocity(), this.airStreakAmount());
     const cameraPosition = this.movement.getCameraPosition();
     this.viewmodel.setBackstabReady(
       this.playing
@@ -1122,7 +1135,7 @@ export class GameApp {
     // sky, fog, grade, lights and lightmaps from meta.environment (or the old defaults)
     this.mapEnvironment.apply(map);
     this.viewmodelProbe.reset();
-    this.pipeline.setGrade(this.mapEnvironment.getGrade());
+    this.pipeline.setGrade(this.mapEnvironment.getGrade(), this.mapEnvironment.getResolved().sunDirection);
 
     this.collisionWorld.setCollisionFromRoot(map.collisionRoot);
     this.combatEffects?.clearDecals();
@@ -1629,7 +1642,7 @@ export class GameApp {
       alive: this.localAlive,
     });
     const scoped = this.combatAim.isScoped();
-    const fov = this.combatAim.getFovDeg(this.settings.worldFov, nowMs);
+    const fov = this.combatAim.getFovDeg(this.speedFeel.getFov(this.settings.worldFov), nowMs);
     if (Math.abs(this.worldCamera.fov - fov) > 1e-4) {
       this.worldCamera.fov = fov;
       this.worldCamera.updateProjectionMatrix();
@@ -2012,12 +2025,36 @@ export class GameApp {
     this.viewmodelRenderer.setMotionScale(1);
   }
 
+  /** picture only: aim and shots keep reading the movement controller's own camera */
+  private updateSpeedFeel(dt: number): void {
+    const velocity = this.movement.getVelocity();
+    this.speedFeel.update(dt, {
+      speed: velocity.length(),
+      verticalSpeed: velocity.y,
+      grounded: this.movement.isGrounded(),
+      active: this.playing && this.settings.speedEffects && (!this.combatEnabled || this.localAlive),
+    });
+    if (this.combatEnabled) return;
+    // with combat on, the scope zoom sits on top (updateCombatAimPresentation)
+    const fov = this.speedFeel.getFov(this.settings.worldFov);
+    if (Math.abs(this.worldCamera.fov - fov) > 1e-4) {
+      this.worldCamera.fov = fov;
+      this.worldCamera.updateProjectionMatrix();
+    }
+  }
+
+  private airStreakAmount(): number {
+    if (this.debugCameraMode !== 'firstPerson' || this.combatAim.isScoped()) return 0;
+    return this.speedFeel.getAmount();
+  }
+
   private updateCameras(dt: number, look: { x: number; y: number }): void {
     const cameraPos = this.movement.getCameraPosition();
 
     if (this.debugCameraMode === 'firstPerson') {
       this.freecamInitialized = false;
       this.worldCamera.position.copy(cameraPos);
+      this.worldCamera.position.y += this.speedFeel.getEyeOffset();
       // cs style view punch: a camera offset on top of the real view angles
       const punch = this.combatEnabled ? this.combatAim.getViewPunch() : { pitch: 0, yaw: 0 };
       this.worldCamera.rotation.set(
@@ -2193,6 +2230,7 @@ export class GameApp {
 
   private teleportTo(target: { position: [number, number, number]; yawDeg: number }): void {
     this.movement.reset(new Vector3(target.position[0], target.position[1], target.position[2]), target.yawDeg);
+    this.speedFeel.reset();
   }
 
   /** leaving the start zone faster than the cap gets clamped, like surf server timers do */
@@ -2701,11 +2739,33 @@ export class GameApp {
       pingMs: this.multiplayer.getPingMs?.() ?? null,
     });
     // timed maps use the tick timer hud from src/ui/surf instead
+    this.gameHud.setTimedRun(this.surf.isTimed);
     this.gameHud.setRunTimerVisible(this.playing && this.runTimerAllowed && this.settings.showHud && !this.surf.isTimed);
+    this.updateRadar(nowMs);
 
     this.worldCamera.getWorldDirection(this.listenerForward);
     this.listenerUp.set(0, 1, 0).applyQuaternion(this.worldCamera.quaternion);
     this.audio.setListener(this.worldCamera.position, this.listenerForward, this.listenerUp);
+  }
+
+  /** arena plan with the players in view on it, the line of sight check keeps it honest */
+  private updateRadar(nowMs: number): void {
+    const radar = this.gameHud.radar;
+    radar.setVisible(radar.hasPlan() && this.playing && this.localAlive && this.settings.showHud && this.settings.showRadar);
+    const eye = this.movement.getCameraPosition();
+    const forward = this.movement.getForwardVector();
+    radar.update({
+      nowMs,
+      position: eye,
+      yawRad: this.movement.getYawRad(),
+      targets: this.backstabTargets,
+      canSee: ({ position: [x, y, z] }) => {
+        const chest = this.radarScratch.set(x, y + 1.2, z);
+        const ahead = (x - eye.x) * forward.x + (chest.y - eye.y) * forward.y + (z - eye.z) * forward.z;
+        if (ahead < chest.distanceTo(eye) * RADAR_VIEW_COS) return false;
+        return !this.collisionWorld.segmentIntersectsGeometry(eye, chest);
+      },
+    });
   }
 
   /** movement.getStrafeStats() once the movement side ships it */
@@ -2718,6 +2778,8 @@ export class GameApp {
     const hasFinish = this.goalPad !== null || Number.isFinite(this.finishTargetY);
     this.runTimerAllowed = showsRunTimer(map.entry.id, hasFinish);
     this.gameHud.setMap(map.entry.id, map.entry.name);
+    const arena = this.combatEnabled && mapTypeFromId(map.entry.id) === 'aim';
+    this.gameHud.radar.setPlan(arena ? this.collisionWorld.getCollisionMesh()?.geometry ?? null : null);
     this.gameHud.resetScores();
     this.resetMovementFeedback();
   }
@@ -2726,6 +2788,7 @@ export class GameApp {
   private resetMovementFeedback(): void {
     this.movementAudio.reset();
     this.gameHud.resetMovement();
+    this.speedFeel.reset();
   }
 
   /** test hooks for the multiplayer smoke test, only with ?shot=...&qa=1 */
@@ -2779,6 +2842,7 @@ export class GameApp {
         return look !== null;
       },
       teleport: (x: number, y: number, z: number, yawDeg: number) => this.movement.reset(new Vector3(x, y, z), yawDeg),
+      launch: (x: number, y: number, z: number) => this.movement.setVelocity(new Vector3(x, y, z)),
       move: (forwardMove: number, sideMove: number, jump = false) => {
         this.qaMove = forwardMove === 0 && sideMove === 0 && !jump ? null : { forwardMove, sideMove, jumpHeld: jump, jumpPressed: jump };
       },
@@ -2838,6 +2902,7 @@ export class GameApp {
     const size = this.renderer.getDrawingBufferSize(new Vector2());
     this.pipeline.setSize(size.x, size.y);
     this.combatEffects?.setResolution(size.x, size.y);
+    this.airStreaks.setResolution(size.x, size.y);
   }
 
   /** drawing buffer pixels per css pixel before adaptive resolution: the screen's (capped) x the scale setting */
@@ -2904,6 +2969,7 @@ export class GameApp {
     this.pipeline.setPreset(this.pipelinePreset(this.renderDensity()));
     this.mapEnvironment.setQuality(next);
     this.combatEffects?.setQuality(next);
+    this.airStreaks.setDensity(next.effectDensity);
     this.viewmodelRenderer.setQuality(next);
     // characters switch to their lighter lods sooner on the lighter presets (a dev ?chardetail wins)
     if (!parseDevCharacters(window.location.search)?.detail) setCharacterDetail(next.level === 'ultra' ? 'high' : next.level);

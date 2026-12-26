@@ -11,12 +11,19 @@ This page lists the budgets, how each preset scales and the measured numbers.
 | frame time p95, Balanced, typical laptop at 1080p | 16.7 ms (60 fps) | not measured on a laptop, see below | `tools/shots/fps.mjs` |
 | frame time, Balanced, M5 at 1440p | median 4.2 ms, p99 8.3 ms | median 3.0 to 3.3 ms, p99 5.6 to 7.6 ms | `tools/shots/perf.mjs` |
 | frame time, High, M5 at 1440p | median 8.3 ms (120 fps), p99 16.7 ms | median 6.1 to 6.7 ms, p99 12.8 to 14.3 ms | `tools/shots/perf.mjs` |
-| draw calls per frame | 150 | 65 to 93 | `calls` in `tools/shots/perf.mjs` |
-| triangles per frame | 150k | 79k to 94k | `tris` in `tools/shots/perf.mjs` |
+| draw calls per frame | 150 | 65 to 93, rebuilt maps 141 to 173 (**over**) | `calls` in `tools/shots/perf.mjs` |
+| triangles per frame | 150k | 79k to 94k, rebuilt maps 184k to 282k (**over**) | `tris` in `tools/shots/perf.mjs` |
 | map texture memory (scene + lightmap, transcoded) | 16 MB | 12.9 to 14.3 MB | `tools/assets/budgets.test.ts` |
 | viewmodel texture memory (arms + both guns) | 12 MB | 10.4 MB | `tools/assets/budgets.test.ts` |
-| map download | 8 MB | 1.4 to 2.4 MB | `src/world/__tests__/BuiltMaps.test.ts` |
+| map download | 8 MB | 1.2 to 7.5 MB | `src/world/__tests__/BuiltMaps.test.ts` |
 | viewmodel GLB download | 1.5 MB each | 1.0 to 1.3 MB | `tools/assets/budgets.test.ts` |
+
+Cascade, Ochre Cut and Emberdrift went over the per frame budgets when they were
+rebuilt. From the spawn, on High: Cascade 173 calls and 282k triangles (127 and
+86k before), Ochre Cut 161 and 206k, Emberdrift 155 and 184k. On Balanced: 159,
+145 and 141 calls with the same triangles (Cascade 92 and 72k before, Emberdrift
+81 and 78k). Distant towns, trees and mountains are the largest group, the first
+place to cut if a GPU run misses the frame time budget.
 
 Every texture ships as KTX2 (ETC1S, UASTC for the Deagle's normal map), made
 by `tools/assets/ktx2-textures.ts`. They transcode to ASTC, BC7 or ETC2 on the
@@ -35,7 +42,7 @@ What a slow link waits for, and in which order it gets the rest:
 2. Behind the menu (`streamAssets` in `src/app/GameApp.ts`), one after the
    other: the character you wear, the selected map, arms, knife and guns, then
    the other bodies and the knife sounds.
-3. Play waits for the map only: scene, collision and lightmap, taken over from
+3. Play waits for the map only: scene, collision, lightmap and photo sky if it has one, taken over from
    the menu's prefetch when that already ran. `holdBackgroundDownloads`
    (`src/assets/download.ts`) stops everything else meanwhile. The arms and the
    weapon in hand come next and get 1.5 s before the map starts without them;
@@ -129,6 +136,9 @@ before this branch.
 | Prismline | 526 / 164 | 500 / 241 | 303 / 120 | 164 / 70 |
 
 Values are median fps / 1% low fps (the mean of the slowest 1% of frames).
+The Ochre Cut and Emberdrift rows were measured before those maps were rebuilt
+with photo textures, architecture and distant scenery (26 December 2026). The
+rebuilt maps have not been measured on a GPU yet.
 Balanced was the default. A second run while other agents were rendering on
 the same machine came in 10 to 50% lower across the board (v2 included), so
 treat these as best case on an idle M5.

@@ -14,16 +14,21 @@ preset turns on, and which three.js techniques it borrows.
    camera and field of view.
 4. Bloom (`Bloom.ts`) builds a mip chain from half resolution. It uses the
    13-tap downsample with a soft threshold and a Karis average on the first
-   level, then tent upsamples added back up the chain.
+   level, then tent upsamples added back up the chain. The renewed maps set the
+   threshold above sunlit stone, so only the sun, flashes, tracers and glints
+   glow. On maps with `grade.shafts` a 24 step radial march at quarter
+   resolution adds light shafts while the sun is on screen. Only light near the
+   sun feeds it, so a muzzle flash never grows rays.
 5. One composite pass does everything else: AO on world pixels only, bloom,
-   exposure, white balance, contrast and saturation, then a neutral tone map,
-   vignette, FXAA (Low only) and dither. The result goes straight to the canvas.
+   FXAA (Low and Balanced), exposure, white balance, contrast and saturation,
+   then the tone map, vignette and dither. The result goes straight to the
+   canvas. FXAA blends light squeezed into 0..1, so the grade runs once per pixel.
 
 The canvas itself has no MSAA and no three.js tone mapping. The grade lives in
 `grade.ts` with an exact inverse, so the sky and fog colours authored in each
-map's `meta.json` show on screen as authored. The tone map is Khronos PBR
-Neutral with the toe at half strength (`TONE_TOE`). The full toe pulled the
-lowest channel of dark colours to zero, which made warm shadows muddy.
+map's `meta.json` show on screen as authored. The tone map is AgX in Benjamin
+Wrensch's compact form with a small look on top (slope, lift, power,
+saturation) that puts back contrast without losing the blue in warm shade.
 
 The covered world is not rendered while the menu is open. The separate lobby
 character preview keeps full resolution, caps animation at 60 fps and skips
@@ -92,8 +97,17 @@ the single biggest cost (about 3 ms for 4x).
   visibility in alpha (`tools/blender/maps/maplib.py`, `docs/assets/maps.md`).
   At runtime the sun is a real light scaled by the baked visibility. That gives
   sharp baked shadows plus live specular, normal maps and shadows from players.
-- **Sky.** A linear HDR sky dome (gradient, sun disc, self-shadowed clouds) is
-  captured to a PMREM for image based light on players.
+  Trims under 1.5 m² would waste the atlas on tiny islands, so their light is
+  baked per vertex into `COLOR_0` with the same split.
+- **Sky.** The renewed maps use a CC0 panorama (`skyMaterial.ts`), the others a
+  linear HDR dome (gradient, sun disc, self-shadowed clouds). Either one is
+  captured to a PMREM for image based light on players and weapons.
+- **Haze.** `aerialHaze.ts` replaces the flat fog on maps with
+  `environment.haze`: far stone takes the horizon's colour, warmer towards the
+  sun, and mist can pool in low ground.
+- **Water.** `waterMaterials.ts` draws lakes, rivers and falls in one pass:
+  three layers of moving noise, a panorama reflection and a sun glint. No extra
+  scene render.
 - **Viewmodel.** `src/render/ViewmodelProbe.ts` renders a 32 px cube of the world
   at the eye, one face per frame, and prefilters it once all six are in. The gun
   and arms use it as their environment, so they pick up the floor and walls
@@ -117,8 +131,18 @@ the single biggest cost (about 3 ms for 4x).
   each burst only needs its age uniform set per frame.
 - Decals are multiply blended quads with a texture per surface, so they take
   the exact light of the wall under them.
-- `src/world/SurfaceProbe.ts` finds the surface kind at a hit with a
-  three-mesh-bvh raycast.
+- `src/world/SurfaceProbe.ts` finds the surface kind, point and normal at a hit
+  with a three-mesh-bvh raycast. Trim stands proud of the collision hull, so
+  the mark and the dust move onto the drawn surface. Damage never reads it.
+
+## Speed feel
+
+`src/app/SpeedFeel.ts` and `src/render/AirStreaks.ts` only change the picture:
+aim, the shot origin and movement never read them. Below 15 m/s nothing
+happens. From there to 44 m/s, and only in the air in first person, the field
+of view widens by up to 13% and faint wind streaks appear at the screen edges.
+A hard landing dips the camera by at most 7.5 cm. "Speed effects" in the HUD
+settings turns all of it off.
 
 ## three.js techniques used
 
@@ -129,7 +153,7 @@ Studied from the threejs.org examples and docs, then written for this pipeline:
 | HDR render target, custom composite, dithering | `webgl_postprocessing` family | `RenderPipeline.ts` |
 | mip chain bloom | `webgl_postprocessing_unreal_bloom` (the idea; the filter is the 13-tap/tent version) | `Bloom.ts` |
 | screen space AO | `webgl_postprocessing_sao`, `webgl_postprocessing_gtao` | `Ssao.ts` |
-| neutral tone mapping | `webgl_tonemapping` (Khronos PBR Neutral) | `grade.ts` |
+| AgX tone mapping | `webgl_tonemapping` (AgX) | `grade.ts` |
 | PMREM image based lighting | `webgl_materials_envmaps_hdr`, `webgl_pmrem_test` | `MapEnvironment.ts` |
 | dynamic cube capture for local reflections | `webgl_materials_cubemap_dynamic` | `ViewmodelProbe.ts` |
 | lightmaps with a second UV set | `webgl_materials_lightmap` idea, extended with `onBeforeCompile` | `worldMaterials.ts` |

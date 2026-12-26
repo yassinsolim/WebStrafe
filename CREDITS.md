@@ -7,6 +7,33 @@ without an entry here are still credited in-game from their manifest fields.
 WebStrafe does not ship Valve or Counter-Strike assets. Anything not listed
 below is original WebStrafe work.
 
+## Maps
+
+- ["White Sandstone Blocks 02", "Floor Tiles 02" and "Yellow Plaster", dressed stone, paving and plaster in the maps](https://polyhaven.com/a/white_sandstone_blocks_02) by Rob Tuytel (Poly Haven). License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `tools/blender/maps/textures/cc0/limestone_albedo.webp`, `tools/blender/maps/textures/cc0/limestone_normal.webp`, `tools/blender/maps/textures/cc0/travertine_albedo.webp`, `tools/blender/maps/textures/cc0/travertine_normal.webp`, `tools/blender/maps/textures/cc0/plaster_albedo.webp`, `tools/blender/maps/textures/cc0/plaster_normal.webp`.
+  Other sources: https://polyhaven.com/a/floor_tiles_02, https://polyhaven.com/a/yellow_plaster. Resized, ambient occlusion painted into the colour.
+- ["Weathered Brown Planks", crates, doors and shutters in the maps](https://polyhaven.com/a/weathered_brown_planks) by Dimitrios Savva (photography) and Rico Cilliers (processing), Poly Haven. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `tools/blender/maps/textures/cc0/planks_albedo.webp`, `tools/blender/maps/textures/cc0/planks_normal.webp`.
+  Resized, ambient occlusion painted into the colour.
+- ["Clay Roof Tiles 02", "Rusty Metal 04", "Marble Cliff 05", "Marble Cliff 03" and "Rock Wall 16", roofs, ironwork and cliffs in the maps](https://polyhaven.com/a/clay_roof_tiles_02) by Amal Kumar (Poly Haven). License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `tools/blender/maps/textures/cc0/terracotta_albedo.webp`, `tools/blender/maps/textures/cc0/terracotta_normal.webp`, `tools/blender/maps/textures/cc0/steel_albedo.webp`, `tools/blender/maps/textures/cc0/steel_normal.webp`, `tools/blender/maps/textures/cc0/alpine_albedo.webp`, `tools/blender/maps/textures/cc0/alpine_normal.webp`, `tools/blender/maps/textures/cc0/quarry_albedo.webp`, `tools/blender/maps/textures/cc0/quarry_normal.webp`, `tools/blender/maps/textures/cc0/basalt_albedo.webp`, `tools/blender/maps/textures/cc0/basalt_normal.webp`.
+  Other sources: https://polyhaven.com/a/rusty_metal_04, https://polyhaven.com/a/marble_cliff_05, https://polyhaven.com/a/marble_cliff_03, https://polyhaven.com/a/rock_wall_16. Resized, ambient occlusion painted into the colour.
+- ["Granite Tile", polished surf ramp stone](https://polyhaven.com/a/granite_tile) by Charlotte Baglioni (Poly Haven). License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `tools/blender/maps/textures/cc0/slate_albedo.webp`, `tools/blender/maps/textures/cc0/slate_normal.webp`.
+  Resized and lightened, ambient occlusion painted into the colour.
+- ["Stadium Limestone Gravel Floor", courtyard ground in the maps](https://polyhaven.com/a/stadium_limestone_gravel_floor) by Dimitrios Savva (Poly Haven). License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `tools/blender/maps/textures/cc0/gravel_albedo.webp`, `tools/blender/maps/textures/cc0/gravel_normal.webp`.
+  Resized, ambient occlusion painted into the colour.
+- ["Evening Road 01 (Pure Sky)", the sky over Cascade](https://polyhaven.com/a/evening_road_01_puresky) by Sergej Majboroda (original) and Jarod Guest (sky edits), Poly Haven. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `public/maps/surf_cascade/sky.webp`.
+  Upper half only, turned to the map sun, range compressed to 8 bits.
+- ["Kloofendal 48d Partly Cloudy (Pure Sky)", the sky over Ochre Cut](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) by Greg Zaal (original) and Jarod Guest (sky edits), Poly Haven. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `public/maps/aim_ochrecut/sky.webp`.
+  Upper half only, turned to the map sun, range compressed to 8 bits.
+- ["Table Mountain 1 (Pure Sky)", the sky over Emberdrift](https://polyhaven.com/a/table_mountain_1_puresky) by Greg Zaal (original) and Jarod Guest (sky edits), Poly Haven. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `public/maps/bhop_emberdrift/sky.webp`.
+  Upper half only, turned to the map sun, range compressed to 8 bits.
+
 ## Weapon models and animation
 
 - [Scratches005 (scratch mask, bake source for the Deagle and AWP wear)](https://ambientcg.com/view?id=Scratches005) by ambientCG. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).

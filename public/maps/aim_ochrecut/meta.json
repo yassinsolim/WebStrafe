@@ -4,7 +4,7 @@
   "author": "WebStrafe Team",
   "source": "Original map built in Blender by tools/blender/maps/build_aim_ochrecut.py",
   "license": "Original work (MIT, same as the project)",
-  "attribution": "Original layout and procedural textures made for WebStrafe.",
+  "attribution": "Original layout and models made for WebStrafe. Stone, wood and sky photography from Poly Haven (CC0).",
   "spawns": [
     {
       "position": [
@@ -121,58 +121,55 @@
   "notes": "AWP and Deagle duel arena. Sniper nests at both ends, six spawns per side, bots start on side B.",
   "environment": {
     "sky": {
-      "zenith": "#3f7fc6",
-      "horizon": "#ead9bb",
-      "ground": "#b88c5c",
-      "exponent": 0.55,
-      "sunSizeDeg": 1.7,
-      "sunGlow": 0.38,
-      "sunHaze": 0.2,
-      "clouds": {
-        "color": "#fffaf0",
-        "shadow": "#b9aa94",
-        "coverage": 0.3,
-        "scale": 0.8,
-        "speed": 0.004,
-        "height": 0.25
+      "zenith": "#3f74b8",
+      "horizon": "#dfd4c0",
+      "ground": "#a8906c",
+      "exponent": 0.6,
+      "sunSizeDeg": 1.6,
+      "sunGlow": 0.35,
+      "sunHaze": 0.18,
+      "clouds": {},
+      "panorama": {
+        "path": "/maps/aim_ochrecut/sky.webp",
+        "intensity": 0.95
       }
     },
     "sun": {
       "direction": [
-        0.5,
-        0.866,
+        0.6691,
+        0.7431,
         0.0
       ],
-      "color": "#fff0d8",
-      "intensity": 4.3
+      "color": "#ffe6c4",
+      "intensity": 5.0
     },
     "hemi": {
       "sky": "#c4d6ea",
-      "ground": "#c49a68",
-      "intensity": 3.2
+      "ground": "#b89a70",
+      "intensity": 2.4
     },
     "fog": {
-      "color": "#e4d3b4",
-      "near": 90.0,
-      "far": 620.0
+      "color": "#bccada",
+      "near": 180.0,
+      "far": 10000.0
     },
     "exposure": 1.0,
+    "haze": {
+      "sunColor": "#ffe2b8",
+      "sunStrength": 0.5
+    },
     "lightmaps": [
       {
         "path": "/maps/aim_ochrecut/lightmap.ktx2"
       }
     ],
-    "lightMapIntensity": 2.3562,
+    "lightMapIntensity": 4.7124,
     "lightmapMode": "indirect",
     "indirectIntensity": 1.0,
     "envIntensity": 1.0,
     "grade": {
-      "exposure": 0.8,
-      "contrast": 1.12,
-      "saturation": 1.04,
-      "temperature": 0.05,
-      "vignette": 0.2,
-      "bloom": 0.05
+      "bloomThreshold": 2.5,
+      "shafts": 0.04
     }
   }
 }

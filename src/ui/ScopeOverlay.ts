@@ -2,10 +2,16 @@ import type { ZoomLevel } from '../combat/Scope';
 
 const STYLE_ID = 'ws-scope-style';
 
-// original design: black mask around one round lens, a faint vignette and
-// glint inside it, thin crossing lines with heavier outer posts and a few
-// small range ticks. sized in vmin so the lens always fits the screen.
+// original design: black mask around one round lens, a soft eye shadow, the
+// green coating of the glass on the rim, two faint glints, thin crossing lines
+// with heavier outer posts and a few small range ticks. sized in vmin so the
+// lens always fits the screen.
 const STYLE = `
+@property --ws-lens {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
 .ws-scope {
   --ws-lens: 46vmin;
   position: fixed;
@@ -14,14 +20,24 @@ const STYLE = `
   pointer-events: none;
   display: none;
   background:
-    radial-gradient(circle var(--ws-lens) at 44% 40%, rgba(150, 190, 220, 0.05), rgba(0, 0, 0, 0) 55%),
+    radial-gradient(ellipse 13vmin 7vmin at calc(50% - 25vmin) calc(50% - 30vmin), rgba(196, 255, 226, 0.13), rgba(150, 240, 200, 0) 100%),
+    radial-gradient(ellipse 9vmin 5vmin at calc(50% + 27vmin) calc(50% + 29vmin), rgba(120, 235, 180, 0.08), rgba(120, 235, 180, 0) 100%),
     radial-gradient(circle var(--ws-lens) at 50% 50%,
-      rgba(0, 0, 0, 0) 58%,
-      rgba(3, 5, 7, 0.22) 84%,
-      rgba(2, 3, 4, 0.7) 97%,
+      rgba(28, 150, 100, 0) 74%,
+      rgba(28, 150, 100, 0.13) 90%,
+      rgba(20, 110, 76, 0.2) 96%,
+      rgba(0, 0, 0, 0) 99%),
+    radial-gradient(circle var(--ws-lens) at 50% 50%,
+      rgba(0, 0, 0, 0) 62%,
+      rgba(2, 5, 5, 0.2) 82%,
+      rgba(1, 3, 3, 0.72) 96%,
       #000 99.6%);
 }
-.ws-scope.is-visible { display: block; }
+.ws-scope.is-visible { display: block; animation: ws-scope-in 150ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.ws-scope.is-visible.is-zoom-2 { animation: ws-scope-zoom 130ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+/* the eye settles behind the glass, the picture inside is clear from the first frame */
+@keyframes ws-scope-in { from { --ws-lens: 40vmin; } }
+@keyframes ws-scope-zoom { from { --ws-lens: 43.5vmin; } }
 .ws-scope-lens {
   position: absolute;
   left: 50%;

@@ -315,6 +315,89 @@
 .hud-strafe-stat[data-trend='gain'] b { color: var(--ws-good); }
 .hud-strafe-stat[data-trend='loss'] b { color: var(--ws-bad); }
 
+.hud-sync {
+  position: relative;
+  width: 112px;
+  height: 3px;
+  margin-top: 0.3rem;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(210, 224, 240, 0.16);
+}
+
+.hud-sync::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 80%;
+  width: 1px;
+  background: rgba(238, 241, 246, 0.75);
+}
+
+.hud-sync-fill {
+  width: 100%;
+  height: 100%;
+  background: var(--ws-warn);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 90ms linear, background-color 120ms ease;
+}
+
+.hud-sync.is-clean .hud-sync-fill { background: var(--ws-good); }
+
+/* ── radar, top left ───────────────────────────────────────── */
+.hud-radar {
+  position: absolute;
+  left: 1.2rem;
+  top: 0.85rem;
+  width: 10.4rem;
+  height: 10.4rem;
+  overflow: hidden;
+  contain: strict;
+  background: rgba(10, 15, 22, 0.66);
+  border: 1px solid rgba(210, 224, 240, 0.13);
+  border-top-color: rgba(210, 224, 240, 0.25);
+  border-radius: 4px;
+}
+
+.hud-netgraph:not([hidden]) ~ .hud-radar { top: 2.6rem; }
+
+.hud-radar-turn {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.hud-radar-plan {
+  position: absolute;
+  max-width: none;
+  opacity: 0.8;
+}
+
+.hud-radar-dot {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  border: 1.5px solid rgba(8, 10, 14, 0.9);
+  border-radius: 50%;
+  background: var(--ws-bad);
+}
+
+.hud-radar-you {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 11px;
+  height: 13px;
+  margin: -7.5px 0 0 -5.5px;
+  background: #fff;
+  clip-path: polygon(50% 0, 100% 100%, 50% 76%, 0 100%);
+}
+
 /* ── net graph ─────────────────────────────────────────────── */
 .hud-netgraph {
   position: absolute;

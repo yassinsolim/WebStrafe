@@ -4,7 +4,7 @@
   "author": "WebStrafe Team",
   "source": "Original map built in Blender by tools/blender/maps/build_bhop_emberdrift.py",
   "license": "Original work (MIT, same as the project)",
-  "attribution": "Original layout and procedural textures made for WebStrafe.",
+  "attribution": "Original layout made for WebStrafe. Stone, rock and roof textures and the sky from Poly Haven (CC0).",
   "spawns": [
     {
       "position": [
@@ -255,59 +255,60 @@
   "notes": "33 jumps, checkpoints every six, lava teleports to the last checkpoint.",
   "environment": {
     "sky": {
-      "zenith": "#28305f",
-      "horizon": "#f2a36e",
-      "ground": "#7a3326",
-      "exponent": 0.55,
-      "sunSizeDeg": 2.2,
-      "sunGlow": 0.45,
-      "sunHaze": 0.3,
-      "clouds": {
-        "color": "#ffb48a",
-        "shadow": "#6a4a78",
-        "coverage": 0.46,
-        "scale": 0.9,
-        "speed": 0.004,
-        "height": 0.35
+      "zenith": "#4a5f94",
+      "horizon": "#e8b08a",
+      "ground": "#7a4a38",
+      "exponent": 0.6,
+      "sunSizeDeg": 1.6,
+      "sunGlow": 0.35,
+      "sunHaze": 0.18,
+      "clouds": {},
+      "panorama": {
+        "path": "/maps/bhop_emberdrift/sky.webp",
+        "intensity": 0.85
       }
     },
     "sun": {
       "direction": [
-        -0.3504,
-        0.5592,
-        0.7514
+        -0.4082,
+        0.2588,
+        0.8754
       ],
-      "color": "#ffc893",
-      "intensity": 5.4
+      "color": "#ffc48c",
+      "intensity": 6.2
     },
     "hemi": {
-      "sky": "#9a9ed8",
-      "ground": "#c0583a",
-      "intensity": 2.4
+      "sky": "#b5bfdc",
+      "ground": "#a0603c",
+      "intensity": 2.0
     },
     "fog": {
-      "color": "#e9946a",
-      "near": 55.0,
-      "far": 460.0
+      "color": "#c9b4ac",
+      "near": 130.0,
+      "far": 7000.0
     },
-    "exposure": 1.12,
+    "exposure": 1.0,
+    "haze": {
+      "sunColor": "#ffc890",
+      "sunStrength": 0.6,
+      "mist": {
+        "low": -11.0,
+        "high": 5.0,
+        "density": 0.0012
+      }
+    },
     "lightmaps": [
       {
         "path": "/maps/bhop_emberdrift/lightmap.ktx2"
       }
     ],
-    "lightMapIntensity": 10.9956,
+    "lightMapIntensity": 5.4978,
     "lightmapMode": "indirect",
-    "indirectIntensity": 1.1,
+    "indirectIntensity": 1.0,
     "envIntensity": 1.0,
     "grade": {
-      "exposure": 1.05,
-      "contrast": 1.1,
-      "saturation": 1.06,
-      "temperature": 0.02,
-      "vignette": 0.26,
-      "bloom": 0.09
-    },
-    "indirectTint": "#c4ccff"
+      "bloomThreshold": 2.5,
+      "shafts": 0.05
+    }
   }
 }

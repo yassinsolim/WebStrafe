@@ -14,7 +14,7 @@ import { holdBackgroundDownloads, type DownloadProgress } from '../assets/downlo
 import { createGltfLoader, preloadTextureTranscoder } from '../assets/gltfLoader';
 import type { CustomMapRecord, LoadedMap, MapManifestEntry, MapMeta } from './types';
 import { resolveSpawn } from './SpawnResolver';
-import { decodeMapLightmaps } from './MapEnvironment';
+import { decodeMapLightmaps, decodeMapSky } from './MapEnvironment';
 import { MapDownload, type MapBytes } from './MapDownload';
 import { createMovementTestScene } from '../movement/MovementTestScene';
 
@@ -102,10 +102,11 @@ export class MapLoader {
     const { meta } = files;
     reporter?.onStage?.('Building collision');
     const loader = this.createLoader(reporter);
-    const [sceneRoot, collisionRoot, lightmaps] = await Promise.all([
+    const [sceneRoot, collisionRoot, lightmaps, sky] = await Promise.all([
       this.parseGlb(loader, files.scene, entry.scenePath),
       this.parseGlb(loader, files.collision ?? files.scene, entry.collisionPath || entry.scenePath),
-      decodeMapLightmaps(meta, files.lightmaps, reporter?.onLog),
+      decodeMapLightmaps(meta, files.textures, reporter?.onLog),
+      decodeMapSky(meta, files.textures, reporter?.onLog),
     ]);
     this.normalizeRenderRoot(sceneRoot);
     this.normalizeCollisionRoot(collisionRoot);
@@ -120,6 +121,7 @@ export class MapLoader {
       spawnPosition: spawn.position,
       spawnYawDeg: spawn.yawDeg,
       lightmaps,
+      sky,
     };
   }
 

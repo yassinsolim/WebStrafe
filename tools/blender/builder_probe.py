@@ -42,8 +42,10 @@ def shells(part):
 
 
 def probe_maps():
+    import archlib
     import maplib as M
 
+    archlib.vista = lambda *args, **kwargs: None  # slow to shade, and nothing here looks at the mountains
     built = {}
     M.tmp_dir = lambda map_id: WORK
     M.finish_map = lambda b, env, meta, views, opts, layout=None: built.update(builder=b, meta=meta)
@@ -51,11 +53,12 @@ def probe_maps():
     M.TexGen = lambda size, seed: full_texgen(32, seed)  # only the vanta ramp texture is looked at
     result = {"meta": {}}
     for map_id in MAPS:
+        M.CC0_IMAGES.clear()  # every script resets blender, which frees the images of the last map
         script = runpy.run_path(os.path.join(HERE, "maps", f"build_{map_id}.py"), run_name="__main__")
         result["meta"][map_id] = built["meta"]
         if map_id == "aim_ochrecut":
             result["ochrecut"] = {f"{chunk}/{mat}": shells(part) for (chunk, mat), part in built["builder"].parts.items()
-                                  if chunk.startswith(("crane", "nest", "sep"))}
+                                  if chunk.startswith("cover")}  # the nests are grouped with the cover
         if map_id == "surf_vanta":
             M.TexGen = full_texgen
             M.save_texture = lambda name, rgb, folder, colorspace="sRGB": rgb

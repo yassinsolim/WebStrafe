@@ -272,7 +272,7 @@ describe('CombatEffects', () => {
       const effects = new CombatEffects(scene, null, {
         impactEffects: true,
         random: createSeededRandom(4),
-        resolveSurface: () => surface,
+        resolveSurface: () => ({ kind: surface, point: new Vector3(0, 1, -7.8), normal: new Vector3(0, 0, 1) }),
       });
       effects.spawnShot({
         weaponId: 'deagle',
@@ -284,7 +284,7 @@ describe('CombatEffects', () => {
       });
       const count = (type: string) => (find(scene, type) as ParticleBurst | undefined)?.geometry.instanceCount ?? 0;
       const decal = find(scene, 'decal');
-      const result = { sparks: count('impact-sparks'), debris: count('impact-debris'), dust: count('impact-dust'), decal: decal?.userData.surface };
+      const result = { sparks: count('impact-sparks'), debris: count('impact-debris'), dust: count('impact-dust'), decal: decal?.userData.surface, z: decal?.position.z };
       effects.dispose();
       return result;
     };
@@ -297,6 +297,8 @@ describe('CombatEffects', () => {
     expect(sand.sparks).toBe(0);
     expect(sand.dust).toBeGreaterThan(stone.dust);
     expect([metal.decal, stone.decal, sand.decal]).toEqual(['metal', 'stone', 'sand']);
+    // the mark sits on the drawn surface, not on the hull 20 cm behind it
+    expect(stone.z).toBeCloseTo(-7.8, 1);
   });
 
   it('holds impact particles back until a remote round arrives', () => {
@@ -322,7 +324,7 @@ describe('CombatEffects', () => {
   it('scales particle counts with the quality preset', () => {
     const count = (density: number) => {
       const scene = new Scene();
-      const effects = new CombatEffects(scene, null, { impactEffects: true, random: createSeededRandom(6), resolveSurface: () => 'metal' });
+      const effects = new CombatEffects(scene, null, { impactEffects: true, random: createSeededRandom(6) });
       effects.setQuality({ effectDensity: density } as never);
       effects.spawnDust(new Vector3(), new Vector3(0, 1, 0), 0, 'metal');
       const sparks = (find(scene, 'impact-sparks') as ParticleBurst).geometry.instanceCount;

@@ -15,6 +15,7 @@ import { ImpactDecals } from './ImpactDecals';
 import type { QualityPreset } from '../render/quality';
 import { onEffectsLayer } from '../render/layers';
 import type { SurfaceKind } from '../render/worldMaterials';
+import type { SurfaceHit } from '../world/SurfaceProbe';
 import { TracerRibbon } from './effects/TracerRibbon';
 import { ParticleBurst, type BurstStyle, type Particle } from './effects/ParticleBurst';
 import { createFlashTexture, createPuffTexture } from './effects/textures';
@@ -51,8 +52,8 @@ export interface CombatEffectsOptions {
    * viewmodel has its own fov.
    */
   getLocalTracerOrigin?: (weapon: GunId) => Vector3 | null;
-  /** what the round hit, from the render mesh at the impact */
-  resolveSurface?: (point: Vector3, direction: Vector3) => SurfaceKind | null;
+  /** what the round hit, from the render mesh around the impact; null falls back to the request */
+  resolveSurface?: (point: Vector3, direction: Vector3) => SurfaceHit | null;
   /** 0 (deep shade) .. 1 (full sun) at a point, so dust in the shade doesn't glow */
   lightAt?: (point: Vector3) => number;
   /** a local shot flashed, for the viewmodel and world flash lights */
@@ -198,9 +199,9 @@ interface SurfaceLook {
 /** what a hit throws up, per surface */
 const SURFACE_LOOKS: Readonly<Record<SurfaceKind, SurfaceLook>> = {
   metal: { sparks: 11, dust: 3, debris: 0, dustColor: [0.46, 0.46, 0.47], debrisColor: [0.2, 0.2, 0.21] },
-  concrete: { sparks: 3, dust: 7, debris: 6, dustColor: [0.62, 0.6, 0.56], debrisColor: [0.36, 0.35, 0.33] },
-  stone: { sparks: 3, dust: 7, debris: 6, dustColor: [0.68, 0.56, 0.42], debrisColor: [0.4, 0.3, 0.21] },
-  sand: { sparks: 0, dust: 10, debris: 7, dustColor: [0.8, 0.66, 0.46], debrisColor: [0.55, 0.43, 0.28] },
+  concrete: { sparks: 6, dust: 9, debris: 7, dustColor: [0.62, 0.6, 0.56], debrisColor: [0.36, 0.35, 0.33] },
+  stone: { sparks: 7, dust: 10, debris: 8, dustColor: [0.68, 0.56, 0.42], debrisColor: [0.4, 0.3, 0.21] },
+  sand: { sparks: 0, dust: 13, debris: 7, dustColor: [0.8, 0.66, 0.46], debrisColor: [0.55, 0.43, 0.28] },
   wood: { sparks: 0, dust: 4, debris: 8, dustColor: [0.5, 0.38, 0.25], debrisColor: [0.3, 0.2, 0.11] },
   glass: { sparks: 6, dust: 2, debris: 6, dustColor: [0.7, 0.75, 0.78], debrisColor: [0.6, 0.7, 0.75] },
   emissive: { sparks: 7, dust: 1, debris: 0, dustColor: [0.5, 0.5, 0.5], debrisColor: [0.2, 0.2, 0.2] },
@@ -252,15 +253,21 @@ export class CombatEffects {
     return this.lastLocalShotMs;
   }
 
-  public spawnShot(request: ShotEffectRequest): void {
-    const profile = SHOT_EFFECT_PROFILES[request.weaponId];
-    if (!request.remote) this.lastLocalShotMs = request.nowMs;
-    const direction = request.to.clone().sub(request.from);
+  public spawnShot(shot: ShotEffectRequest): void {
+    const profile = SHOT_EFFECT_PROFILES[shot.weaponId];
+    if (!shot.remote) this.lastLocalShotMs = shot.nowMs;
+    const direction = shot.to.clone().sub(shot.from);
     const distance = direction.length();
     if (distance < 1e-5) {
       return;
     }
     direction.multiplyScalar(1 / distance);
+
+    // trim stands proud of the collision hull, so the visible hit moves onto the drawn surface
+    const surface = this.options.impactEffects && shot.impactKind === 'world' && shot.impactNormal
+      ? this.options.resolveSurface?.(shot.to, direction) ?? null
+      : null;
+    const request = surface ? { ...shot, to: surface.point, impactNormal: surface.normal } : shot;
 
     const travelMs = this.spawnTracer(request, profile);
     this.spawnMuzzle(request, direction, profile);
@@ -273,9 +280,9 @@ export class CombatEffects {
     this.spawnMuzzleSmoke(request, direction);
     const arriveMs = request.nowMs + travelMs;
     if (request.impactKind === 'world' && request.impactNormal) {
-      const surface = this.options.resolveSurface?.(request.to, direction) ?? 'generic';
-      this.spawnBulletHole(request.to, request.impactNormal, request.weaponId, request.nowMs, surface);
-      this.spawnSurfaceBurst(request.to, request.impactNormal, direction, surface, arriveMs, request.weaponId);
+      const kind = surface?.kind ?? 'generic';
+      this.spawnBulletHole(request.to, request.impactNormal, request.weaponId, request.nowMs, kind);
+      this.spawnSurfaceBurst(request.to, request.impactNormal, direction, kind, arriveMs, request.weaponId);
     } else if (request.impactKind === 'player') {
       this.spawnBloodAt(request.to, direction, arriveMs);
     }
@@ -596,8 +603,8 @@ export class CombatEffects {
           offset: dir.clone().multiplyScalar(0.02),
           velocity: dir.multiplyScalar(0.4 + this.random() * 1.6),
           color: new Color(look.dustColor[0] * tone * light, look.dustColor[1] * tone * light, look.dustColor[2] * tone * light),
-          opacity: 0.32 + this.random() * 0.22,
-          startSize: 0.05 + this.random() * 0.04,
+          opacity: 0.42 + this.random() * 0.24,
+          startSize: 0.07 + this.random() * 0.05,
           endSize: (0.3 + this.random() * 0.3) * heavy,
           lifetime: 0.55 + this.random() * 0.6,
           seed: this.random(),

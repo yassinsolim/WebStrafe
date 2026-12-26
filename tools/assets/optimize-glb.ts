@@ -9,7 +9,7 @@
  * with quantized attributes. Node names are kept because the runtime looks up
  * sockets, bones and moving parts by name.
  */
-import { NodeIO } from '@gltf-transform/core';
+import { NodeIO, type Document, type Primitive } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import {
   compressTexture,
@@ -32,6 +32,9 @@ interface Options {
   textureSize: number;
   webp: boolean;
   simplifyRatio: number | null;
+  dropFlatNormals?: boolean;
+  /** 8 bit octahedral normals: smaller, and enough for terrain and foliage */
+  compactNormals?: boolean;
   losslessTexturePattern?: RegExp;
 }
 
@@ -60,6 +63,45 @@ function parseArgs(argv: string[]): Options {
   return { input: positional[0], output: positional[1], textureSize, webp, simplifyRatio };
 }
 
+/**
+ * baked map meshes with faceted shading don't need normals in the file: the game gets
+ * the same ones from the triangles (alignNormals in MapEnvironment.ts)
+ */
+function dropFlatNormals(document: Document): void {
+  const p = [0, 1, 2].map(() => [0, 0, 0]);
+  const n = [0, 0, 0];
+  const isFlat = (primitive: Primitive): boolean => {
+    const indices = primitive.getIndices();
+    const position = primitive.getAttribute('POSITION');
+    const normal = primitive.getAttribute('NORMAL');
+    if (!indices || !position || !normal) return false;
+    for (let i = 0; i < indices.getCount(); i += 3) {
+      const [a, b, c] = p.map((out, k) => position.getElement(indices.getScalar(i + k), out));
+      const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      const face = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+      const length = Math.hypot(...face);
+      if (length < 1e-6) continue;
+      for (let k = 0; k < 3; k += 1) {
+        normal.getElement(indices.getScalar(i + k), n);
+        if ((n[0] * face[0] + n[1] * face[1] + n[2] * face[2]) / length < 0.99) return false;
+      }
+    }
+    return true;
+  };
+  for (const mesh of document.getRoot().listMeshes()) {
+    for (const primitive of mesh.listPrimitives()) {
+      const baked = primitive.getAttribute('TEXCOORD_1') ?? primitive.getAttribute('COLOR_0');
+      const normal = primitive.getAttribute('NORMAL');
+      if (baked && normal && isFlat(primitive)) {
+        primitive.setAttribute('NORMAL', null);
+        // only the root still holds it
+        if (normal.listParents().length === 1) normal.dispose();
+      }
+    }
+  }
+}
+
 export async function optimizeGlb(options: Options): Promise<void> {
   await MeshoptDecoder.ready;
   await MeshoptEncoder.ready;
@@ -83,6 +125,9 @@ export async function optimizeGlb(options: Options): Promise<void> {
     transforms.push(simplify({ simplifier: MeshoptSimplifier, ratio: options.simplifyRatio, error: 0.001 }));
   }
   await document.transform(...transforms);
+  if (options.dropFlatNormals) {
+    dropFlatNormals(document);
+  }
   if (document.getRoot().listTextures().length > 0) {
     if (options.losslessTexturePattern) {
       await Promise.all(document.getRoot().listTextures().map(texture =>
@@ -104,7 +149,7 @@ export async function optimizeGlb(options: Options): Promise<void> {
       }));
     }
   }
-  await document.transform(meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
+  await document.transform(meshopt({ encoder: MeshoptEncoder, level: options.compactNormals ? 'high' : 'medium' }));
   await io.write(options.output, document);
   const before = (await stat(options.input)).size;
   const after = (await stat(options.output)).size;
