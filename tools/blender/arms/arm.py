@@ -63,22 +63,33 @@ def _bundle(theta, s, th0, width, s0, s1, amp):
 
 
 def muscle_offset(theta, s):
-    """radial offset (cm) of the synthetic muscle over the core section.
+    """radial offset (cm) of the tailored tactical combat sleeve folds over the core section.
 
-    lean bundles on the palm and thumb side where they show; the back of the
-    forearm stays smooth under the plates. zero through the wrist and the
-    watch zone so the band and the strap sit on the plain section.
+    zero through the wrist and watch zone so the glove cuff and dive watch sit
+    cleanly on the fitted under-sleeve; past the watch zone a subtle rolled
+    cuff lip transitions into organic diagonal combat-shirt fabric drapes.
     """
     theta = np.asarray(theta, dtype=np.float64)
     s = np.asarray(s, dtype=np.float64)
-    out = _bundle(theta, s, math.radians(268), 0.55, 9.5, 27.0, 0.26)  # flexors
-    out += _bundle(theta, s, math.radians(300), 0.32, 11.0, 25.0, 0.1)  # flexor ridge
-    out += _bundle(theta, s, math.radians(168), 0.42, 12.0, 28.5, 0.3)  # brachioradialis
-    out += _bundle(theta, s, math.radians(40), 0.5, 13.0, 26.0, 0.12)  # extensors
-    # the groove between the thumb side bundle and the flexors
-    out -= 0.07 * np.exp(-(_wrap(theta - math.radians(218)) / 0.16) ** 2) * smoothstep(11.0, 15.0, s) * (
-        1 - smoothstep(22.0, 27.0, s))
-    return out * smoothstep(P.WATCH_ZONE_S[1] + 0.3, P.WATCH_ZONE_S[1] + 2.5, s) * (1 - smoothstep(27.5, 30.0, s))
+    # tailored cuff hem roll right past the watch zone (s = 9.2..11.6 cm)
+    cuff_gate = smoothstep(8.95, 9.55, s) * (1.0 - smoothstep(10.8, 12.2, s))
+    cuff_pleat = 0.24 + 0.055 * np.cos(theta * 3.0 + 0.4) + 0.035 * np.sin(theta * 5.0 - 0.8)
+    out = cuff_gate * cuff_pleat
+
+    # organic diagonal combat-sleeve fabric folds along the forearm
+    sleeve_gate = smoothstep(9.8, 12.4, s) * (1.0 - smoothstep(27.0, 30.2, s))
+    fold_a = 0.14 * np.sin(theta * 2.0 + s * 0.34 - 0.6)
+    fold_b = 0.085 * np.sin(theta * 3.0 - s * 0.42 + 1.1)
+    fold_c = 0.05 * np.cos(theta * 4.0 + s * 0.22 + 0.3)
+    # natural fuller forearm cloth drape on the outer/flexor side
+    drape = _bundle(theta, s, math.radians(265), 0.72, 10.5, 28.0, 0.22)
+    drape += _bundle(theta, s, math.radians(160), 0.58, 11.5, 28.5, 0.18)
+    drape += _bundle(theta, s, math.radians(35), 0.65, 11.5, 27.5, 0.14)
+    # slight inner elbow crease tuck
+    tuck = -0.09 * np.exp(-(_wrap(theta - math.radians(235)) / 0.26) ** 2) * smoothstep(14.0, 18.0, s) * (
+        1.0 - smoothstep(24.0, 28.5, s))
+    out = out + sleeve_gate * (0.14 + fold_a + fold_b + fold_c + drape + tuck)
+    return out
 
 
 # ---------------------------------------------------------------- upper arm

@@ -15,6 +15,7 @@ import {
 export class Speedometer {
   readonly root: HTMLDivElement;
   private readonly value: HTMLDivElement;
+  private readonly barFill: HTMLDivElement;
   private readonly strafe: HTMLDivElement;
   private readonly takeoff: HTMLSpanElement;
   private readonly gain: HTMLSpanElement;
@@ -37,6 +38,11 @@ export class Speedometer {
     unit.className = 'hud-speed-unit';
     unit.textContent = 'u/s';
     line.append(this.value, unit);
+    const bar = document.createElement('div');
+    bar.className = 'hud-speed-bar';
+    this.barFill = document.createElement('div');
+    this.barFill.className = 'hud-speed-bar-fill';
+    bar.append(this.barFill);
     this.strafe = document.createElement('div');
     this.strafe.className = 'hud-strafe';
     this.takeoff = stat('takeoff');
@@ -44,7 +50,7 @@ export class Speedometer {
     this.sync = stat('sync');
     this.jumps = stat('jumps');
     this.strafe.append(this.takeoff, this.gain, this.sync, this.jumps);
-    this.root.append(line, this.strafe);
+    this.root.append(line, bar, this.strafe);
     parent.appendChild(this.root);
   }
 
@@ -65,10 +71,13 @@ export class Speedometer {
     if (ups !== this.lastUps) {
       this.lastUps = ups;
       this.value.textContent = String(ups);
+      const ratio = Math.min(1, ups / 1500);
+      this.barFill.style.transform = `scaleX(${ratio.toFixed(4)})`;
     }
     if (trend !== this.lastTrend) {
       this.lastTrend = trend;
       this.value.dataset.trend = trend;
+      this.barFill.dataset.trend = trend;
     }
 
     const key = !this.showStrafe || !view

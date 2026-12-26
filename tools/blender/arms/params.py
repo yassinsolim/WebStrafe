@@ -72,26 +72,25 @@ THUMB = dict(
 )
 
 # ---------------------------------------------------------------- forearm
-# synthetic muscle cross sections along the forearm, s in cm from the wrist
-# joint. width is the full x size, top/bottom are the dorsal/palmar surface
-# heights relative to the bone axis. a lean, tapered forearm: narrow wrist,
-# the flexor mass on the palm side towards the elbow.
-FOREARM_S = np.array([-2.0, 0.0, 3.0, 6.0, 9.0, 13.0, 18.0, 23.0, 26.0, 29.0, 34.0])
-FOREARM_W = np.array([5.0, 5.0, 5.15, 5.6, 6.2, 6.95, 7.6, 8.0, 7.8, 7.6, 7.5])
-FOREARM_TOP = np.array([1.62, 1.62, 1.7, 1.86, 2.08, 2.42, 2.82, 3.2, 3.25, 3.2, 3.15])
-FOREARM_BOT = np.array([-1.62, -1.62, -1.72, -2.02, -2.45, -3.0, -3.48, -3.78, -3.5, -3.35, -3.3])
+# anatomical wrist tapering into a tailored tactical combat sleeve past the
+# watch zone (s >= 9.0 cm), s in cm from the wrist joint. width is full x size,
+# top/bottom are dorsal/palmar heights relative to the bone axis.
+FOREARM_S = np.array([-2.0, 0.0, 3.0, 6.0, 8.8, 10.5, 14.0, 18.5, 23.0, 26.0, 29.0, 34.0])
+FOREARM_W = np.array([5.25, 5.3, 5.55, 5.95, 6.35, 7.25, 8.05, 8.65, 9.05, 8.95, 8.8, 8.7])
+FOREARM_TOP = np.array([1.72, 1.72, 1.82, 1.98, 2.15, 2.55, 2.92, 3.3, 3.55, 3.55, 3.5, 3.45])
+FOREARM_BOT = np.array([-1.72, -1.72, -1.84, -2.1, -2.35, -2.8, -3.28, -3.68, -3.92, -3.75, -3.62, -3.55])
 # superellipse exponent (2 = ellipse), squarer at the wrist
-FOREARM_N = np.array([2.5, 2.5, 2.4, 2.3, 2.2, 2.1, 2.05, 2.0, 2.0, 2.0, 2.0])
+FOREARM_N = np.array([2.45, 2.45, 2.35, 2.25, 2.18, 2.12, 2.06, 2.02, 2.0, 2.0, 2.0, 2.0])
 
 # upper arm core (s from the elbow joint towards the shoulder)
-UPPERARM_RADIUS = 4.4
+UPPERARM_RADIUS = 4.85
 
-# the muscle field runs to here, the lofted upper arm takes over under a ring
+# the sleeve/glove field runs to here, the lofted upper arm takes over under a hem
 ARM_SDF_END_S = 31.0
-# mechanical wrist band around the twist bone, nothing else in the watch zone
-WRIST_BAND_S = (1.5, 3.1)
+# fitted tactical velcro wrist cuff around the twist bone, clear of the watch zone
+WRIST_BAND_S = (1.1, 3.55)
 WATCH_ZONE_S = (4.2, 8.9)
-# forearm plates start here (past the watch strap)
+# tailored tactical combat sleeve cuff starts cleanly past the watch strap
 PLATE_START_S = 9.3
 
 # twist blend: forearm -> forearm_twist between these s values, the watch

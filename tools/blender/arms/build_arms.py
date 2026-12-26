@@ -61,6 +61,15 @@ def log(msg, t0=[time.time()]):
 
 
 def enable_gpu():
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.seed = 7
+    # Respect CPU-only environments (e.g. CUDA_VISIBLE_DEVICES="" or BLENDER_CPU=1)
+    # so local GPU VRAM services are never touched.
+    cuda_env = os.environ.get("CUDA_VISIBLE_DEVICES")
+    if os.environ.get("BLENDER_CPU") == "1" or (cuda_env is not None and cuda_env.strip() == ""):
+        scene.cycles.device = "CPU"
+        return
     prefs = bpy.context.preferences.addons["cycles"].preferences
     for dev_type in ("METAL", "OPTIX", "CUDA", "HIP", "ONEAPI"):
         try:
@@ -71,10 +80,7 @@ def enable_gpu():
     prefs.get_devices()
     for d in prefs.devices:
         d.use = d.type != "CPU"
-    scene = bpy.context.scene
-    scene.render.engine = "CYCLES"
     scene.cycles.device = "GPU" if any(d.use for d in prefs.devices) else "CPU"
-    scene.cycles.seed = 7
 
 
 # ---------------------------------------------------------------- mesh helpers

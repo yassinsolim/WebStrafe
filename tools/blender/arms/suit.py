@@ -29,8 +29,8 @@ def frame_from(u, hint):
 
 
 def _slim_x(x):
-    """the palm outline narrowed about the middle of the hand"""
-    return 0.8 + (np.asarray(x, dtype=np.float64) - 0.8) * 0.92
+    """anatomical adult tactical-glove palm width (natural fullness, not spindly)"""
+    return 0.75 + (np.asarray(x, dtype=np.float64) - 0.75) * 0.985
 
 
 class SuitShape:
@@ -74,12 +74,12 @@ class SuitShape:
 
     # ------------------------------------------------------------ palm
     def palm_top(self, x, y):
-        t = np.interp(y, [-1.0, 0.0, 3.0, 6.0, 9.0, 11.5], [1.62, 1.6, 1.56, 1.42, 1.22, 1.08])
-        return t - 0.036 * (x - 0.6) ** 2
+        t = np.interp(y, [-1.0, 0.0, 3.0, 6.0, 9.0, 11.5], [1.72, 1.70, 1.66, 1.54, 1.38, 1.18])
+        return t - 0.032 * (x - 0.55) ** 2
 
     def palm_bot(self, x, y):
-        b = np.interp(y, [-1.0, 0.0, 3.0, 6.0, 9.0, 11.5], [-1.6, -1.6, -1.42, -1.32, -1.5, -1.32])
-        return b + 0.01 * (x - 0.7) ** 2
+        b = np.interp(y, [-1.0, 0.0, 3.0, 6.0, 9.0, 11.5], [-1.70, -1.70, -1.52, -1.42, -1.58, -1.36])
+        return b + 0.01 * (x - 0.65) ** 2
 
     def sd_palm_slab(self, p):
         x, y, z = p[:, 0], p[:, 1], p[:, 2]
@@ -201,4 +201,4 @@ class SuitShape:
         return self.fields(p)
 
     def bounds(self):
-        return np.array([-7.6, -(P.ARM_SDF_END_S + 0.4), -5.0]), np.array([6.2, 20.2, 4.8])
+        return np.array([-8.6, -(P.ARM_SDF_END_S + 0.6), -6.2]), np.array([7.4, 20.4, 5.8])

@@ -36,7 +36,7 @@
 .loading-shade {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, #11151385 0%, transparent 20% 55%, #111513eb 100%);
+  background: linear-gradient(180deg, rgba(11, 15, 20, 0.56) 0%, transparent 22% 55%, rgba(11, 15, 20, 0.94) 100%);
 }
 
 .loading-brand {
