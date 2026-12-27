@@ -11,19 +11,23 @@ This page lists the budgets, how each preset scales and the measured numbers.
 | frame time p95, Balanced, typical laptop at 1080p | 16.7 ms (60 fps) | not measured on a laptop, see below | `tools/shots/fps.mjs` |
 | frame time, Balanced, M5 at 1440p | median 4.2 ms, p99 8.3 ms | median 3.0 to 3.3 ms, p99 5.6 to 7.6 ms | `tools/shots/perf.mjs` |
 | frame time, High, M5 at 1440p | median 8.3 ms (120 fps), p99 16.7 ms | median 6.1 to 6.7 ms, p99 12.8 to 14.3 ms | `tools/shots/perf.mjs` |
-| draw calls per frame | 150 | 65 to 93, rebuilt maps 141 to 173 (**over**) | `calls` in `tools/shots/perf.mjs` |
-| triangles per frame | 150k | 79k to 94k, rebuilt maps 184k to 282k (**over**) | `tris` in `tools/shots/perf.mjs` |
-| map texture memory (scene + lightmap, transcoded) | 16 MB | 12.9 to 14.3 MB | `tools/assets/budgets.test.ts` |
+| draw calls per frame, standing at the spawn | 140 | 65 to 93, Cascade 130, Ochre Cut 128, Emberdrift 141 (**over**) | `calls` in `tools/shots/perf.mjs` |
+| triangles per frame | 150k | 79k to 94k, Emberdrift 184k, Ochre Cut 604k, Cascade 728k (**over**) | `tris` in `tools/shots/perf.mjs` |
+| map texture memory (scene, lightmap, wear and land, transcoded) | 16 MB, Cascade and Ochre Cut 144 MB | 12.9 to 14.3 MB, Cascade 121 MB, Ochre Cut 120 MB | `tools/assets/budgets.test.ts` |
 | viewmodel texture memory (arms + both guns) | 12 MB | 10.4 MB | `tools/assets/budgets.test.ts` |
-| map download | 8 MB | 1.2 to 7.5 MB | `src/world/__tests__/BuiltMaps.test.ts` |
+| map download, uncompressed | 8 MB, Cascade and Ochre Cut 16 MB | 1.2 to 5.6 MB, Cascade 13.5 MB, Ochre Cut 12.9 MB | `src/world/__tests__/BuiltMaps.test.ts` |
 | viewmodel GLB download | 1.5 MB each | 1.0 to 1.3 MB | `tools/assets/budgets.test.ts` |
 
-Cascade, Ochre Cut and Emberdrift went over the per frame budgets when they were
-rebuilt. From the spawn, on High: Cascade 173 calls and 282k triangles (127 and
-86k before), Ochre Cut 161 and 206k, Emberdrift 155 and 184k. On Balanced: 159,
-145 and 141 calls with the same triangles (Cascade 92 and 72k before, Emberdrift
-81 and 78k). Distant towns, trees and mountains are the largest group, the first
-place to cut if a GPU run misses the frame time budget.
+The spawn numbers are for Balanced. High draws 7 calls more. Cascade and Ochre Cut
+carry scanned props, surveyed land and distant towns, which takes them four to
+five times over the triangle budget (72k and 206k before they were rebuilt and
+dressed). Distant trees and the land mesh are the largest group, the first place
+to cut if a GPU run misses the frame time budget.
+
+The viewmodel probe comes on top while the player moves: it draws one 32 px view of
+the world per frame. Falling over Cascade on Balanced the median frame has 176
+calls and 1.2M triangles, so a surf run is over the draw call limit too. A respawn
+captures all six sides in one frame, up to 434 calls.
 
 Every texture ships as KTX2 (ETC1S, UASTC for the Deagle's normal map), made
 by `tools/assets/ktx2-textures.ts`. They transcode to ASTC, BC7 or ETC2 on the

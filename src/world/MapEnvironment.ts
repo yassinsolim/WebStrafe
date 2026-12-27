@@ -7,6 +7,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  NoColorSpace,
   PMREMGenerator,
   RepeatWrapping,
   SRGBColorSpace,
@@ -33,7 +34,9 @@ import { QUALITY_PRESETS, type QualityPreset } from '../render/quality';
 import { AerialHaze, type HazeSettings } from '../render/aerialHaze';
 import { createPanoramaUniforms, createSkyMaterial } from '../render/skyMaterial';
 import { buildWaterMaterial, createWaterUniforms } from '../render/waterMaterials';
+import { buildTerrainMaterial, type TerrainTextures } from '../render/terrainMaterial';
 import { buildBakedMaterial, buildFullBakeMaterial } from '../render/worldMaterials';
+import { SH9ProbeField } from './sh9Probes';
 
 export interface ResolvedSky {
   zenith: Color;
@@ -88,6 +91,9 @@ export interface ResolvedEnvironment {
   grade: ColorGrade;
   /** glow and valley mist on top of the fog, null keeps the plain fog */
   haze: HazeSettings | null;
+  terrain: { map: string; hue: string; detail: string; scale: number } | null;
+  /** path of the light grid */
+  probes: string | null;
 }
 
 const DEFAULT_BACKGROUND = '#9ab9d5';
@@ -150,6 +156,8 @@ export function resolveEnvironment(config?: MapEnvironmentConfig): ResolvedEnvir
       envIntensity: 1,
       grade: resolveGrade(undefined, 1),
       haze: null,
+      terrain: null,
+      probes: null,
     };
   }
   const skyConfig = config.sky;
@@ -213,6 +221,10 @@ export function resolveEnvironment(config?: MapEnvironmentConfig): ResolvedEnvir
     envIntensity: finite(config.envIntensity, 1, 0, 8),
     grade: resolveGrade(config.grade, exposure),
     haze: config.haze ? resolveHaze(config.haze) : null,
+    terrain: config.terrain && [config.terrain.map, config.terrain.hue, config.terrain.detail].every((file) => typeof file === 'string')
+      ? { map: config.terrain.map, hue: config.terrain.hue, detail: config.terrain.detail, scale: finite(config.terrain.scale, 1, 0.01, 100) }
+      : null,
+    probes: typeof config.probes === 'string' && config.probes.length > 0 ? config.probes : null,
   };
 }
 
@@ -244,28 +256,73 @@ export async function decodeMapLightmaps(
   files: ReadonlyMap<string, ArrayBuffer>,
   onLog?: (message: string) => void,
 ): Promise<Array<Texture | null>> {
-  return Promise.all(resolveEnvironment(meta.environment).lightmaps.map(async ({ path }) => {
-    const bytes = files.get(path);
-    if (!bytes) return null;
-    try {
-      const texture = await decodeLightmap(path, bytes);
-      texture.name = path;
-      texture.channel = 1;
-      return texture;
-    } catch (error) {
-      onLog?.(`[MapEnvironment] lightmap ${path} failed to decode: ${String(error)}`);
-      return null;
-    }
-  }));
+  return Promise.all(resolveEnvironment(meta.environment).lightmaps.map(({ path }) => decodeLightmap(path, files, onLog)));
 }
 
-async function decodeLightmap(path: string, bytes: ArrayBuffer): Promise<Texture> {
-  const ktx2 = textureTranscoder();
-  if (path.endsWith('.ktx2') && ktx2) {
-    // gpu compressed, srgb rgb and linear alpha come from the file itself
-    return new Promise((resolve, reject) => ktx2.parse(bytes, resolve, reject));
+/** the `weather` layer of each lightmap, same order; a map without one keeps its clean surfaces */
+export async function decodeMapWeather(
+  meta: MapMeta,
+  files: ReadonlyMap<string, ArrayBuffer>,
+  onLog?: (message: string) => void,
+): Promise<Array<Texture | null>> {
+  return Promise.all(resolveEnvironment(meta.environment).lightmaps.map(({ weather }) => (weather ? decodeLightmap(weather, files, onLog) : null)));
+}
+
+/** light, colour and detail of the ground around the map, null when it has none or one is missing */
+export async function decodeMapTerrain(
+  meta: MapMeta,
+  files: ReadonlyMap<string, ArrayBuffer>,
+  onLog?: (message: string) => void,
+): Promise<TerrainTextures | null> {
+  const terrain = resolveEnvironment(meta.environment).terrain;
+  if (!terrain) return null;
+  const [lit, hue, detail] = await Promise.all([terrain.map, terrain.hue, terrain.detail].map((file) => decodeStored(file, files, onLog)));
+  if (!lit || !hue || !detail) return null;
+  detail.colorSpace = NoColorSpace;
+  detail.wrapS = RepeatWrapping;
+  detail.wrapT = RepeatWrapping;
+  // the land is mostly seen at a grazing angle, there the scan would smear
+  detail.anisotropy = 4;
+  return { lit, hue, detail, scale: terrain.scale };
+}
+
+export function decodeMapProbes(
+  meta: MapMeta,
+  files: ReadonlyMap<string, ArrayBuffer>,
+  onLog?: (message: string) => void,
+): SH9ProbeField | null {
+  const path = resolveEnvironment(meta.environment).probes;
+  const bytes = path ? files.get(path) : undefined;
+  if (!bytes) return null;
+  try {
+    return SH9ProbeField.parse(bytes);
+  } catch (error) {
+    onLog?.(`[MapEnvironment] probes ${path} failed to decode: ${String(error)}`);
+    return null;
   }
-  return decodeImage(bytes, false);
+}
+
+async function decodeLightmap(path: string, files: ReadonlyMap<string, ArrayBuffer>, onLog?: (message: string) => void): Promise<Texture | null> {
+  const texture = await decodeStored(path, files, onLog);
+  if (texture) texture.channel = 1;
+  return texture;
+}
+
+async function decodeStored(path: string, files: ReadonlyMap<string, ArrayBuffer>, onLog?: (message: string) => void): Promise<Texture | null> {
+  const bytes = files.get(path);
+  if (!bytes) return null;
+  const ktx2 = textureTranscoder();
+  try {
+    // gpu compressed, srgb rgb and linear alpha come from the file itself
+    const texture = path.endsWith('.ktx2') && ktx2
+      ? await new Promise<Texture>((resolve, reject) => ktx2.parse(bytes, resolve, reject))
+      : await decodeImage(bytes, false);
+    texture.name = path;
+    return texture;
+  } catch (error) {
+    onLog?.(`[MapEnvironment] ${path} failed to decode: ${String(error)}`);
+    return null;
+  }
 }
 
 async function decodeImage(bytes: ArrayBuffer, flip: boolean): Promise<Texture> {
@@ -393,13 +450,16 @@ export class MapEnvironment {
 
   /** applies the map's environment (or the default one) and swaps in lightmapped materials */
   public apply(map: LoadedMap | null): void {
-    if (this.map !== map) this.map?.sky?.dispose();
+    if (this.map && this.map !== map) {
+      const { sky, terrain } = this.map;
+      for (const texture of [sky, terrain?.lit, terrain?.hue, terrain?.detail]) texture?.dispose();
+    }
     this.map = map;
     const env = resolveEnvironment(map?.meta.environment);
     this.applyResolved(env, map?.sky ?? null);
     this.applyWorldMaterials();
     if (map) {
-      this.applySceneryMaterials(map.sceneRoot);
+      this.applySceneryMaterials(map.sceneRoot, map.terrain ?? null);
       this.sharpenTextures(map.sceneRoot);
     }
   }
@@ -599,28 +659,26 @@ export class MapEnvironment {
       // the world only receives live shadows, its own come from the bake
       child.receiveShadow = true;
       child.castShadow = false;
-      const baked = child.geometry.getAttribute('uv1') ?? child.geometry.getAttribute('color');
-      if (env.lightmapMode === 'indirect' && baked && !child.userData.windingNormals) {
-        alignNormals(child);
-      }
     });
     if (env.lightmaps.length === 0 || textures.length === 0) return;
     applyLightmaps(map.sceneRoot, env, textures, {
       preset: this.preset,
       normals: this.normals,
       haze: this.haze,
+      weather: map.weather,
     });
   }
 
   /** water and distant scenery: no lightmap, one swap for every preset */
-  private applySceneryMaterials(root: Object3D): void {
+  private applySceneryMaterials(root: Object3D, terrain: TerrainTextures | null): void {
     const built = new Map<Material, Material>();
     root.traverse((child) => {
       if (!(child instanceof Mesh) || !(child.material instanceof MeshStandardMaterial)) return;
       const source = child.material;
       const scenery = built.get(source)
         ?? buildWaterMaterial(source.name, this.water, this.panorama, this.haze)
-        ?? (source.name.startsWith('vista') ? buildVistaMaterial(source, this.haze) : null);
+        ?? (source.name.startsWith('vista') ? buildVistaMaterial(source, this.haze) : null)
+        ?? (source.name === 'terrain' && terrain ? buildTerrainMaterial(source, terrain, this.haze) : null);
       if (!scenery) return;
       built.set(source, scenery);
       child.material = scenery;
@@ -678,27 +736,29 @@ function normalsFollowWinding(geometry: BufferGeometry): boolean {
  * cycles baked against the winding, so live lighting has to use it too. some faces of
  * the older maps (the big floor slabs) carry normals that point the other way, and
  * faceted meshes ship without any: both get theirs from the triangles. smooth terrain
- * keeps its own, they don't crease where the lightmap has a seam.
+ * keeps its own, they don't crease where the lightmap has a seam. never compute into the
+ * attribute of the file: it has 8 bits, small triangles round to no normal at all.
  */
-function alignNormals(mesh: Mesh): void {
+export function alignNormals(mesh: Mesh): void {
   if (!normalsFollowWinding(mesh.geometry)) {
     mesh.geometry.deleteAttribute('normal');
     mesh.geometry.computeVertexNormals();
   }
-  mesh.userData.windingNormals = true;
 }
 
 export interface LightmapBuildOptions {
   preset: QualityPreset;
   normals: NormalFromAlbedo | null;
   haze?: AerialHaze;
+  /** wear over each lightmap's uvs, same order as the lightmaps */
+  weather?: readonly (Texture | null)[];
 }
 
 /**
  * gives every mesh with a `uv1` attribute its lightmapped material. v2 'full'
  * bakes become MeshBasicMaterial(map, color, lightMap); 'indirect' bakes get a
  * lit material with the sun masked by the bake (see render/worldMaterials), also
- * for the meshes that carry that bake in vertex colors. the gltf material is kept
+ * for the meshes that carry that bake in vertex colors or per instance. the gltf material is kept
  * in userData so a preset change can rebuild from it. shared materials are
  * converted once. returns how many meshes got baked light.
  */
@@ -713,8 +773,10 @@ export function applyLightmaps(
   const indirect = env.lightmapMode === 'indirect' && options !== undefined;
   root.traverse((child) => {
     if (!(child instanceof Mesh)) return;
+    const instanced = child.geometry.getAttribute('wsLight') !== undefined;
     // small trims carry the same light in color_0 instead of the atlas
-    const perVertex = !child.geometry.getAttribute('uv1');
+    const perVertex = !instanced && !child.geometry.getAttribute('uv1');
+    if (instanced && !indirect) return;
     if (perVertex && !(indirect && child.geometry.getAttribute('color'))) return;
     const index = lightmapIndexForMesh(child.name, env.lightmaps);
     const texture = index >= 0 ? textures[index] : null;
@@ -728,13 +790,15 @@ export function applyLightmaps(
       if (!(material instanceof MeshStandardMaterial)) {
         return material;
       }
-      const key = `${material.uuid}:${perVertex ? 'vertex' : index}`;
+      const key = `${material.uuid}:${instanced ? 'instance' : perVertex ? 'vertex' : index}`;
       let built = converted.get(key);
       if (!built) {
         built = indirect
           ? buildBakedMaterial(material, {
               preset: options.preset,
-              lightMap: perVertex ? null : texture,
+              lightMap: perVertex || instanced ? null : texture,
+              instanced,
+              weather: options.weather?.[index],
               lightMapIntensity: env.lightMapIntensity * env.indirectIntensity,
               indirectTint: env.indirectTint,
               normals: options.normals,

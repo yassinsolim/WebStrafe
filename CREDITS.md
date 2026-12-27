@@ -15,15 +15,69 @@ below is original WebStrafe work.
 - ["Weathered Brown Planks", crates, doors and shutters in the maps](https://polyhaven.com/a/weathered_brown_planks) by Dimitrios Savva (photography) and Rico Cilliers (processing), Poly Haven. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
   Files: `tools/blender/maps/textures/cc0/planks_albedo.webp`, `tools/blender/maps/textures/cc0/planks_normal.webp`.
   Resized, ambient occlusion painted into the colour.
-- ["Clay Roof Tiles 02", "Rusty Metal 04", "Marble Cliff 05", "Marble Cliff 03" and "Rock Wall 16", roofs, ironwork and cliffs in the maps](https://polyhaven.com/a/clay_roof_tiles_02) by Amal Kumar (Poly Haven). License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
-  Files: `tools/blender/maps/textures/cc0/terracotta_albedo.webp`, `tools/blender/maps/textures/cc0/terracotta_normal.webp`, `tools/blender/maps/textures/cc0/steel_albedo.webp`, `tools/blender/maps/textures/cc0/steel_normal.webp`, `tools/blender/maps/textures/cc0/alpine_albedo.webp`, `tools/blender/maps/textures/cc0/alpine_normal.webp`, `tools/blender/maps/textures/cc0/quarry_albedo.webp`, `tools/blender/maps/textures/cc0/quarry_normal.webp`, `tools/blender/maps/textures/cc0/basalt_albedo.webp`, `tools/blender/maps/textures/cc0/basalt_normal.webp`.
-  Other sources: https://polyhaven.com/a/rusty_metal_04, https://polyhaven.com/a/marble_cliff_05, https://polyhaven.com/a/marble_cliff_03, https://polyhaven.com/a/rock_wall_16. Resized, ambient occlusion painted into the colour.
+- ["Clay Roof Tiles 02", "Rusty Metal 04", "Marble Cliff 03" and "Rock Wall 16", roofs, ironwork and cliffs in the maps](https://polyhaven.com/a/clay_roof_tiles_02) by Amal Kumar (Poly Haven). License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `tools/blender/maps/textures/cc0/terracotta_albedo.webp`, `tools/blender/maps/textures/cc0/terracotta_normal.webp`, `tools/blender/maps/textures/cc0/steel_albedo.webp`, `tools/blender/maps/textures/cc0/steel_normal.webp`, `tools/blender/maps/textures/cc0/quarry_albedo.webp`, `tools/blender/maps/textures/cc0/quarry_normal.webp`, `tools/blender/maps/textures/cc0/basalt_albedo.webp`, `tools/blender/maps/textures/cc0/basalt_normal.webp`.
+  Other sources: https://polyhaven.com/a/rusty_metal_04, https://polyhaven.com/a/marble_cliff_03, https://polyhaven.com/a/rock_wall_16. Resized, ambient occlusion painted into the colour.
 - ["Granite Tile", polished surf ramp stone](https://polyhaven.com/a/granite_tile) by Charlotte Baglioni (Poly Haven). License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
   Files: `tools/blender/maps/textures/cc0/slate_albedo.webp`, `tools/blender/maps/textures/cc0/slate_normal.webp`.
   Resized and lightened, ambient occlusion painted into the colour.
 - ["Stadium Limestone Gravel Floor", courtyard ground in the maps](https://polyhaven.com/a/stadium_limestone_gravel_floor) by Dimitrios Savva (Poly Haven). License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
   Files: `tools/blender/maps/textures/cc0/gravel_albedo.webp`, `tools/blender/maps/textures/cc0/gravel_normal.webp`.
   Resized, ambient occlusion painted into the colour.
+- ["Large Sandstone Blocks 01", "Sandstone Blocks 05", "Rough Plaster Broken", "Cobblestone Floor 01", "Roof 3" and "Castle Wall Slates", weathered masonry, plaster, cobbles and roofs in Ochre Cut and Cascade](https://polyhaven.com/a/large_sandstone_blocks_01) by Rob Tuytel (Poly Haven). License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `tools/blender/maps/textures/cc0/ashlar_albedo.webp`, `tools/blender/maps/textures/cc0/ashlar_normal.webp`, `tools/blender/maps/textures/cc0/socle_albedo.webp`, `tools/blender/maps/textures/cc0/socle_normal.webp`, `tools/blender/maps/textures/cc0/courses_albedo.webp`, `tools/blender/maps/textures/cc0/courses_normal.webp`, `tools/blender/maps/textures/cc0/old_plaster_albedo.webp`, `tools/blender/maps/textures/cc0/old_plaster_normal.webp`, `tools/blender/maps/textures/cc0/cobble_albedo.webp`, `tools/blender/maps/textures/cc0/cobble_normal.webp`, `tools/blender/maps/textures/cc0/roof_old_albedo.webp`, `tools/blender/maps/textures/cc0/roof_old_normal.webp`, `tools/blender/maps/textures/cc0/fieldstone_albedo.webp`, `tools/blender/maps/textures/cc0/fieldstone_normal.webp`.
+  Other sources: https://polyhaven.com/a/sandstone_blocks_05, https://polyhaven.com/a/rough_plaster_broken, https://polyhaven.com/a/cobblestone_floor_01, https://polyhaven.com/a/roof_3, https://polyhaven.com/a/castle_wall_slates. Resized, ambient occlusion painted into the colour.
+- ["Rock Wall 11", rubble walls in Ochre Cut and Cascade](https://polyhaven.com/a/rock_wall_11) by Dimitrios Savva (Poly Haven). License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `tools/blender/maps/textures/cc0/rubble_albedo.webp`, `tools/blender/maps/textures/cc0/rubble_normal.webp`.
+  Resized, ambient occlusion painted into the colour.
+- ["Rock Tile Floor", flagstones in Ochre Cut and Cascade](https://polyhaven.com/a/rock_tile_floor) by Charlotte Baglioni (Poly Haven). License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `tools/blender/maps/textures/cc0/flagstone_albedo.webp`, `tools/blender/maps/textures/cc0/flagstone_normal.webp`.
+  Resized, ambient occlusion painted into the colour.
+- ["Rock Face 03", "Rocks Ground 01" and "Withered Grass", close range detail of the land around Ochre Cut and Cascade](https://polyhaven.com/a/rock_face_03) by Dario Barresi and Rico Cilliers, Rob Tuytel, Charlotte Baglioni (Poly Haven). License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `tools/blender/maps/terrain/detail.webp`.
+  Other sources: https://polyhaven.com/a/rocks_ground_01, https://polyhaven.com/a/withered_grass. Light and dark only, one scan per colour channel.
+- ["Boulder 01", "Potted Plant 01", "Potted Plant 02", "Shrub 03" and "Tree Small 02", boulders and foliage in the maps](https://polyhaven.com/a/boulder_01) by Rico Cilliers (Poly Haven). License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `tools/blender/maps/props/boulder_b.glb`, `tools/blender/maps/props/ivy_wall.glb`, `tools/blender/maps/props/pine_umbrella.glb`, `tools/blender/maps/props/planter_box.glb`, `tools/blender/maps/props/potted_plant.glb`, `tools/blender/maps/props/weed_tuft.glb`.
+  Other sources: https://polyhaven.com/a/potted_plant_01, https://polyhaven.com/a/potted_plant_02, https://polyhaven.com/a/shrub_03, https://polyhaven.com/a/tree_small_02. Rebuilt with far fewer triangles, materials baked into one small texture each.
+- ["Fir Tree 01", "Fir Sapling Medium", "Island Tree 01", "Island Tree 02", "Grass Medium 01" and "Weed Plant 02", fir, cypress and olive trees, grass and weeds in the maps](https://polyhaven.com/a/fir_tree_01) by Rob Tuytel (photography, scanning) and Rico Cilliers (modeling, processing), Poly Haven. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `tools/blender/maps/props/cypress.glb`, `tools/blender/maps/props/fir_a.glb`, `tools/blender/maps/props/fir_b.glb`, `tools/blender/maps/props/grass_tuft.glb`, `tools/blender/maps/props/olive_a.glb`, `tools/blender/maps/props/olive_b.glb`, `tools/blender/maps/props/weed_tuft.glb`.
+  Other sources: https://polyhaven.com/a/fir_sapling_medium, https://polyhaven.com/a/island_tree_01, https://polyhaven.com/a/island_tree_02, https://polyhaven.com/a/grass_medium_01, https://polyhaven.com/a/weed_plant_02. Rebuilt with far fewer triangles, materials baked into one small texture each.
+- ["Wine Barrel 01", "Wooden Crate 01", "Planter Box 01", "Wooden Lantern 01" and "Antique Ceramic Vase 01", casks, crates and vessels in the maps](https://polyhaven.com/a/wine_barrel_01) by James Ray Cock (Poly Haven). License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `tools/blender/maps/props/barrel.glb`, `tools/blender/maps/props/crate_a.glb`, `tools/blender/maps/props/crate_b.glb`, `tools/blender/maps/props/lantern_wall.glb`, `tools/blender/maps/props/planter_box.glb`, `tools/blender/maps/props/vase.glb`.
+  Other sources: https://polyhaven.com/a/wooden_crate_01, https://polyhaven.com/a/planter_box_01, https://polyhaven.com/a/wooden_lantern_01, https://polyhaven.com/a/antique_ceramic_vase_01. Rebuilt with far fewer triangles, materials baked into one small texture each.
+- ["Namaqualand Cliff 02", "Mountainside", "Namaqualand Boulder 03", "Namaqualand Boulder 05", "Namaqualand Rocks 01" and "Namaqualand Stones 01", cliffs, boulders and stones in the maps](https://polyhaven.com/a/namaqualand_cliff_02) by Dario Barresi, Greg Zaal (photography), Jenelle van Heerden and Rico Cilliers (modeling), Poly Haven. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `tools/blender/maps/props/boulder_a.glb`, `tools/blender/maps/props/boulder_c.glb`, `tools/blender/maps/props/cliff_a.glb`, `tools/blender/maps/props/cliff_b.glb`, `tools/blender/maps/props/rubble_a.glb`, `tools/blender/maps/props/rubble_b.glb`, `tools/blender/maps/props/stones_small.glb`.
+  Other sources: https://polyhaven.com/a/mountainside, https://polyhaven.com/a/namaqualand_boulder_03, https://polyhaven.com/a/namaqualand_boulder_05, https://polyhaven.com/a/namaqualand_rocks_01, https://polyhaven.com/a/namaqualand_stones_01. Rebuilt with far fewer triangles, materials baked into one small texture each.
+- ["Searsia Lucida", "Othonna Cerarioides" and "Wild Rooibos Bush", shrubs in the maps](https://polyhaven.com/a/searsia_lucida) by Jenelle van Heerden (photography) and James Ray Cock (modeling), Poly Haven. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `tools/blender/maps/props/shrub_a.glb`, `tools/blender/maps/props/shrub_b.glb`, `tools/blender/maps/props/shrub_c.glb`.
+  Other sources: https://polyhaven.com/a/othonna_cerarioides, https://polyhaven.com/a/wild_rooibos_bush. Rebuilt with far fewer triangles, materials baked into one small texture each.
+- ["Rock Moss Set 01" and "Rock Moss Set 02", mossy rocks in the maps](https://polyhaven.com/a/rock_moss_set_01) by Kless Gyzen (Poly Haven). License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `tools/blender/maps/props/rocks_moss_a.glb`, `tools/blender/maps/props/rocks_moss_b.glb`.
+  Other sources: https://polyhaven.com/a/rock_moss_set_02. Rebuilt with far fewer triangles, materials baked into one small texture each.
+- ["Large Castle Door", courtyard doors in the maps](https://polyhaven.com/a/large_castle_door) by Tina (Poly Haven). License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `tools/blender/maps/props/castle_door.glb`.
+  Rebuilt with far fewer triangles, materials baked into one small texture each.
+- ["Large Iron Gate", gate and lantern brackets in the maps](https://polyhaven.com/a/large_iron_gate) by Josh Dean (Poly Haven). License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `tools/blender/maps/props/iron_gate.glb`, `tools/blender/maps/props/lantern_wall.glb`.
+  Rebuilt with far fewer triangles, materials baked into one small texture each.
+- ["Gothic Statue", statues in the maps](https://polyhaven.com/a/gothic_statue) by Benny Weimer (Poly Haven). License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `tools/blender/maps/props/statue.glb`.
+  Rebuilt with far fewer triangles, materials baked into one small texture each.
+- ["Painted Wooden Bench", benches in the maps](https://polyhaven.com/a/painted_wooden_bench) by Kirill Sannikov (Poly Haven). License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `tools/blender/maps/props/bench.glb`.
+  Rebuilt with far fewer triangles, materials baked into one small texture each.
+- ["Planter Pot Clay", clay pots in the maps](https://polyhaven.com/a/planter_pot_clay) by Amal Kumar (Poly Haven). License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `tools/blender/maps/props/pot_clay.glb`.
+  Rebuilt with far fewer triangles, materials baked into one small texture each.
+- [swissALTI3D and SWISSIMAGE, the Oeschinensee valley around Cascade](https://www.swisstopo.admin.ch/en/height-model-swissalti3d) by © swisstopo (Federal Office of Topography). License: [Open government data, free use with source](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices).
+  Files: `tools/blender/maps/terrain/surf_cascade.npz`, `tools/blender/maps/terrain/surf_cascade_albedo.webp`, `tools/blender/maps/terrain/surf_cascade_relief.webp`, `public/maps/surf_cascade/terrain.ktx2`, `public/maps/surf_cascade/terrain_hue.webp`.
+  Aerial photograph: https://www.swisstopo.admin.ch/en/orthoimage-swissimage-10. Resampled to a warped grid, shadows of the photograph removed, the ground lowered under the course, light baked in.
+- [RGE ALTI and BD ORTHO, the Calanques cove around Ochre Cut](https://geoservices.ign.fr/rgealti) by IGN (Institut national de l'information géographique et forestière). License: [Licence Ouverte 2.0 (Etalab)](https://www.etalab.gouv.fr/licence-ouverte-open-licence/).
+  Files: `tools/blender/maps/terrain/aim_ochrecut.npz`, `tools/blender/maps/terrain/aim_ochrecut_albedo.webp`, `tools/blender/maps/terrain/aim_ochrecut_relief.webp`, `public/maps/aim_ochrecut/terrain.ktx2`, `public/maps/aim_ochrecut/terrain_hue.webp`.
+  Aerial photograph: https://geoservices.ign.fr/bdortho. Resampled to a warped grid, shadows of the photograph removed, a spur and the town hill reshaped, light baked in.
+- [Terrain Tiles (Terrarium), the far ranges around Cascade](https://registry.opendata.aws/terrain-tiles/) by Mapzen, Tilezen and the listed elevation sources. License: [Open data, attribution of the sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md).
+  Files: `tools/blender/maps/terrain/surf_cascade.npz`.
+  Only the land outside the swissALTI3D cut, resampled to the same grid.
 - ["Evening Road 01 (Pure Sky)", the sky over Cascade](https://polyhaven.com/a/evening_road_01_puresky) by Sergej Majboroda (original) and Jarod Guest (sky edits), Poly Haven. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
   Files: `public/maps/surf_cascade/sky.webp`.
   Upper half only, turned to the map sun, range compressed to 8 bits.

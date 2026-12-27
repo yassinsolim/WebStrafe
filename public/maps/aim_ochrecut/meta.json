@@ -4,7 +4,7 @@
   "author": "WebStrafe Team",
   "source": "Original map built in Blender by tools/blender/maps/build_aim_ochrecut.py",
   "license": "Original work (MIT, same as the project)",
-  "attribution": "Original layout and models made for WebStrafe. Stone, wood and sky photography from Poly Haven (CC0).",
+  "attribution": "Original layout and models made for WebStrafe. Stone, wood, plants and sky photography from Poly Haven (CC0). Terrain and aerial photograph: IGN RGE ALTI and BD ORTHO (Licence Ouverte 2.0).",
   "spawns": [
     {
       "position": [
@@ -160,16 +160,25 @@
     },
     "lightmaps": [
       {
-        "path": "/maps/aim_ochrecut/lightmap.ktx2"
+        "path": "/maps/aim_ochrecut/lightmap.webp",
+        "weather": "/maps/aim_ochrecut/weather.webp"
       }
     ],
-    "lightMapIntensity": 4.7124,
+    "lightMapIntensity": 5.4978,
     "lightmapMode": "indirect",
     "indirectIntensity": 1.0,
     "envIntensity": 1.0,
     "grade": {
       "bloomThreshold": 2.5,
       "shafts": 0.04
-    }
+    },
+    "terrain": {
+      "map": "/maps/aim_ochrecut/terrain.ktx2",
+
+      "hue": "/maps/aim_ochrecut/terrain_hue.webp",
+      "detail": "/maps/aim_ochrecut/terrain_detail.webp",
+      "scale": 2.2
+    },
+    "probes": "/maps/aim_ochrecut/probes.bin"
   }
 }

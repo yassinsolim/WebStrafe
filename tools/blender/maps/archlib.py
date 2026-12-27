@@ -146,6 +146,45 @@ def pier_tower(b, c, rot, w, d, top_z, base_z, chunk, stone, trim, weight=0.05, 
 # buildings
 
 
+def bm_arch_stones(r_in, ring, depth, count, rng):
+    """single arch stones with open joints, every other one longer, an odd `count` has a
+    keystone at the crown that stands out. local x/z plane like _bm_voussoirs"""
+    bm = bmesh.new()
+    for k in range(count):
+        key = k * 2 == count - 1
+        r_out = r_in + ring * (1.75 if key else 1.0 if k % 2 else 0.78)
+        y = depth / 2 + (0.09 if key else rng.uniform(0.0, 0.03))
+        inner, outer = 0.008 / r_in, 0.008 / r_out
+        a0, a1 = math.pi * k / count, math.pi * (k + 1) / count
+        # the keystone widens upwards more than its joints ask for
+        flare = 0.06 if key else 0.0
+        ring_pts = [(r_in, a0 + inner), (r_out, a0 + outer - flare), (r_out, a1 - outer + flare), (r_in, a1 - inner)]
+        front = [bm.verts.new((math.cos(a) * r, -y, math.sin(a) * r)) for r, a in ring_pts]
+        back = [bm.verts.new((math.cos(a) * r, y, math.sin(a) * r)) for r, a in ring_pts]
+        bm.faces.new(front)
+        bm.faces.new(list(reversed(back)))
+        for i in range(4):
+            j = (i + 1) % 4
+            bm.faces.new((front[i], back[i], back[j], front[j]))
+    return M._outward(bm)
+
+
+def ridge_caps(b, c, rot, length, z, chunk, roof, weight=0.05, radius=0.2):
+    """a run of half round tiles over a ridge along local x, each lapping over the next"""
+    n = max(1, round(length / 0.9))
+    step = length / n
+    bm = bmesh.new()
+    for k in range(n):
+        x0, x1 = -length / 2 + k * step, -length / 2 + (k + 1) * step + 0.06
+        rows = [[bm.verts.new((x, -math.cos(math.pi * i / 4) * r, math.sin(math.pi * i / 4) * r - 0.06)) for i in range(5)]
+                for x, r in ((x0, radius), (x1, radius * 0.82))]
+        for i in range(4):
+            bm.faces.new((rows[0][i], rows[1][i], rows[1][i + 1], rows[0][i + 1]))
+        bm.faces.new(list(reversed(rows[0])))
+        bm.faces.new(rows[1])
+    b.add(M._transform(bm, rot, (c[0], c[1], z)), chunk, roof, rot_z=rot, weight=weight)
+
+
 def pyramid_roof(b, c, rot, w, d, z, h, chunk, roof, trim, over=0.7, weight=0.05):
     """hipped roof with a thin stone eave"""
     hw, hd = w / 2 + over, d / 2 + over
@@ -200,7 +239,7 @@ def window(b, c, rot, x, y, z, w, h, face, chunk, dark, trim, weight=0.02):
     b.add(M.bm_box((q[0], q[1], z + h / 2 + 0.14), (w + 0.5, 0.36, 0.28), rot_z=fr), chunk, trim, rot_z=fr, weight=weight)
 
 
-def house(b, c, rot, w, d, h, base_z, rng, chunk, wall, trim, roof, dark, weight=0.03, floors=None, buried=6.0):
+def house(b, c, rot, w, d, h, base_z, rng, chunk, wall, trim, roof, dark, weight=0.03, floors=None, buried=6.0, caps=False):
     """town house: plastered box sunk into the slope, rows of windows, tiled roof"""
     b.add(M.bm_box((c[0], c[1], base_z + (h - buried) / 2), (w, d, h + buried), rot_z=rot), chunk, wall, rot_z=rot, weight=weight)
     floors = floors or max(1, int(h / 3.4))
@@ -219,6 +258,8 @@ def house(b, c, rot, w, d, h, base_z, rng, chunk, wall, trim, roof, dark, weight
         pyramid_roof(b, c, rot, w, d, base_z + h, d * 0.28, chunk, roof, trim, weight=weight)
     else:
         gable_roof(b, c, rot, w, d, base_z + h, d * 0.3, chunk, roof, wall, weight=weight)
+        if caps:
+            ridge_caps(b, c, rot, w + 1.2, base_z + h + d * 0.3 + 0.28, chunk, roof, weight)
     q = _local(c, rot, w * 0.28, d * 0.18)
     b.add(M.bm_box((q[0], q[1], base_z + h + d * 0.28), (0.9, 0.9, d * 0.3 + 1.4), rot_z=rot), chunk, wall, rot_z=rot, weight=weight * 0.3)
 
@@ -259,7 +300,8 @@ def bell_tower(b, c, rot, w, base_z, top_z, chunk, stone, trim, roof, dark, meta
     for face in ((0, -1), (0, 1), (1, 0), (-1, 0)):
         p = _local(c, rot, face[0] * (w * 1.02 - t) / 2, face[1] * (w * 1.02 - t) / 2)
         fr = rot + (0.0 if face[0] == 0 else math.pi / 2)
-        b.add(M.bm_arch((p[0], p[1]), fr, span, spring, t, leg - (0.0 if face[0] == 0 else 0.02), w * 0.14, shaft_top, segments=10, bevel=0.0), chunk,
+        # each pair ends 2 cm inside the other: faces on one plane would shade each other black
+        b.add(M.bm_arch((p[0], p[1]), fr, span, spring, t, leg - 0.02, w * 0.14, shaft_top, segments=10, bevel=0.0), chunk,
               stone, rot_z=fr, weight=weight)
     b.add(M.bm_cylinder((c[0], c[1]), w * 0.2, shaft_top + belfry * 0.34, shaft_top + belfry * 0.68, segments=14, radius_top=w * 0.1), chunk, metal,
           weight=weight * 0.4)

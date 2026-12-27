@@ -34,7 +34,12 @@ vec3 wsAerial(vec3 color, vec3 ray) {
 
 const FOG_VERTEX = ShaderChunk.fog_vertex.replace(
   'vFogDepth = - mvPosition.z;',
-  'vFogDepth = - mvPosition.z;\n\tvWsRay = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz - cameraPosition;',
+  `vFogDepth = - mvPosition.z;
+	vec4 wsFogWorld = vec4( transformed, 1.0 );
+	#ifdef USE_INSTANCING
+		wsFogWorld = instanceMatrix * wsFogWorld;
+	#endif
+	vWsRay = ( modelMatrix * wsFogWorld ).xyz - cameraPosition;`,
 );
 
 /**

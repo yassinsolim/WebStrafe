@@ -1,11 +1,14 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
+import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 
 // performance budgets for shipped assets, see docs/PERFORMANCE.md
 const ROOT = path.resolve(__dirname, '..', '..');
 const MB = 1024 * 1024;
 const MAP_TEXTURE_GPU_BUDGET = 16 * MB;
+// scanned stone, a 4k map of the land and a light atlas without block compression
+const FLAGSHIP_TEXTURE_GPU_BUDGET = 144 * MB;
 // arms, both guns and the katana together
 const VIEWMODEL_TEXTURE_GPU_BUDGET = 14 * MB;
 const VIEWMODEL_FILE_BUDGET = 1.5 * MB;
@@ -51,7 +54,7 @@ const maps = readdirSync(path.join(ROOT, 'public/maps'), { withFileTypes: true }
   .filter((id) => statSync(path.join(ROOT, 'public/maps', id, 'scene.glb'), { throwIfNoEntry: false }));
 
 describe.each(maps)('map %s', (id) => {
-  it('ships every texture as ktx2 and stays inside the texture memory budget', () => {
+  it('ships every texture of the scene as ktx2 and stays inside the texture memory budget', async () => {
     const dir = path.join(ROOT, 'public/maps', id);
     let total = 0;
     for (const image of glbImages(path.join(dir, 'scene.glb'))) {
@@ -60,14 +63,19 @@ describe.each(maps)('map %s', (id) => {
       expect(info).not.toBeNull();
       total += gpuBytes(info!);
     }
-    // the practice scene is unlit and ships no lightmap
-    const lightmapFile = path.join(dir, 'lightmap.ktx2');
-    if (statSync(lightmapFile, { throwIfNoEntry: false })) {
-      const lightmap = ktxInfo(new Uint8Array(readFileSync(lightmapFile)));
-      expect(lightmap).not.toBeNull();
-      total += gpuBytes(lightmap!);
+    // the practice scene is unlit and ships no lightmap, only the flagships have wear and land
+    for (const name of readdirSync(dir).filter((f) => /^(lightmap|weather|terrain(_\w+)?)\./.test(f))) {
+      const bytes = readFileSync(path.join(dir, name));
+      const info = ktxInfo(new Uint8Array(bytes));
+      if (info) {
+        total += gpuBytes(info);
+      } else {
+        const { width, height } = await sharp(bytes).metadata();
+        total += width * height * 4 * (4 / 3);
+      }
     }
-    expect(total).toBeLessThan(MAP_TEXTURE_GPU_BUDGET);
+    const flagship = id === 'aim_ochrecut' || id === 'surf_cascade';
+    expect(total).toBeLessThan(flagship ? FLAGSHIP_TEXTURE_GPU_BUDGET : MAP_TEXTURE_GPU_BUDGET);
   });
 });
 

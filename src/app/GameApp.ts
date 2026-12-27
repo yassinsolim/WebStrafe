@@ -307,7 +307,8 @@ export class GameApp {
 
   constructor(rootElement: HTMLElement) {
     this.container = rootElement;
-    this.worldCamera = new PerspectiveCamera(100, window.innerWidth / window.innerHeight, 0.1, 6000);
+    // the surveyed terrain of the flagship maps reaches about 10 km out
+    this.worldCamera = new PerspectiveCamera(100, window.innerWidth / window.innerHeight, 0.1, 14000);
     this.worldCamera.rotation.order = 'YXZ';
     this.worldCamera.layers.enable(EFFECTS_LAYER);
 

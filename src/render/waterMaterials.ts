@@ -96,7 +96,7 @@ void main() {
 }
 `;
 
-// u runs across the stream, v along it in units of 40 m with upstream ahead
+// u runs across the stream, v along it in units of 40 m with upstream ahead, fewer where it falls fast
 const FALL_FRAGMENT = /* glsl */ `
 uniform float time;
 uniform vec3 sunColor;
@@ -112,17 +112,16 @@ void main() {
   vec3 along = dFdy(vWorld);
   // 1 on a vertical curtain, 0 on a flat stream
   float falling = 1.0 - abs(normalize(cross(across, along)).y);
-  float metres = vFlow.y * 40.0;
-  float speed = mix(3.0, 15.0, smoothstep(0.2, 0.8, falling));
-  float s = metres + time * speed;
+  float rapid = smoothstep(0.005, 0.08, falling) * 0.2;
+  float s = vFlow.y * 40.0 + time * 4.0;
   float wide = wNoise(vec2(vFlow.x * 7.0, s * 0.07));
   float fine = wNoise(vec2(vFlow.x * 31.0 + wide * 2.0, s * 0.19));
   float spray = wNoise(vec2(vFlow.x * 70.0, s * 0.6));
   float foam = wide * 0.45 + fine * 0.38 + spray * 0.17;
   float edge = min(vFlow.x, 1.0 - vFlow.x) * 2.0;
   float body = smoothstep(0.0, 0.34, edge - (fine - 0.5) * 0.3);
-  float white = mix(smoothstep(0.52, 0.86, foam + (1.0 - smoothstep(0.0, 0.4, edge)) * 0.22), smoothstep(0.2, 0.7, foam), falling);
-  vec3 albedo = mix(vec3(0.07, 0.19, 0.2), vec3(0.86, 0.91, 0.93), white);
+  float white = mix(smoothstep(0.52 - rapid, 0.86 - rapid, foam + (1.0 - smoothstep(0.0, 0.4, edge)) * 0.22), smoothstep(0.2, 0.7, foam), falling);
+  vec3 albedo = mix(vec3(0.09, 0.18, 0.17), vec3(0.86, 0.91, 0.93), white);
   vec3 light = skyLight + sunColor * mix(max(sunDir.y, 0.0), 0.45, falling) * 0.3183;
   float alpha = body * mix(mix(0.82, 0.98, white), 0.35 + 0.65 * white, falling);
   gl_FragColor = vec4(wsAerial(albedo * light, vWorld - cameraPosition), alpha);

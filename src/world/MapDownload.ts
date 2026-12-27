@@ -71,9 +71,11 @@ export class MapDownload {
 
   private async fetchTextures(meta: MapMeta): Promise<Map<string, ArrayBuffer>> {
     const found = new Map<string, ArrayBuffer>();
-    const { lightmaps, sky } = resolveEnvironment(meta.environment);
-    const paths = new Set(lightmaps.map((lightmap) => lightmap.path));
+    const { lightmaps, sky, terrain, probes } = resolveEnvironment(meta.environment);
+    const paths = new Set(lightmaps.flatMap(({ path, weather }) => (weather ? [path, weather] : [path])));
     if (sky?.panorama) paths.add(sky.panorama.path);
+    if (terrain) paths.add(terrain.map).add(terrain.hue).add(terrain.detail);
+    if (probes) paths.add(probes);
     const downloads = [...paths].map(async (path) => {
       const url = resolveMapAssetPath(path, this.entry.metaPath);
       try {

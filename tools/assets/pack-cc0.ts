@@ -1,9 +1,9 @@
 /**
  * packs raw poly haven downloads (cc0) into the small sources the map builds use.
  *
- *   npx tsx tools/assets/pack-cc0.ts <raw dir>
+ *   npx tsx tools/assets/pack-cc0.ts <raw dir> [name or map ...]
  *
- * reads   <raw dir>/tex/<slug>/{d,n,r,a}.jpg   2k diffuse, gl normal, roughness, ao
+ * reads   <raw dir>/tex/<slug>/{d,n,r,a}.jpg   1k or larger diffuse, gl normal, roughness, ao
  *         <raw dir>/hdri/<slug>.hdr            4k equirect
  * writes  tools/blender/maps/textures/cc0/<name>_{albedo,normal,rough}.webp
  *         public/maps/<map>/sky.webp
@@ -27,6 +27,8 @@ interface TexturePack {
   rough?: number;
   /** lifts a stone that is darker than its place in the map */
   gain?: number;
+  /** share of the ao painted into the albedo, less for a stone that is already stained */
+  cavity?: number;
 }
 
 const TEXTURES: TexturePack[] = [
@@ -35,12 +37,20 @@ const TEXTURES: TexturePack[] = [
   { name: 'terracotta', slug: 'clay_roof_tiles_02', albedo: 512, normal: 512 },
   { name: 'steel', slug: 'rusty_metal_04', albedo: 512, normal: 512, rough: 256 },
   { name: 'slate', slug: 'granite_tile', albedo: 1024, normal: 512, rough: 512, gain: 1.45 },
-  { name: 'alpine', slug: 'marble_cliff_05', albedo: 1024, normal: 512 },
   { name: 'quarry', slug: 'marble_cliff_03', albedo: 1024, normal: 512 },
   { name: 'gravel', slug: 'stadium_limestone_gravel_floor', albedo: 1024, normal: 512 },
   { name: 'basalt', slug: 'rock_wall_16', albedo: 1024, normal: 512, gain: 3 },
   { name: 'planks', slug: 'weathered_brown_planks', albedo: 512, normal: 512, gain: 1.8 },
   { name: 'plaster', slug: 'yellow_plaster', albedo: 512, normal: 512 },
+  { name: 'ashlar', slug: 'large_sandstone_blocks_01', albedo: 1024, normal: 512, gain: 1.42, cavity: 0.3 },
+  { name: 'courses', slug: 'sandstone_blocks_05', albedo: 1024, normal: 512, gain: 1.05 },
+  { name: 'rubble', slug: 'rock_wall_11', albedo: 1024, normal: 512 },
+  { name: 'socle', slug: 'large_sandstone_blocks_01', albedo: 1024, normal: 512, gain: 1.2 },
+  { name: 'old_plaster', slug: 'rough_plaster_broken', albedo: 1024, normal: 512, gain: 1.35 },
+  { name: 'flagstone', slug: 'rock_tile_floor', albedo: 1024, normal: 512 },
+  { name: 'cobble', slug: 'cobblestone_floor_01', albedo: 1024, normal: 512, gain: 1.15 },
+  { name: 'roof_old', slug: 'roof_3', albedo: 1024, normal: 512, gain: 1.15 },
+  { name: 'fieldstone', slug: 'castle_wall_slates', albedo: 1024, normal: 512, gain: 1.2 },
 ];
 
 interface SkyPack {
@@ -64,20 +74,22 @@ const CAVITY = 0.8;
 
 const raw = process.argv[2];
 if (!raw) {
-  console.error('usage: npx tsx tools/assets/pack-cc0.ts <raw dir>');
+  console.error('usage: npx tsx tools/assets/pack-cc0.ts <raw dir> [name or map ...]');
   process.exit(1);
 }
 const textureOut = 'tools/blender/maps/textures/cc0';
 mkdirSync(textureOut, { recursive: true });
 const kb = (file: string) => `${(statSync(file).size / 1024).toFixed(0)} KB`;
 
-for (const pack of TEXTURES) {
+const wanted = process.argv.slice(3);
+for (const pack of TEXTURES.filter((t) => !wanted.length || wanted.includes(t.name))) {
   const source = (kind: string) => path.join(raw, 'tex', pack.slug, `${kind}.jpg`);
   const out = (kind: string) => path.join(textureOut, `${pack.name}_${kind}.webp`);
   const color = await sharp(source('d')).resize(pack.albedo, pack.albedo).removeAlpha().raw().toBuffer();
   const ao = await sharp(source('a')).resize(pack.albedo, pack.albedo).greyscale().raw().toBuffer();
   for (let i = 0; i < ao.length; i += 1) {
-    const cavity = (1 - CAVITY + CAVITY * (ao[i] / 255)) * (pack.gain ?? 1);
+    const crevice = pack.cavity ?? CAVITY;
+    const cavity = (1 - crevice + crevice * (ao[i] / 255)) * (pack.gain ?? 1);
     for (let c = 0; c < 3; c += 1) color[i * 3 + c] = Math.min(255, Math.round(color[i * 3 + c] * cavity));
   }
   await sharp(color, { raw: { width: pack.albedo, height: pack.albedo, channels: 3 } }).webp({ quality: 88 }).toFile(out('albedo'));
@@ -88,7 +100,7 @@ for (const pack of TEXTURES) {
 
 const encodeSrgb = (v: number) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
 
-for (const sky of SKIES) {
+for (const sky of SKIES.filter((s) => !wanted.length || wanted.includes(s.map))) {
   const bytes = readFileSync(path.join(raw, 'hdri', `${sky.slug}.hdr`));
   const hdr = new HDRLoader().setDataType(FloatType)
     .parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);

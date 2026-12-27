@@ -99,6 +99,14 @@ the single biggest cost (about 3 ms for 4x).
   sharp baked shadows plus live specular, normal maps and shadows from players.
   Trims under 1.5 m² would waste the atlas on tiny islands, so their light is
   baked per vertex into `COLOR_0` with the same split.
+- **Wear, land and probes** (Cascade and Ochre Cut). `weather.webp` shares the
+  lightmap's UVs and stains the stone with grime, damp, sun bleach and tone per
+  block. The surveyed land is a fully baked unlit texture plus tiled rock and
+  grass detail near the camera (`terrainMaterial.ts`): brightness from the grey
+  `terrain.ktx2`, colour from the small `terrain_hue.webp`, because ETC1S tints
+  shaded rock. `probes.bin` is an SH9
+  probe grid with sun visibility over the play space; `sh9Probes.ts` samples it
+  trilinearly for light on moving things.
 - **Sky.** The renewed maps use a CC0 panorama (`skyMaterial.ts`), the others a
   linear HDR dome (gradient, sun disc, self-shadowed clouds). Either one is
   captured to a PMREM for image based light on players and weapons.

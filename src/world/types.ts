@@ -1,5 +1,7 @@
 import type { Object3D, Texture, Vector3 } from 'three';
 import type { SourceCvars } from '../movement/types';
+import type { TerrainTextures } from '../render/terrainMaterial';
+import type { SH9ProbeField } from './sh9Probes';
 
 export interface MapSpawn {
   position: [number, number, number];
@@ -55,6 +57,8 @@ export interface MapLightmapConfig {
   path: string;
   /** meshes whose name contains this string use the lightmap; omit for the default */
   match?: string;
+  /** wear and dirt over the same uvs, multiplies the surface: srgb of half the factor */
+  weather?: string;
 }
 
 export interface MapEnvironmentConfig {
@@ -109,6 +113,14 @@ export interface MapEnvironmentConfig {
     /** mist pooling in low ground: full below `low`, gone above `high` (world y, metres) */
     mist?: { low?: number; high?: number; density?: number };
   };
+  /**
+   * ground around the map (meshes with the material `terrain`): the brightness of
+   * aerial photo times baked light over `scale`, its colour at full brightness (`hue`),
+   * and a tiling detail layer (r rock, g grass, b scree)
+   */
+  terrain?: { map: string; hue: string; detail: string; scale: number };
+  /** light grid for players and weapons, see sh9Probes.ts */
+  probes?: string;
 }
 
 export interface MapMeta {
@@ -170,6 +182,11 @@ export interface LoadedMap {
   lightmaps?: Array<Texture | null>;
   /** meta.environment.sky.panorama, decoded; null when the map has none or it failed to load */
   sky?: Texture | null;
+  /** `weather` of each lightmap, same order */
+  weather?: Array<Texture | null>;
+  terrain?: TerrainTextures | null;
+  /** baked light in the air, null when the map has none */
+  probes?: SH9ProbeField | null;
 }
 
 export interface CustomMapRecord {

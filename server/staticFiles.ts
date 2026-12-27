@@ -33,6 +33,7 @@ const COMPRESSIBLE: Record<string, true> = {
   '.glb': true,
   '.gltf': true,
   '.wasm': true,
+  '.bin': true,
 };
 const MIN_COMPRESS_BYTES = 1024;
 /** past this, higher levels take up to a second per file and save about 1 % */

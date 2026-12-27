@@ -31,6 +31,7 @@ import bpy
 import numpy as np
 from bpy_extras import bmesh_utils
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
@@ -770,7 +771,78 @@ class MapBuilder:
         bpy.context.scene.collection.objects.link(ob)
         return ob
 
-    def build_objects(self):
+    def _drop_buried(self, occluders, viewpoints):
+        """takes out the faces that are inside another solid or under the ground: the backs of
+        cornices, box ends in walls, foundations. faces none of the viewpoints sees stay, they
+        reflect light into the arena, but get a tenth of the lightmap texels"""
+        verts, faces = [], []
+        for part in self.parts.values():
+            faces.extend(tuple(len(verts) + v for v in f) for f in part.faces)
+            verts.extend(part.verts)
+        for ob in occluders:
+            faces.extend(tuple(len(verts) + v for v in p.vertices) for p in ob.data.polygons)
+            verts.extend(v.co[:] for v in ob.data.vertices)
+        tree = BVHTree.FromPolygons(verts, faces)
+        # no axis among them, a ray along a wall would touch its edges
+        rays = [Vector(r).normalized() for r in (
+            (0.31, 0.17, 0.93), (-0.53, 0.29, 0.61), (0.23, -0.67, 0.42), (0.71, 0.37, -0.19), (-0.43, -0.59, -0.37), (-0.13, 0.83, -0.47))]
+
+        def inside(point):
+            for ray in rays:
+                depth, at = 0, point
+                while True:
+                    hit, normal, _, _ = tree.ray_cast(at, ray)
+                    if hit is None:
+                        break
+                    depth += 1 if normal.dot(ray) > 0 else -1
+                    at = hit + ray * 1e-4
+                if depth <= 0:
+                    return False
+            return True
+
+        def seen(points, normal):
+            for eye in viewpoints:
+                for p in points:
+                    way = eye - p
+                    if way.dot(normal) > 0 and tree.ray_cast(p, way.normalized(), way.length)[0] is None:
+                        return True
+            return False
+
+        dropped = unseen = 0
+        for part in self.parts.values():
+            keep = []
+            for i, face in enumerate(part.faces):
+                pts = [Vector(part.verts[v]) for v in face]
+                normal = sum(((pts[k] - pts[0]).cross(pts[k + 1] - pts[0]) for k in range(1, len(pts) - 1)), Vector())
+                if normal.length < 1e-9:
+                    continue
+                normal.normalize()
+                centre = sum(pts, Vector()) / len(pts)
+                spots = [centre]
+                longest = max((p - centre).length for p in pts)
+                rings = min(12, max(1, math.ceil(longest / 0.5)))
+                for ring in range(rings):
+                    out = 0.97 * (ring + 1) / rings
+                    edge = max(1, round(longest * out / 0.7))
+                    for a, c in zip(pts, pts[1:] + pts[:1]):
+                        spots.extend(centre + (a.lerp(c, e / edge) - centre) * out for e in range(edge))
+                spots = [p + normal * 0.01 for p in spots]
+                if all(inside(p) for p in spots):
+                    dropped += 1
+                    continue
+                if viewpoints and not seen(spots[:: max(1, len(spots) // 6)], normal):
+                    part.weights[i] *= 0.1
+                    unseen += 1
+                keep.append(i)
+            for name in ("faces", "uvs", "weights"):
+                values = getattr(part, name)
+                setattr(part, name, [values[i] for i in keep])
+        print(f"[maps] {self.map_id}: {dropped} buried faces dropped, {unseen} out of sight")
+
+    def build_objects(self, occluders=(), viewpoints=None):
+        """`viewpoints` (where players can be) turns the removal of buried faces on"""
+        if viewpoints is not None:
+            self._drop_buried(occluders, viewpoints)
         render = []
         lit = []
         self.vertex_objects = []
@@ -1186,13 +1258,12 @@ def _bake_into(img, kind, pass_filter=None):
     return px.reshape(size, size, 4)
 
 
-def _clean(rgb, mask, folder, denoise=True):
+def _clean(rgb, mask, folder):
     """dilate, denoise and dilate again, like every lightmap channel needs"""
     filled, _ = _dilate(rgb, mask, 6)
-    if denoise:
-        t = time.time()
-        filled = _denoise(filled, folder)
-        print(f"[maps] denoised in {time.time() - t:.1f}s")
+    t = time.time()
+    filled = _denoise(filled, folder)
+    print(f"[maps] denoised in {time.time() - t:.1f}s")
     out = np.maximum(filled, 0.0)
     out[~mask] = 0.0
     final, _ = _dilate(out, mask, 10)
@@ -1282,8 +1353,7 @@ def bake_lightmap(lit_objects, size, samples, folder, split=True, vertex_objects
     if not split:
         return full_png, full_scale, full_png, full_scale
     final_indirect = _clean(indirect, mask, folder)
-    # the shadow bake is clean enough to skip the denoiser, it only needs dilating
-    final_vis = _clean(visibility[..., None].repeat(3, axis=2), mask, folder, denoise=False)[..., 0]
+    final_vis = _clean(visibility[..., None].repeat(3, axis=2), mask, folder)[..., 0]
     png, scale = encode_lightmap(final_indirect, mask, folder, alpha=final_vis)
     if vertex_objects:
         bake_vertex_light(vertex_objects, scale)
@@ -1642,13 +1712,26 @@ def environment_meta(env, map_id, lightmap_scale, has_lightmap=True):
 # the whole pipeline after geometry is built
 
 
-def finish_map(builder, env, meta, views, opts, layout=None):
+def finish_map(builder, env, meta, views, opts, layout=None, terrain=None, props=None, probes=None, weather=False):
+    """`terrain` (terrainlib.Terrain, built), `props` (proplib.Props), `probes` (grids of probelib)
+    and `weather` (weatherlib) are extra layers, each with its own file next to scene.glb"""
+    # both use this module
+    import probelib
+    import weatherlib
+
     map_id = builder.map_id
     folder = tmp_dir(map_id)
-    render, lit, col = builder.build_objects()
+    eyes = None
+    if probes is not None:
+        points = np.concatenate([probelib.grid_points(v) for v in probes])
+        eyes = [Vector(p) for p in points[:: max(1, len(points) // 160)]]
+    render, lit, col = builder.build_objects(terrain.objects if terrain is not None else (), eyes)
     add_sun(env)
     setup_bake_world(env)
-    setup_cycles(opts["samples"])
+    scene = setup_cycles(opts["samples"])
+    if props is not None:
+        # a ray passes the empty parts of many leaf cards
+        scene.cycles.transparent_max_bounces = 12
     builder.stats["texels_per_metre"] = lightmap_uvs(lit, opts["lightmap"])
     if opts["bake"]:
         lm_png, scale, full_png, full_scale = bake_lightmap(
@@ -1656,11 +1739,36 @@ def finish_map(builder, env, meta, views, opts, layout=None):
     else:
         lm_png, scale, full_png, full_scale = flat_lightmap(folder)
         flat_vertex_light(builder.vertex_objects)
+    environment = environment_meta(env, map_id, scale)
+    if weather:
+        if opts["bake"]:
+            # wear is soft, half the light's resolution carries it
+            weatherlib.bake(lit, opts["lightmap"] // 2, 24, folder)
+        else:
+            weatherlib.flat(folder)
+        # see package_map.ts for the format
+        environment["lightmaps"] = [{"path": f"/maps/{map_id}/lightmap.webp", "weather": f"/maps/{map_id}/weather.webp"}]
+    if terrain is not None:
+        light = terrain.bake(4096, 48, folder) if opts["bake"] else terrain.flat(env, folder)
+        environment["terrain"] = {
+            "map": f"/maps/{map_id}/terrain.ktx2",
+            "hue": f"/maps/{map_id}/terrain_hue.webp",
+            "detail": f"/maps/{map_id}/terrain_detail.webp",
+            "scale": light,
+        }
+        terrain.strip()
+        render = render + terrain.objects
+    if probes is not None:
+        if opts["bake"]:
+            builder.stats["probes"] = probelib.write_probes(os.path.join(folder, "probes.bin"), probes, 64)
+        environment["probes"] = f"/maps/{map_id}/probes.bin"
+    if props is not None:
+        builder.stats["props"] = props.write(os.path.join(folder, "props.json"), scale, 64 if opts["bake"] else None)
     link_normal_maps()
     export_glb(os.path.join(folder, "scene.glb"), render)
     export_glb(os.path.join(folder, "collision.glb"), [col], materials=False, normals=False, texcoords=False)
     meta = dict(meta)
-    meta["environment"] = environment_meta(env, map_id, scale)
+    meta["environment"] = environment
     write_json(os.path.join(folder, "meta.json"), meta)
     stats = dict(builder.stats)
     stats["lightmap_scale"] = scale

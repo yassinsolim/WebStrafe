@@ -21,6 +21,10 @@ export interface SurfaceProfile {
 }
 
 const PROFILES: Array<[RegExp, SurfaceProfile]> = [
+  [/^leaf_/, { kind: 'sand', normal: 0 }],
+  [/^prop_.*(boulder|cliff|rock|rubble|stone|statue|bust|pot|vase|planter)/, { kind: 'stone', normal: 0 }],
+  [/^prop_.*(gate|lantern)/, { kind: 'metal', normal: 0 }],
+  [/^prop_/, { kind: 'wood', normal: 0 }],
   [/glow|lava|lamp|emissive/, { kind: 'emissive', normal: 0 }],
   [/glass|window|crystal/, { kind: 'glass', normal: 0 }],
   [/meadow|foliage|cypress|spruce/, { kind: 'sand', normal: 0 }],
@@ -49,27 +53,37 @@ export function surfaceProfile(materialName: string | undefined | null): Surface
  * baked light: the sun's visibility in alpha multiplies every directional light
  * (only the sun on sky maps), so the live sun keeps the baked soft shadows but
  * gets normal maps, specular and player shadows. small trims carry the same four
- * channels per vertex, rgb as a square root (tools/blender/maps/maplib.py).
+ * channels per vertex, rgb as a square root (tools/blender/maps/maplib.py), and
+ * instanced props carry them per instance.
  */
 const SUN_MASKED_LIGHTS_BEGIN = ShaderChunk.lights_fragment_begin
   .replace(
     'IncidentLight directLight;',
     `IncidentLight directLight;
-#ifdef WS_VERTEX_LIGHT
+#if defined( WS_VERTEX_LIGHT )
 	vec4 wsBakedLight = vec4( vColor.rgb * vColor.rgb, vColor.a );
+#elif defined( WS_INSTANCE_LIGHT )
+	vec4 wsBakedLight = vec4( vWsLight.rgb * vWsLight.rgb, vWsLight.a );
 #else
 	vec4 wsBakedLight = texture2D( lightMap, vLightMapUv );
-#endif`,
+#endif
+	vec3 wsThroughLeaf = vec3( 0.0 );`,
   )
   .replace(
     'getDirectionalLightInfo( directionalLight, directLight );',
     `getDirectionalLightInfo( directionalLight, directLight );
-		directLight.color *= wsBakedLight.a;`,
+		directLight.color *= wsBakedLight.a;
+		wsThroughLeaf += directLight.color;`,
   );
 
 const BAKED_DIFFUSE = /* glsl */ `
 #if defined( RE_IndirectDiffuse )
 	vec3 wsBakedIrradiance = wsBakedLight.rgb * wsIndirectGain;
+	#ifdef WS_LEAF
+		// it was measured in the open, but half of what a leaf sees is other leaves
+		wsBakedIrradiance *= 0.6;
+		irradiance += wsThroughLeaf * 0.3;
+	#endif
 	irradiance += wsBakedIrradiance;
 #endif
 `;
@@ -94,10 +108,27 @@ export function sunMaskAvailable(): boolean {
   return SUN_MASKED_LIGHTS_BEGIN !== ShaderChunk.lights_fragment_begin;
 }
 
+/** a leaf card is lit the same from both sides, or a crown turns into dark and bright confetti */
+const LEAF_NORMAL_BEGIN = ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0');
+
+/** mips average the gaps between leaves away, this keeps far crowns as full as near ones */
+const LEAF_ALPHA_TEST = /* glsl */ `
+#if defined( USE_ALPHATEST ) && defined( USE_MAP )
+	vec2 wsLeafTexel = vMapUv * vec2( textureSize( map, 0 ) );
+	float wsLeafMip = 0.5 * log2( max( dot( dFdx( wsLeafTexel ), dFdx( wsLeafTexel ) ), dot( dFdy( wsLeafTexel ), dFdy( wsLeafTexel ) ) ) );
+	diffuseColor.a *= 1.0 + max( 0.0, wsLeafMip ) * 0.25;
+#endif
+#include <alphatest_fragment>
+`;
+
 export interface WorldMaterialOptions {
   preset: QualityPreset;
-  /** null for parts that carry their baked light in color_0 */
+  /** null for parts that carry their baked light in color_0 or per instance */
   lightMap: Texture | null;
+  /** the baked light is the instance attribute `wsLight` */
+  instanced?: boolean;
+  /** dirt and wear over the lightmap's uvs, multiplies the albedo */
+  weather?: Texture | null;
   /** pi * encode scale * the map's indirect multiplier */
   lightMapIntensity: number;
   /** linear gains on the baked indirect light (white = none) */
@@ -111,11 +142,15 @@ export interface WorldMaterialOptions {
 
 /**
  * material for a baked world mesh: indirect light in rgb and sun visibility in
- * alpha, from the lightmap or per vertex. low gets a lambert surface, medium and high
- * a standard surface with a normal map and occluded sky reflections.
+ * alpha, from the lightmap or per vertex. low and all leaves get a lambert surface, medium
+ * and high a standard surface with a normal map and occluded sky reflections.
  */
 export function buildBakedMaterial(source: MeshStandardMaterial, options: WorldMaterialOptions): Material {
   const profile = surfaceProfile(source.name);
+  const { instanced = false } = options;
+  const perVertex = !options.lightMap && !instanced;
+  const weather = options.lightMap ? options.weather ?? null : null;
+  const leaf = source.name.startsWith('leaf_');
   const gain = (options.indirectTint ?? new Color(1, 1, 1)).clone().multiplyScalar(options.lightMapIntensity);
   const common = {
     name: source.name,
@@ -126,26 +161,49 @@ export function buildBakedMaterial(source: MeshStandardMaterial, options: WorldM
     transparent: source.transparent,
     opacity: source.opacity,
     alphaTest: source.alphaTest,
-    vertexColors: !options.lightMap || source.vertexColors,
+    vertexColors: perVertex || source.vertexColors,
     fog: true,
   };
-  const variant = `${options.lightMap ? '' : '-vertex'}${options.haze ? '-haze' : ''}`;
+  const defines = [perVertex && 'WS_VERTEX_LIGHT', instanced && 'WS_INSTANCE_LIGHT', weather && 'WS_WEATHER', leaf && 'WS_LEAF']
+    .filter((name) => typeof name === 'string');
+  const variant = [...defines, options.haze ? 'haze' : ''].join('-');
   const patchBaked = (shader: Parameters<Material['onBeforeCompile']>[0]): void => {
     shader.uniforms.wsIndirectGain = { value: gain };
+    const head = [...defines.map((name) => `#define ${name}`), 'uniform vec3 wsIndirectGain;'];
+    if (weather) {
+      shader.uniforms.wsWeather = { value: weather };
+      head.push('uniform sampler2D wsWeather;');
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        '#include <map_fragment>\n\tdiffuseColor.rgb *= texture2D( wsWeather, vLightMapUv ).rgb * 2.0;',
+      );
+    }
+    if (instanced) {
+      head.push('varying vec4 vWsLight;');
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec4 wsLight;\nvarying vec4 vWsLight;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvWsLight = wsLight;');
+    }
+    if (leaf) {
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <normal_fragment_begin>', LEAF_NORMAL_BEGIN)
+        .replace('#include <alphatest_fragment>', LEAF_ALPHA_TEST);
+    }
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${options.lightMap ? '' : '#define WS_VERTEX_LIGHT\n'}uniform vec3 wsIndirectGain;`)
+      .replace('#include <common>', `#include <common>\n${head.join('\n')}`)
       .replace('#include <lights_fragment_begin>', SUN_MASKED_LIGHTS_BEGIN);
     // color_0 is baked light on these parts, not paint
-    if (!options.lightMap) shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', '');
+    if (perVertex) shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', '');
     options.haze?.patch(shader);
   };
-  if (!options.preset.detailedMaterials) {
+  // a card of leaves seen against the sun would mirror it like a sheet of glass
+  if (leaf || !options.preset.detailedMaterials) {
     const lambert = new MeshLambertMaterial(common);
     lambert.onBeforeCompile = (shader) => {
       patchBaked(shader);
       shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', BAKED_DIFFUSE);
     };
-    lambert.customProgramCacheKey = () => `ws-baked-lambert${variant}`;
+    lambert.customProgramCacheKey = () => `ws-baked-lambert-${variant}`;
     lambert.userData.surface = profile.kind;
     return lambert;
   }
@@ -170,7 +228,7 @@ export function buildBakedMaterial(source: MeshStandardMaterial, options: WorldM
       .replace('#include <common>', '#include <common>\nuniform float wsSkyRef;')
       .replace('#include <lights_fragment_maps>', BAKED_LIGHTS_MAPS);
   };
-  standard.customProgramCacheKey = () => `ws-baked-standard${variant}`;
+  standard.customProgramCacheKey = () => `ws-baked-standard-${variant}`;
   standard.userData.surface = profile.kind;
   return standard;
 }

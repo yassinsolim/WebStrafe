@@ -48,7 +48,7 @@ def probe_maps():
     archlib.vista = lambda *args, **kwargs: None  # slow to shade, and nothing here looks at the mountains
     built = {}
     M.tmp_dir = lambda map_id: WORK
-    M.finish_map = lambda b, env, meta, views, opts, layout=None: built.update(builder=b, meta=meta)
+    M.finish_map = lambda b, env, meta, views, opts, **layers: built.update(builder=b, meta=meta)
     full_texgen = M.TexGen
     M.TexGen = lambda size, seed: full_texgen(32, seed)  # only the vanta ramp texture is looked at
     result = {"meta": {}}

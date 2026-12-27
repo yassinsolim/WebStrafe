@@ -4,7 +4,7 @@
   "author": "WebStrafe Team",
   "source": "Original map built in Blender by tools/blender/maps/build_surf_cascade.py",
   "license": "Original work (MIT, same as the project)",
-  "attribution": "Original layout and architecture made for WebStrafe. Stone, metal and sky photography from Poly Haven (CC0).",
+  "attribution": "Original layout and models made for WebStrafe. Stone, wood, plants and sky photography from Poly Haven (CC0). Terrain and aerial photograph: \u00a9 swisstopo.",
   "spawns": [
     {
       "position": [
@@ -362,11 +362,11 @@
     },
     "sun": {
       "direction": [
-        -0.2456,
-        0.454,
-        0.8565
+        0.8529,
+        0.5,
+        0.1504
       ],
-      "color": "#ffd6a4",
+      "color": "#ffdfb6",
       "intensity": 6.0
     },
     "hemi": {
@@ -386,16 +386,24 @@
     },
     "lightmaps": [
       {
-        "path": "/maps/surf_cascade/lightmap.ktx2"
+        "path": "/maps/surf_cascade/lightmap.webp",
+        "weather": "/maps/surf_cascade/weather.webp"
       }
     ],
-    "lightMapIntensity": 4.7124,
+    "lightMapIntensity": 3.1416,
     "lightmapMode": "indirect",
     "indirectIntensity": 1.0,
     "envIntensity": 1.0,
     "grade": {
       "bloomThreshold": 2.5,
       "shafts": 0.05
-    }
+    },
+    "terrain": {
+      "map": "/maps/surf_cascade/terrain.ktx2",
+      "hue": "/maps/surf_cascade/terrain_hue.webp",
+      "detail": "/maps/surf_cascade/terrain_detail.webp",
+      "scale": 2.05
+    },
+    "probes": "/maps/surf_cascade/probes.bin"
   }
 }

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { Box3, Texture, Vector3, type Mesh } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { MovementController } from '../../movement/MovementController';
@@ -106,9 +106,10 @@ describe.each(MAPS)('%s meta', (id) => {
   });
 
   it('keeps the download and draw budgets', async () => {
-    const files = ['scene.glb', 'collision.glb', 'lightmap.ktx2', 'thumbnail.webp'];
-    const total = files.reduce((sum, f) => sum + fileSize(mapFile(id, f)), 0);
-    expect(total).toBeLessThan(8 * MB);
+    // the photogrammetric flagships carry scans, surveyed land and probes
+    const flagship = id === 'aim_ochrecut' || id === 'surf_cascade';
+    const total = readdirSync(`${ROOT}/public/maps/${id}`).reduce((sum, f) => sum + fileSize(mapFile(id, f)), 0);
+    expect(total).toBeLessThan((flagship ? 16 : 8) * MB);
     expect(fileSize(mapFile(id, 'thumbnail.webp'))).toBeGreaterThan(0);
     expect(fileSize(mapFile(id, 'thumbnail.webp'))).toBeLessThanOrEqual(60 * 1024);
     const scene = await loadGlbScene(mapFile(id, 'scene.glb'));
@@ -116,8 +117,8 @@ describe.each(MAPS)('%s meta', (id) => {
     scene.traverse((child) => {
       if ((child as { isMesh?: boolean }).isMesh) drawCalls += 1;
     });
-    expect(drawCalls).toBeLessThanOrEqual(150);
-    expect(trianglesOf(scene).length).toBeLessThanOrEqual(250000);
+    expect(drawCalls).toBeLessThanOrEqual(140);
+    expect(trianglesOf(scene).length).toBeLessThanOrEqual(flagship ? 300000 : 250000);
   }, 30000);
 
   it('ships lightmap uvs that the runtime picks up', async () => {
