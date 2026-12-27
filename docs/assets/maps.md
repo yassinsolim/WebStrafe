@@ -303,12 +303,13 @@ the next ramp), all sending you back to the start, and a void catch. Par time
 ## Cascade (`surf_cascade`)
 
 Six short stages stepping down the real valley of the Oeschinensee above
-Kandersteg on Roman aqueducts: slate ramps with steel edges and guide seams
+Kandersteg on Roman aqueducts: dark slate ramps in beveled steel frames
 standing on tiers of fieldstone arches, walled terraces with arched gates, a
-hamlet and its clock tower on the rim. The land is the swissALTI3D survey under
-the SWISSIMAGE photo, with the far range from the Terrarium tiles, and it runs
-down to the lake at 310 m below the start. Scanned spruces and boulders stand
-on it. The sun sits low behind the start, so the ramps ahead are lit.
+hamlet of slate-roofed stone chalets and its clock tower on the rim. The land
+is the swissALTI3D survey under the SWISSIMAGE photo, with the far range from
+the Terrarium tiles, and it runs down to the lake at 310 m below the start.
+Scanned spruces, boulders, scree and shore shrubs stand on it. The sun sits low
+behind the start, so the ramps ahead are lit.
 
 Each stage is a chain of two or three ramps ending on a walled 40 m ledge,
 which is the next stage's start and a checkpoint. The stages zigzag (right,
@@ -431,14 +432,14 @@ with scanned props, surveyed land and probes, may take 300k and 16 MB.
 |-----|----------:|-----------:|---------------:|----------:|---------:|----------:|----------:|------:|
 | surf_prismline | 11,576 | 67 | 476 | 802 KB | 639 KB | 7 KB | 7 KB | 1.4 MB |
 | surf_lumen | 11,480 | 49 | 192 | 618 KB | 591 KB | 3 KB | 6 KB | 1.2 MB |
-| surf_cascade | 281,965 | 92 | 676 | 8885 KB | 1130 KB | 10 KB | 19 KB | 13.5 MB |
+| surf_cascade | 296,817 | 91 | 676 | 8189 KB | 1135 KB | 10 KB | 24 KB | 12.9 MB |
 | surf_vanta | 9,792 | 58 | 924 | 944 KB | 380 KB | 13 KB | 13 KB | 1.3 MB |
 | bhop_emberdrift | 131,514 | 110 | 1,624 | 4759 KB | 845 KB | 22 KB | 25 KB | 5.6 MB |
-| aim_ochrecut | 230,344 | 91 | 1,412 | 9431 KB | 891 KB | 20 KB | 27 KB | 12.9 MB |
+| aim_ochrecut | 243,394 | 95 | 1,412 | 9423 KB | 861 KB | 20 KB | 28 KB | 12.9 MB |
 
-Triangles count each instanced prop once. With every instance Cascade has 675k and
-Ochre Cut 524k. The two totals include the photo sky, land textures, wear and
-probes. Compressed by our server they are 11.95 and 11.16 MB.
+Triangles count each instanced prop once. With every instance Cascade has 780k and
+Ochre Cut 585k. The two totals include the photo sky, land textures, wear and
+probes. Compressed by our server they are 11.68 and 11.53 MB, thumbnail aside.
 
 Emberdrift also loads a photo sky, included in the total. The other skies are a
 shader. Lightmap texel density on walkable tops: 11 texels per metre on Lumen, 10

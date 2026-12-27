@@ -6,8 +6,8 @@ import {
   type BotTargetCandidate,
 } from '../src/combat/BotPerception';
 import type { CombatArena } from '../src/combat/CombatArena';
-import { computeBotSpawnCandidate, groundBotSpawn } from '../src/combat/BotSpawn';
-import { getWeapon, isMeleeWeapon } from '../src/combat/weapons';
+import { BOT_DAMAGE_SCALE, BOT_WEAPON, computeBotSpawnCandidate, groundBotSpawn } from '../src/combat/BotSpawn';
+import { getWeapon, isMeleeWeapon, type WeaponId } from '../src/combat/weapons';
 import { loadHeadlessMap, type HeadlessMap } from './mapCollision';
 
 export { computeBotSpawnCandidate } from '../src/combat/BotSpawn';
@@ -26,6 +26,8 @@ export interface BotSnapshotRow {
   pitch: number;
   health: number;
   alive: boolean;
+  /** in hand, so clients draw the gun it fights with */
+  weapon: WeaponId;
   /** server time of the bot tick that produced this pose */
   t: number;
 }
@@ -180,6 +182,7 @@ export class BotManager {
       pitch: bot.controller.getPitchRad(),
       health: this.arena.getHealth(bot.id) ?? 100,
       alive: this.arena.isAlive(bot.id),
+      weapon: BOT_WEAPON,
       t: this.lastTickMs,
     }));
   }
@@ -315,7 +318,7 @@ export class BotManager {
           -(world.spawn.position.z - spawn.z),
         ) * 180) / Math.PI;
       const controller = new BotController(spawn, yawDeg);
-      this.arena.addPlayer(id, mapId, 'deagle');
+      this.arena.addPlayer(id, mapId, BOT_WEAPON, BOT_DAMAGE_SCALE);
       this.arena.setPosition(id, toTuple(spawn), mapId);
       this.arena.protectSpawn(id, Date.now());
       bots.push({

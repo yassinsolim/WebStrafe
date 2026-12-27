@@ -80,18 +80,22 @@ export const AWP_CLIPS: Readonly<Record<GunClipName, Clip>> = {
     events: [[0.77, 'sound:bolt_up'], [0.8, 'sound:bolt_back'], [0.91, 'sound:bolt_forward'], [0.97, 'sound:bolt_down']],
   },
   fire: {
-    // bolt timing lines up with GunAudio's scheduled bolt sounds
+    // bolt timing lines up with GunAudio's scheduled bolt sounds. the gun comes in and rolls
+    // over for the cycle, so the scope no longer hides the bolt, the port and the case leaving it
     duration: 1.45,
     tracks: {
-      rx: [[0, 0], [0.04, 9, 'out'], [0.35, 0, 'inOut']],
-      pz: [[0, 0], [0.04, 0.05, 'out'], [0.35, 0, 'inOut']],
+      rx: [[0, 0], [0.04, 9, 'out'], [0.26, 1, 'inOut'], [0.46, 6, 'inOut'], [0.94, 6], [1.26, 0, 'inOut']],
+      ry: [[0, 0], [0.24, 0], [0.46, 14, 'inOut'], [0.94, 14], [1.26, 0, 'inOut']],
+      rz: [[0, 0], [0.24, 0], [0.46, 30, 'inOut'], [0.94, 30], [1.26, 0, 'inOut']],
+      px: [[0, 0], [0.24, 0], [0.46, -0.02, 'inOut'], [0.94, -0.02], [1.26, 0, 'inOut']],
+      py: [[0, 0], [0.24, 0], [0.46, -0.012, 'inOut'], [0.94, -0.012], [1.26, 0, 'inOut']],
+      pz: [[0, 0], [0.04, 0.05, 'out'], [0.26, 0, 'inOut'], [0.46, -0.19, 'inOut'], [0.94, -0.19], [1.26, 0, 'inOut']],
       trigger: [[0, 1], [0.1, 1], [0.2, 0]],
-      rz: [[0, 0], [0.3, 0], [0.45, 9], [0.95, 9], [1.2, 0]],
       rightOnBolt: [[0, 0], [0.22, 0], [0.43, 1, 'inOut'], [0.96, 1], [1.2, 0, 'inOut']],
       boltLift: [[0, 0], [0.44, 0], [0.5, 1, 'out'], [0.86, 1], [0.94, 0, 'in']],
       boltBack: [[0, 0], [0.52, 0], [0.6, 1, 'out'], [0.72, 1], [0.82, 0, 'in']],
     },
-    events: [[0.62, 'eject']],
+    events: [[0.6, 'eject']],
   },
   reload: {
     duration: 3.45,

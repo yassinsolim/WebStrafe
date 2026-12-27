@@ -96,8 +96,8 @@ now. Values in brackets are the same number in units, for comparison.
   1.76 m hit capsule and 1.6 m authority eye, which follow the character model.
   The 2.6 cm eye difference sits far inside the 1 m (melee) and 3 m (gun)
   origin tolerances.
-- **Bots run at Deagle speed.** `BotManager` and `HostSimulation` arm bots with
-  the Deagle, so `BotController` caps them at 230 u/s like a player holding one.
+- **Bots run at AWP speed.** `BotManager` and `HostSimulation` arm bots with
+  the AWP, so `BotController` caps them at 200 u/s like a player holding one.
 
 ## How the weapon speed is wired
 

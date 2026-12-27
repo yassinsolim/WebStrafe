@@ -185,6 +185,7 @@ export class ArmorCharacter {
       this.bodyKey = bodyKey;
       this.skin = skin;
       this.applyBind(skin);
+      this.rig?.pelvisRest?.copy(this.bones.get('pelvis')!.position);
       this.piecesKey = '';
       this.decalKey = '';
       this.refreshLodDistances();
@@ -279,7 +280,7 @@ export class ArmorCharacter {
 
   update(dt: number, nowSec: number): void {
     if (this.rig && this.options.pose === 'menu') {
-      applyMenuIdlePose(this.rig, nowSec);
+      applyMenuIdlePose(this.rig, nowSec, this.skin?.id ?? 'kit');
     } else if (this.rig && this.options.pose !== 'none') {
       applyKnifeIdlePose(this.rig, Math.sin(nowSec * 1.43));
     }

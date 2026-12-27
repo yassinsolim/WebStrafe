@@ -17,7 +17,7 @@ import { EffectPool } from './effects/EffectPool';
 import { createFlashSprite, MuzzleFlash } from './effects/MuzzleFlash';
 import { TracerRibbon } from './effects/TracerRibbon';
 import { ParticleBurst, type BurstStyle, type Particle } from './effects/ParticleBurst';
-import { createFlashTexture, createPuffTexture } from './effects/textures';
+import { createFlameTexture, createPopTexture, createPuffTexture } from './effects/textures';
 
 export interface ShotEffectRequest {
   weaponId: GunId;
@@ -69,7 +69,9 @@ export const DECAL_SIZE_M: Readonly<Record<GunId, number>> = {
 
 interface ShotEffectProfile {
   tracerColor: number;
-  /** hdr multiplier on the tracer core, bloom turns it into the glow */
+  /** the halo around the core */
+  tracerGlow: number;
+  /** hdr multiplier on the tracer, bloom turns it into the glow */
   tracerIntensity: number;
   /** metres of bright streak, the shortest a local one gets */
   tracerLength: number;
@@ -82,8 +84,10 @@ interface ShotEffectProfile {
   tracerSpeed: number;
   /** shortest time a local tracer object lives */
   tracerMs: number;
-  /** faint trail left along the path, 0 = none */
+  /** how long the path behind the round stays visible: it cools within a few frames */
   wakeMs: number;
+  /** what is left of that path once it cooled: heat haze, 0 = none */
+  hazeStrength: number;
   flashColor: number;
   flashIntensity: number;
   flashScale: number;
@@ -143,37 +147,41 @@ export const REMOTE_SHOT_EFFECTS = {
 
 export const SHOT_EFFECT_PROFILES: Readonly<Record<GunId, ShotEffectProfile>> = {
   deagle: {
-    tracerColor: 0xffae4a,
-    tracerIntensity: 4.2,
+    tracerColor: 0xffd9a0,
+    tracerGlow: 0xff8a2a,
+    tracerIntensity: 5,
     tracerLength: 3.2,
     tracerMaxLength: 14,
     tracerWidth: 0.006,
-    tracerMinPixels: 2.4,
+    tracerMinPixels: 2.2,
     tracerSpeed: 950,
     tracerMs: 90,
-    wakeMs: 0,
-    flashColor: 0xffb45c,
+    wakeMs: 120,
+    hazeStrength: 0,
+    flashColor: 0xffa94e,
     flashIntensity: 9,
-    flashScale: 0.1,
-    flashMs: 70,
+    flashScale: 0.075,
+    flashMs: 58,
     impactColor: 0xffd29a,
     impactScale: 0.1,
     impactMs: 180,
   },
   awp: {
-    tracerColor: 0xffe2b0,
+    tracerColor: 0xffdfb0,
+    tracerGlow: 0xff9436,
     tracerIntensity: 7,
     tracerLength: 6.5,
     tracerMaxLength: 24,
-    tracerWidth: 0.01,
-    tracerMinPixels: 3.2,
+    tracerWidth: 0.009,
+    tracerMinPixels: 2.8,
     tracerSpeed: 1500,
     tracerMs: 110,
     wakeMs: 520,
-    flashColor: 0xffd49a,
-    flashIntensity: 12,
-    flashScale: 0.14,
-    flashMs: 85,
+    hazeStrength: 0.1,
+    flashColor: 0xffae58,
+    flashIntensity: 11,
+    flashScale: 0.13,
+    flashMs: 70,
     impactColor: 0xfff0c8,
     impactScale: 0.13,
     impactMs: 220,
@@ -183,6 +191,9 @@ export const SHOT_EFFECT_PROFILES: Readonly<Record<GunId, ShotEffectProfile>> = 
 /** shortest flight of a local round, so a wall at arm's length still shows the streak */
 const LOCAL_MIN_TRAVEL_MS = 14;
 
+/** the glowing path loses two thirds of its light in this time */
+const WAKE_COOL_MS = 45;
+
 const LOCAL_MUZZLE_ANCHORS: Readonly<Record<GunId, readonly [number, number, number]>> = {
   deagle: [0.075, -0.065, -0.46],
   awp: [0.11, -0.095, -0.5],
@@ -190,6 +201,8 @@ const LOCAL_MUZZLE_ANCHORS: Readonly<Record<GunId, readonly [number, number, num
 
 interface SurfaceLook {
   sparks: number;
+  /** how long they fly, 1 = a glance off stone */
+  sparkLife: number;
   dust: number;
   debris: number;
   dustColor: [number, number, number];
@@ -198,20 +211,20 @@ interface SurfaceLook {
 
 /** what a hit throws up, per surface */
 const SURFACE_LOOKS: Readonly<Record<SurfaceKind, SurfaceLook>> = {
-  metal: { sparks: 11, dust: 3, debris: 0, dustColor: [0.46, 0.46, 0.47], debrisColor: [0.2, 0.2, 0.21] },
+  metal: { sparks: 24, sparkLife: 1.6, dust: 3, debris: 0, dustColor: [0.46, 0.46, 0.47], debrisColor: [0.2, 0.2, 0.21] },
   // powder is paler than the wall it came out of, so the puff reads against it
-  concrete: { sparks: 6, dust: 10, debris: 7, dustColor: [0.98, 0.95, 0.89], debrisColor: [0.36, 0.35, 0.33] },
-  stone: { sparks: 8, dust: 11, debris: 8, dustColor: [1.08, 0.92, 0.7], debrisColor: [0.4, 0.3, 0.21] },
-  sand: { sparks: 0, dust: 13, debris: 7, dustColor: [1.05, 0.88, 0.63], debrisColor: [0.55, 0.43, 0.28] },
-  wood: { sparks: 0, dust: 4, debris: 8, dustColor: [0.5, 0.38, 0.25], debrisColor: [0.3, 0.2, 0.11] },
-  glass: { sparks: 6, dust: 2, debris: 6, dustColor: [0.7, 0.75, 0.78], debrisColor: [0.6, 0.7, 0.75] },
-  emissive: { sparks: 7, dust: 1, debris: 0, dustColor: [0.5, 0.5, 0.5], debrisColor: [0.2, 0.2, 0.2] },
-  generic: { sparks: 4, dust: 6, debris: 4, dustColor: [0.6, 0.58, 0.54], debrisColor: [0.33, 0.32, 0.3] },
+  concrete: { sparks: 11, sparkLife: 1, dust: 13, debris: 10, dustColor: [0.98, 0.95, 0.89], debrisColor: [0.36, 0.35, 0.33] },
+  stone: { sparks: 13, sparkLife: 1, dust: 14, debris: 12, dustColor: [1.08, 0.92, 0.7], debrisColor: [0.4, 0.3, 0.21] },
+  sand: { sparks: 0, sparkLife: 1, dust: 17, debris: 9, dustColor: [1.05, 0.88, 0.63], debrisColor: [0.55, 0.43, 0.28] },
+  wood: { sparks: 0, sparkLife: 1, dust: 5, debris: 11, dustColor: [0.5, 0.38, 0.25], debrisColor: [0.3, 0.2, 0.11] },
+  glass: { sparks: 8, sparkLife: 1, dust: 3, debris: 9, dustColor: [0.7, 0.75, 0.78], debrisColor: [0.6, 0.7, 0.75] },
+  emissive: { sparks: 12, sparkLife: 1.3, dust: 1, debris: 0, dustColor: [0.5, 0.5, 0.5], debrisColor: [0.2, 0.2, 0.2] },
+  generic: { sparks: 7, sparkLife: 1, dust: 8, debris: 6, dustColor: [0.6, 0.58, 0.54], debrisColor: [0.33, 0.32, 0.3] },
 };
 
-const SPARKS: BurstStyle = { gravity: -9.8, drag: 1.4, stretch: 0.014 };
-const DEBRIS: BurstStyle = { gravity: -9.8, drag: 0.7, stretch: 0.003 };
-const DUST: BurstStyle = { gravity: -0.35, drag: 3.2, stretch: 0 };
+const SPARKS: BurstStyle = { gravity: -9.8, drag: 2.2, stretch: 0.022 };
+const DEBRIS: BurstStyle = { gravity: -9.8, drag: 0.7, stretch: 0.004 };
+const DUST: BurstStyle = { gravity: -0.35, drag: 4.5, stretch: 0 };
 const MUZZLE_SMOKE: BurstStyle = { gravity: 0.25, drag: 2.6, stretch: 0 };
 const BLOOD_MIST: BurstStyle = { gravity: -3, drag: 3, stretch: 0 };
 
@@ -221,7 +234,8 @@ const BORE_AXIS = new Vector3(0, 0, -1);
 export class CombatEffects {
   private readonly active: ActiveEffect[] = [];
 
-  private readonly flashTexture: DataTexture = createFlashTexture();
+  private readonly flameTexture: DataTexture = createFlameTexture();
+  private readonly popTexture: DataTexture = createPopTexture();
   private readonly puffTexture: DataTexture = createPuffTexture();
   private readonly decals: ImpactDecals | null;
   private readonly random: () => number;
@@ -233,8 +247,8 @@ export class CombatEffects {
   // program and compile it again on the next shot, so nothing is disposed before the effects are
   private readonly sparkBursts = new EffectPool(() => onEffectsLayer(new ParticleBurst(true)), (burst) => burst.dispose());
   private readonly puffBursts = new EffectPool(() => onEffectsLayer(new ParticleBurst(false)), (burst) => burst.dispose());
-  private readonly muzzles = new EffectPool(() => new MuzzleFlash(this.flashTexture, this.puffTexture), (flash) => flash.dispose());
-  private readonly pops = new EffectPool(() => onEffectsLayer(createFlashSprite(this.flashTexture)), (pop) => pop.material.dispose());
+  private readonly muzzles = new EffectPool(() => new MuzzleFlash(this.flameTexture), (flash) => flash.dispose());
+  private readonly pops = new EffectPool(() => onEffectsLayer(createFlashSprite(this.popTexture)), (pop) => pop.material.dispose());
   private readonly tracers = new EffectPool(() => onEffectsLayer(new TracerRibbon(this.resolution)), (tracer) => tracer.dispose());
   /** the particle being written, a burst copies it */
   private readonly particle: Particle = {
@@ -267,6 +281,34 @@ export class CombatEffects {
   /** drawing buffer size, so tracer widths are right in pixels */
   public setResolution(width: number, height: number): void {
     this.resolution.set(Math.max(1, width), Math.max(1, height));
+  }
+
+  /**
+   * hangs one of every effect in the scenes it is drawn in, so the loading
+   * screen's shader compile covers the first shot. the returned call puts them back
+   */
+  public stageForCompile(): () => void {
+    const spark = this.sparkBursts.take();
+    const puff = this.puffBursts.take();
+    const pop = this.pops.take();
+    const tracer = this.tracers.take();
+    const worldFlash = this.muzzles.take();
+    const ownFlash = this.muzzles.take();
+    const staged = [spark, puff, pop, tracer, worldFlash, ownFlash];
+    for (const object of staged) object.visible = false;
+    this.scene.add(spark, puff, pop, tracer, worldFlash);
+    (this.localMuzzleParent ?? this.scene).add(ownFlash);
+    this.decals?.spawn(new Vector3(), BORE_AXIS, 0.01, 0);
+    return () => {
+      for (const object of staged) object.removeFromParent();
+      this.sparkBursts.give(spark);
+      this.puffBursts.give(puff);
+      this.pops.give(pop);
+      this.tracers.give(tracer);
+      this.muzzles.give(worldFlash);
+      this.muzzles.give(ownFlash);
+      this.decals?.clear();
+    };
   }
 
   /** birth time of the newest local shot, for frame exact screenshot freezes */
@@ -303,7 +345,8 @@ export class CombatEffects {
     if (request.impactKind === 'world' && request.impactNormal) {
       const kind = surface?.kind ?? 'generic';
       this.spawnBulletHole(request.to, request.impactNormal, request.weaponId, request.nowMs, kind);
-      this.spawnSurfaceBurst(request.to, request.impactNormal, direction, kind, arriveMs, request.weaponId);
+      const reach = Math.min(3.4, Math.max(1, distance * 0.23));
+      this.spawnSurfaceBurst(request.to, request.impactNormal, direction, kind, arriveMs, request.weaponId, reach);
     } else if (request.impactKind === 'player') {
       this.spawnBloodAt(request.to, direction, arriveMs);
     }
@@ -316,7 +359,7 @@ export class CombatEffects {
 
   /** short dust and spark puff where a round hit the world */
   public spawnDust(point: Vector3, normal: Vector3, nowMs: number, surface: SurfaceKind = 'generic'): void {
-    this.spawnSurfaceBurst(point, normal, normal.clone().negate(), surface, nowMs, 'deagle');
+    this.spawnSurfaceBurst(point, normal, normal.clone().negate(), surface, nowMs, 'deagle', 1);
   }
 
   /**
@@ -385,8 +428,8 @@ export class CombatEffects {
     ribbon.setLook({
       core: profile.tracerColor,
       coreIntensity: intensity,
-      glow: profile.tracerColor,
-      glowIntensity: intensity * 0.55,
+      glow: profile.tracerGlow,
+      glowIntensity: intensity,
       width: profile.tracerWidth * (remote ? 1.6 : 1),
       minPixels: profile.tracerMinPixels * (remote ? 1.25 : 1),
       headBias: request.weaponId === 'awp' ? 1.1 : 1.5,
@@ -420,16 +463,16 @@ export class CombatEffects {
     place(0);
     let wake: TracerRibbon | null = null;
     if (profile.wakeMs > 0) {
-      // the awp leaves a faint heat trail along the path that hangs for half a second
+      // the whole path glows behind the round, so the shot reads from the gun to the hit
       wake = this.tracers.take();
       wake.setLook({
         core: profile.tracerColor,
-        coreIntensity: 2.2,
-        glow: 0xc8d6e6,
-        glowIntensity: 0.9,
-        width: profile.tracerWidth * 2.4,
-        minPixels: 2.2,
-        headBias: 0.6,
+        coreIntensity: intensity * 0.8,
+        glow: profile.tracerGlow,
+        glowIntensity: intensity * 0.8,
+        width: profile.tracerWidth * (remote ? 1.6 : 1),
+        minPixels: profile.tracerMinPixels,
+        headBias: 0.5,
       });
       wake.userData.effectType = 'tracer-wake';
       wake.setSegment(origin, head);
@@ -457,9 +500,10 @@ export class CombatEffects {
         ribbon.setIntensity(opacity * alive);
         if (wake) {
           const since = Math.max(0, ageMs - travelMs);
-          const fade = Math.max(0, 1 - since / profile.wakeMs);
+          const left = Math.max(0, 1 - since / profile.wakeMs);
           wake.setSegment(origin, head);
-          wake.setIntensity(fade * fade * Math.min(1, ageMs / 20));
+          // hot for a few frames, then the awp's heat haze hangs on faintly
+          wake.setIntensity((Math.exp(-since / WAKE_COOL_MS) + profile.hazeStrength) * left);
         }
       },
       release: () => {
@@ -474,7 +518,7 @@ export class CombatEffects {
   }
 
   private spawnMuzzle(request: ShotEffectRequest, direction: Vector3, profile: ShotEffectProfile): void {
-    const group = this.muzzles.take();
+    const flash = this.muzzles.take();
     const remote = request.remote === true;
     // Local muzzle feedback belongs to the first-person layer. A world-space
     // flash is otherwise overwritten by the later clearDepth + viewmodel pass.
@@ -482,34 +526,33 @@ export class CombatEffects {
     const forwardOffset = remote ? 0.32 : 0.22;
     const overlayParent = remote ? null : this.localMuzzleParent;
     const parent = overlayParent ?? this.scene;
-    const onMuzzle = !remote && this.moveToMuzzle(group, parent, request.weaponId);
+    const onMuzzle = !remote && this.moveToMuzzle(flash, parent, request.weaponId);
     if (!onMuzzle) {
-      if (overlayParent) group.position.set(...LOCAL_MUZZLE_ANCHORS[request.weaponId]);
-      else group.position.copy(request.from).addScaledVector(direction, forwardOffset);
+      if (overlayParent) flash.position.set(...LOCAL_MUZZLE_ANCHORS[request.weaponId]);
+      else flash.position.copy(request.from).addScaledVector(direction, forwardOffset);
     }
-    // the tongues leave down the bore: straight ahead in the viewmodel, along the shot in the world
-    if (overlayParent) group.quaternion.identity();
-    else group.quaternion.setFromUnitVectors(BORE_AXIS, direction);
-    group.visible = true;
-    group.userData.effectType = 'muzzle';
-    group.userData.weaponId = request.weaponId;
-    group.userData.origin = request.from.toArray();
-    group.userData.forwardOffset = forwardOffset;
-    const layer = overlayParent ? 0 : EFFECTS_LAYER;
-    group.traverse((child) => child.layers.set(layer));
-    parent.add(group);
+    // the tongue leaves down the bore: straight ahead in the viewmodel, along the shot in the world
+    if (overlayParent) flash.quaternion.identity();
+    else flash.quaternion.setFromUnitVectors(BORE_AXIS, direction);
+    flash.visible = true;
+    flash.userData.effectType = 'muzzle';
+    flash.userData.weaponId = request.weaponId;
+    flash.userData.origin = request.from.toArray();
+    flash.userData.forwardOffset = forwardOffset;
+    flash.layers.set(overlayParent ? 0 : EFFECTS_LAYER);
+    parent.add(flash);
     if (!remote) this.options.onLocalMuzzleFlash?.(request.weaponId, request.nowMs);
     const lifetimeMs = remote ? REMOTE_SHOT_EFFECTS[request.weaponId].muzzleMs : profile.flashMs;
-    group.light({
+    flash.light({
       weapon: request.weaponId,
       color: profile.flashColor,
       intensity: profile.flashIntensity,
-      scale: profile.flashScale * (remote ? 3.3 : overlayParent ? 1.05 : 1),
+      scale: profile.flashScale * (remote ? 2.3 : overlayParent ? 1.05 : 1),
       lifetimeMs,
       seed: this.random(),
     }, overlayParent ? 20 : 3);
     this.active.push({
-      object: group,
+      object: flash,
       parent,
       bornMs: request.nowMs,
       lifetimeMs,
@@ -521,10 +564,10 @@ export class CombatEffects {
       preserveOnDeath: remote && request.fatal === true,
       setOpacity: (opacity, ageMs) => {
         // the gun kicks while the flash burns, so the flash rides on the muzzle
-        if (onMuzzle) this.moveToMuzzle(group, parent, request.weaponId);
-        group.burn(opacity, ageMs);
+        if (onMuzzle) this.moveToMuzzle(flash, parent, request.weaponId);
+        flash.burn(opacity, ageMs);
       },
-      release: () => this.muzzles.give(group),
+      release: () => this.muzzles.give(flash),
     });
   }
 
@@ -544,28 +587,34 @@ export class CombatEffects {
       if (drawn && Number.isFinite(drawn.x + drawn.y + drawn.z)) origin = drawn;
     }
     const light = this.lightFactor(origin);
-    const count = this.count(request.weaponId === 'awp' ? 7 : 5);
+    const heavy = request.weaponId === 'awp';
+    const count = this.count(heavy ? 9 : 5);
     const p = this.particle;
     const smoke = this.puffBursts.take().begin(origin, MUZZLE_SMOKE, this.puffTexture);
     for (let i = 0; i < count; i += 1) {
-      const grey = (0.55 + this.random() * 0.15) * light;
-      p.offset.copy(direction).multiplyScalar(0.05 + this.random() * 0.12);
-      p.velocity.copy(direction).multiplyScalar(0.8 + this.random() * 1.6);
-      p.velocity.x += this.jitter(0.25);
-      p.velocity.y += 0.15 + this.random() * 0.3;
-      p.velocity.z += this.jitter(0.25);
+      const grey = (0.5 + this.random() * 0.15) * light;
+      // most of it hangs at the crown and drifts up, some is still thrown ahead
+      const thrown = this.random();
+      p.offset.copy(direction).multiplyScalar(0.02 + this.random() * 0.1);
+      p.velocity.copy(direction).multiplyScalar(0.2 + thrown * thrown * 2);
+      p.velocity.x += this.jitter(0.3);
+      p.velocity.y += 0.2 + this.random() * 0.45;
+      p.velocity.z += this.jitter(0.3);
       p.color.setRGB(grey, grey, grey * 1.02);
-      p.opacity = 0.1 + this.random() * 0.08;
+      p.opacity = (heavy ? 0.16 : 0.12) + this.random() * 0.1;
       p.startSize = 0.05;
-      p.endSize = 0.32 + this.random() * 0.25;
-      p.lifetime = 0.7 + this.random() * 0.6;
+      p.endSize = (heavy ? 0.34 : 0.24) + this.random() * 0.25;
+      p.lifetime = 0.55 + this.random() * 0.5;
       p.seed = this.random();
       smoke.push(p);
     }
     this.launch('muzzle-smoke', smoke, this.puffBursts, request.nowMs, request.remote === true);
   }
 
-  /** sparks, dust and chips thrown off a world hit, shaped by what was hit */
+  /**
+   * sparks, dust and chips thrown off a world hit, shaped by what was hit.
+   * `reach` throws them wider on a far wall, or the hit is a few pixels there
+   */
   private spawnSurfaceBurst(
     point: Vector3,
     normal: Vector3,
@@ -573,6 +622,7 @@ export class CombatEffects {
     surface: SurfaceKind,
     bornMs: number,
     weaponId: GunId,
+    reach: number,
   ): void {
     if (!Number.isFinite(point.x + point.y + point.z) || normal.lengthSq() < 1e-10) return;
     const look = SURFACE_LOOKS[surface] ?? SURFACE_LOOKS.generic;
@@ -591,12 +641,12 @@ export class CombatEffects {
       p.offset.set(0, 0, 0);
       for (let i = 0; i < sparkCount; i += 1) {
         this.scatter(p.velocity.copy(reflected).multiplyScalar(0.6).addScaledVector(n, 0.7), 0.7)
-          .normalize().multiplyScalar(3 + this.random() * 6);
-        p.color.setRGB(1, 0.62 + this.random() * 0.2, 0.3).multiplyScalar(4 + this.random() * 6);
+          .normalize().multiplyScalar((4 + this.random() * 9) * reach);
+        p.color.setRGB(1, 0.55 + this.random() * 0.25, 0.22).multiplyScalar(6 + this.random() * 10);
         p.opacity = 1;
-        p.startSize = 0.014 + this.random() * 0.008;
+        p.startSize = 0.016 + this.random() * 0.01;
         p.endSize = 0.006;
-        p.lifetime = 0.1 + this.random() * 0.28;
+        p.lifetime = (0.12 + this.random() * 0.26) * look.sparkLife;
         p.seed = this.random();
         sparks.push(p);
       }
@@ -608,15 +658,17 @@ export class CombatEffects {
       const dust = this.puffBursts.take().begin(origin, DUST, this.puffTexture);
       const [r, g, b] = look.dustColor;
       for (let i = 0; i < dustCount; i += 1) {
-        this.scatter(p.velocity.copy(n).multiplyScalar(0.9), 0.55).normalize();
-        p.offset.copy(p.velocity).multiplyScalar(0.02);
-        p.velocity.multiplyScalar(0.5 + this.random() * 2.4);
+        // a few fast jets straight out of the crater, the rest rolls out around it
+        const jet = i % 3 === 0;
+        this.scatter(p.velocity.copy(n).multiplyScalar(jet ? 1.6 : 0.8), 0.6).normalize();
+        p.offset.copy(p.velocity).multiplyScalar(0.05);
+        p.velocity.multiplyScalar((jet ? 4 + this.random() * 4 : 1 + this.random() * 2.4) * reach);
         const tone = (0.85 + this.random() * 0.3) * light;
         p.color.setRGB(r * tone, g * tone, b * tone);
-        p.opacity = 0.6 + this.random() * 0.25;
-        p.startSize = 0.1 + this.random() * 0.06;
-        p.endSize = (0.3 + this.random() * 0.3) * heavy;
-        p.lifetime = 0.55 + this.random() * 0.6;
+        p.opacity = 0.75 + this.random() * 0.25;
+        p.startSize = (0.16 + this.random() * 0.12) * reach;
+        p.endSize = (0.42 + this.random() * 0.4) * heavy * Math.sqrt(reach);
+        p.lifetime = 0.5 + this.random() * 0.6;
         p.seed = this.random();
         dust.push(p);
       }
@@ -630,12 +682,12 @@ export class CombatEffects {
       p.offset.set(0, 0, 0);
       for (let i = 0; i < debrisCount; i += 1) {
         this.scatter(p.velocity.copy(n).addScaledVector(reflected, 0.3), 0.8)
-          .normalize().multiplyScalar(1.8 + this.random() * 3.5);
+          .normalize().multiplyScalar((2.2 + this.random() * 4.5) * reach);
         const tone = (0.7 + this.random() * 0.5) * light;
         p.color.setRGB(r * tone, g * tone, b * tone);
         p.opacity = 0.95;
-        p.startSize = 0.012 + this.random() * 0.014;
-        p.endSize = 0.01;
+        p.startSize = (0.016 + this.random() * 0.022) * reach;
+        p.endSize = p.startSize;
         p.lifetime = 0.35 + this.random() * 0.45;
         p.seed = this.random();
         debris.push(p);
@@ -716,7 +768,7 @@ export class CombatEffects {
     });
   }
 
-  /** a hot star from the pool, turned at random */
+  /** a hot pop of light from the pool, turned at random */
   private takePop(color: number, intensity: number): Sprite {
     const pop = this.pops.take();
     pop.visible = true;
@@ -737,7 +789,7 @@ export class CombatEffects {
     const distance = request.from.distanceTo(request.to);
     // a hot pop where the round lands, a little bigger far away so it reads
     // next to the crosshair, capped so a long miss never becomes a billboard
-    const scale = Math.min(0.42, Math.max(profile.impactScale, distance * 0.0045));
+    const scale = Math.min(0.42, Math.max(profile.impactScale, distance * 0.018));
     const flash = this.takePop(profile.impactColor, 5);
     flash.position.copy(request.to).addScaledVector(normal, 0.03);
     flash.scale.setScalar(scale);
@@ -869,7 +921,8 @@ export class CombatEffects {
     this.pops.dispose();
     this.tracers.dispose();
     this.decals?.dispose();
-    this.flashTexture.dispose();
+    this.flameTexture.dispose();
+    this.popTexture.dispose();
     this.puffTexture.dispose();
   }
 }

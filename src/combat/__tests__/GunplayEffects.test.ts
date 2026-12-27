@@ -2,7 +2,7 @@ import { InstancedMesh, Matrix4, PointLight, Quaternion, Scene, Vector3 } from '
 import { describe, expect, it } from 'vitest';
 import { createSeededRandom } from '../Inaccuracy';
 import { MuzzleLight } from '../effects/MuzzleLight';
-import { CASING_LIFE_MS, CASINGS_PER_GUN, ShellCasings } from '../effects/ShellCasings';
+import { CASING_LIFE_MS, CASING_PROFILES, CASINGS_PER_GUN, ShellCasings } from '../effects/ShellCasings';
 
 /** an endless floor at y = 0 */
 const floor = {
@@ -30,6 +30,18 @@ const casingAt = (scene: Scene, weapon: string, index: number) => {
 const FORWARD = new Vector3(0, 0, -1);
 
 describe('ShellCasings', () => {
+  it('makes each case the real size, metres', () => {
+    const size = (weapon: 'deagle' | 'awp') => {
+      const { outline } = CASING_PROFILES[weapon];
+      return { length: Math.max(...outline.map(([, y]) => y)), head: 2 * Math.max(...outline.map(([r]) => r)) };
+    };
+    // .338 lapua magnum: 69 mm long, 14.9 mm head. .50 ae: 32.7 mm long, 14 mm body
+    expect(size('awp').length).toBeCloseTo(0.069, 4);
+    expect(size('awp').head).toBeCloseTo(0.0149, 4);
+    expect(size('deagle').length).toBeCloseTo(0.0327, 4);
+    expect(size('deagle').head).toBeCloseTo(0.014, 4);
+  });
+
   it('throws a case out, bounces it on the floor and leaves it lying on its side', () => {
     const scene = new Scene();
     const bounces: number[] = [];

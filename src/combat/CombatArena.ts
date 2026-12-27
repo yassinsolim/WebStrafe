@@ -155,6 +155,8 @@ interface ArenaPlayer {
    * so peaceful surfers are never interrupted. bots are always on.
    */
   pvp: boolean;
+  /** multiplies what this player's guns deal, below 1 for bots */
+  damageScale: number;
 }
 
 interface RewoundTarget {
@@ -190,7 +192,7 @@ export class CombatArena {
       : SPAWN_PROTECTION_MS;
   }
 
-  addPlayer(id: string, mapId: string, initialWeapon: WeaponId = 'knife'): void {
+  addPlayer(id: string, mapId: string, initialWeapon: WeaponId = 'knife', damageScale = 1): void {
     this.players.set(id, {
       id,
       mapId,
@@ -204,6 +206,7 @@ export class CombatArena {
       duck: 0,
       spawnProtectedUntilMs: 0,
       pvp: true,
+      damageScale,
     });
   }
 
@@ -421,7 +424,9 @@ export class CombatArena {
       return { fired: true };
     }
 
-    const result = applyDamage(target.combat, weapon, hit.hitbox, hit.distance, nowMs);
+    const { damageScale } = shooter;
+    const dealt = damageScale === 1 ? weapon : { ...weapon, damage: weapon.damage * damageScale };
+    const result = applyDamage(target.combat, dealt, hit.hitbox, hit.distance, nowMs);
     const outcome: FireOutcome = {
       fired: true,
       impactDistance: hit.distance,

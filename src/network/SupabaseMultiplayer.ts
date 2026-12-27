@@ -17,6 +17,7 @@ import { HostSimulation, type HostBotRow, type HostEmitter } from './HostSimulat
 import { SendCadence } from '../netcode/SendCadence';
 import { broadcastRateHz, DEFAULT_BUDGET, MAX_ROOM_PLAYERS, type BudgetOptions } from '../netcode/RateBudget';
 import { RESPAWN_DELAY_MS } from '../combat/CombatState';
+import { BOT_WEAPON } from '../combat/BotSpawn';
 import { decodeCosmetics, encodeCosmetics, type PlayerCosmetics } from './cosmetics';
 import { CosmeticsPublisher } from './cosmeticsPublisher';
 import { clampDuck } from '../movement/hull';
@@ -985,6 +986,8 @@ export class SupabaseMultiplayer implements MultiplayerTransport {
           pitch: st.pitch,
           health: bot.h,
           alive: bot.a === 1,
+          // every bot carries the same gun, so the wire leaves it out
+          weapon: BOT_WEAPON,
         };
       });
       this.botRowsT = Number.isFinite(p.bt) ? (p.bt as number) : p.t;

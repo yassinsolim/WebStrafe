@@ -153,10 +153,10 @@ void main() {
 const FALL_VERTEX = /* glsl */ `
 varying vec3 vWorld;
 varying vec2 vFlow;
-varying float vUp;
+varying vec3 vFacing;
 void main() {
   vFlow = uv;
-  vUp = abs(normalize(mat3(modelMatrix) * normal).y);
+  vFacing = normalize(mat3(modelMatrix) * normal);
   vec4 world = modelMatrix * vec4(position, 1.0);
   vWorld = world.xyz;
   gl_Position = projectionMatrix * viewMatrix * world;
@@ -172,7 +172,7 @@ uniform vec3 skyLight;
 uniform float level;
 varying vec3 vWorld;
 varying vec2 vFlow;
-varying float vUp;
+varying vec3 vFacing;
 ${PANORAMA_GLSL}
 ${AERIAL_GLSL}
 ${NOISE_GLSL}
@@ -181,20 +181,26 @@ ${SURFACE_GLSL}
 void main() {
   vec3 ray = vWorld - cameraPosition;
   // 1 on a vertical curtain, 0 on a flat stream
-  float falling = 1.0 - vUp;
-  float rapid = smoothstep(0.005, 0.08, falling) * 0.2;
+  float falling = 1.0 - abs(vFacing.y);
+  float rapid = smoothstep(0.005, 0.08, falling) * 0.12;
   float s = vFlow.y * 40.0 + time * 4.0;
+  // strands thinner than a pixel would sparkle, they settle on their mean
+  float across = fwidth(vFlow.x);
   float wide = wNoise(vec2(vFlow.x * 7.0, s * 0.07));
-  float fine = wNoise(vec2(vFlow.x * 31.0 + wide * 2.0, s * 0.19));
-  float spray = wNoise(vec2(vFlow.x * 70.0, s * 0.6));
+  float fine = mix(wNoise(vec2(vFlow.x * 31.0 + wide * 2.0, s * 0.19)), 0.5, smoothstep(0.25, 0.8, across * 31.0));
+  float spray = mix(wNoise(vec2(vFlow.x * 70.0, s * 0.6)), 0.5, smoothstep(0.25, 0.8, across * 70.0));
   float foam = wide * 0.45 + fine * 0.38 + spray * 0.17;
   float edge = min(vFlow.x, 1.0 - vFlow.x) * 2.0;
   float body = smoothstep(0.0, 0.34, edge - (fine - 0.5) * 0.3);
   // white along the banks and where it plunges into the lake
-  float churn = (1.0 - smoothstep(0.0, 0.4, edge)) * 0.22 + (1.0 - smoothstep(0.0, 7.0, vWorld.y - level)) * 0.4;
-  float white = mix(smoothstep(0.52 - rapid, 0.86 - rapid, foam + churn), smoothstep(0.2, 0.7, foam + churn * 0.5), falling);
-  vec3 albedo = mix(vec3(0.05, 0.13, 0.135), vec3(0.86, 0.91, 0.93), white);
-  vec3 light = skyLight + sunColor * mix(max(sunDir.y, 0.0), 0.45, falling) * 0.3183;
+  float churn = (1.0 - smoothstep(0.0, 0.4, edge)) * 0.1 + (1.0 - smoothstep(0.0, 5.0, vWorld.y - level)) * 0.25;
+  // riffles over the stones of the bed, wide enough to see from the ramps
+  float riffle = smoothstep(0.5, 0.86, wNoise(vec2(vFlow.x * 5.0, s * 0.9 + wide * 3.0))) * 0.17;
+  float white = mix(smoothstep(0.52 - rapid, 0.98 - rapid, foam + churn + riffle), smoothstep(0.3, 0.85, foam + churn * 0.5), falling);
+  vec3 albedo = mix(vec3(0.03, 0.085, 0.092), vec3(0.50, 0.55, 0.57), white);
+  // lit like the slope it runs down, a stream on the shaded side stays in the shade
+  vec3 facing = vFacing.y < 0.0 ? -vFacing : vFacing;
+  vec3 light = skyLight * mix(0.8, 0.6, falling) + sunColor * max(dot(facing, sunDir), 0.0) * 0.24;
   vec3 color = albedo * light;
 #if WATER_DETAIL > 0
   float still = (1.0 - white) * (1.0 - smoothstep(0.02, 0.25, falling));

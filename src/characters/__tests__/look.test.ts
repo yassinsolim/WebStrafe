@@ -7,6 +7,7 @@ import {
   isPlausibleLookWire,
   lookForBot,
   MAX_LOOK_WIRE_LENGTH,
+  operatorTeam,
   randomLook,
   sanitizeLook,
   sanitizeTag,
@@ -29,6 +30,18 @@ const full: CharacterLook = {
   tag: 'YS-07',
   watch: false,
 };
+
+describe('operator side', () => {
+  it('labels an operator with its own side, whatever side the loadout knife picked', () => {
+    for (const side of ['terrorist', 'counterterrorist'] as const) {
+      expect(operatorTeam('warden', side)).toBe('counterterrorist');
+      expect(operatorTeam('drifter', side)).toBe('terrorist');
+      // the armor serves both sides
+      expect(operatorTeam('kit', side)).toBe(side);
+      expect(operatorTeam(defaultLook(side).skin, side)).toBe(side);
+    }
+  });
+});
 
 describe('look wire codec', () => {
   it('round trips every field', () => {

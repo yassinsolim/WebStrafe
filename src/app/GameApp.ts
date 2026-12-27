@@ -7,6 +7,7 @@ import {
   Group,
   Line,
   LineBasicMaterial,
+  MathUtils,
   Mesh,
   NoToneMapping,
   Object3D,
@@ -1102,6 +1103,7 @@ export class GameApp {
   private async precompileShaders(): Promise<void> {
     this.pipeline.clearWarmup();
     const retain = (scene: Scene, camera: Camera) => this.pipeline.warmUp(scene, camera);
+    const unstageEffects = this.combatEffects?.stageForCompile();
     try {
       const auto = (this.shot?.quality ?? this.settings.graphicsQuality) === 'auto';
       if (auto && this.quality.level !== 'low') {
@@ -1138,6 +1140,8 @@ export class GameApp {
     } catch (error) {
       // eslint-disable-next-line no-console
       console.warn('[GameApp] shader precompile failed, compiling on first draw', error);
+    } finally {
+      unstageEffects?.();
     }
   }
 
@@ -1797,7 +1801,7 @@ export class GameApp {
     const effectsMs = this.effectsFreezeAtMs === null ? nowMs : Math.min(nowMs, this.effectsFreezeAtMs);
     this.combatEffects?.update(effectsMs);
     this.muzzleLight?.update(effectsMs);
-    this.shellCasings?.update(nowMs);
+    this.shellCasings?.update(effectsMs);
     this.combatHud?.update(nowMs);
     this.killFeed.prune(nowMs);
     this.combatHud?.setVisible(this.playing);
@@ -3016,14 +3020,16 @@ export class GameApp {
     if (!this.playing || !this.localAlive || isMeleeWeapon(weapon)) return;
     const port = this.viewmodel.getGunSocketPosition('eject', this.muzzleScratch);
     if (!port) return;
-    const eyeToPort = port.distanceTo(this.viewmodelRenderer.camera.position);
-    const from = this.drawnInWorld(port, Math.max(0.2, eyeToPort));
+    const vmCamera = this.viewmodelRenderer.camera;
+    const depth = -this.tracerScratch.copy(port).applyMatrix4(vmCamera.matrixWorldInverse).z;
+    // the world camera has a wider lens: this much nearer, the case is as big on screen as the gun it leaves
+    const lens = Math.tan(MathUtils.degToRad(vmCamera.fov / 2)) / Math.tan(MathUtils.degToRad(this.worldCamera.fov / 2));
+    const from = this.drawnInWorld(port, Math.max(0.15, depth * lens));
     if (!from) return;
     const [rx, ry, rz, , ux, uy, uz] = this.worldCamera.matrixWorld.elements;
-    const right = 1.7 + Math.random() * 0.7;
-    // the scope hides the awp's port, so its case is thrown high enough to clear it
-    const up = (weapon === 'awp' ? 2.3 : 1.2) + Math.random() * 0.6;
-    const back = (weapon === 'awp' ? -0.5 : 0.15) + Math.random() * 0.35;
+    const right = 1.8 + Math.random() * 0.5;
+    const up = 1.1 + Math.random() * 0.4;
+    const back = 0.15 + Math.random() * 0.25;
     const bore = this.worldCamera.getWorldDirection(this.tracerForward);
     const velocity = this.tracerScratch.copy(this.movement.getVelocity());
     velocity.x += rx * right + ux * up - bore.x * back;

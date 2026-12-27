@@ -4,6 +4,7 @@ import { CollisionWorld } from '../../world/CollisionWorld';
 import { createMovementTestScene } from '../../movement/MovementTestScene';
 import { HostSimulation, type HostEmitter } from '../HostSimulation';
 import { SPAWN_PROTECTION_MS } from '../../combat/CombatArena';
+import { BOT_WEAPON } from '../../combat/BotSpawn';
 import { KNIFE_DAMAGE } from '../../combat/knives';
 
 function makeWorld(): CollisionWorld {
@@ -40,6 +41,7 @@ describe('HostSimulation', () => {
     expect(rows).toHaveLength(2);
     expect(rows.every((r) => r.id.startsWith('bot:'))).toBe(true);
     expect(rows.every((r) => r.alive && r.health === 100)).toBe(true);
+    expect(rows.every((r) => r.weapon === BOT_WEAPON)).toBe(true);
   });
 
   it('uses the same forward training lane staging as the dedicated authority', () => {
@@ -238,7 +240,7 @@ describe('HostSimulation', () => {
       expect(warning.sequence).toBe(1);
       expect(warning.result).toBe('miss');
       expect(warning.playerId).toBe('bot:0');
-      expect(warning.weaponId).toBe('deagle');
+      expect(warning.weaponId).toBe(BOT_WEAPON);
       expect(warning.origin.every(Number.isFinite)).toBe(true);
       expect(warning.dir.every(Number.isFinite)).toBe(true);
       expect(warning.endpoint?.every(Number.isFinite)).toBe(true);

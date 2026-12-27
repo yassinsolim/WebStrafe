@@ -146,12 +146,13 @@ describes its gun.
 
 ### LOD
 
-There is only LOD0. Nothing but the first person viewmodel
-(`src/viewmodel/ViewmodelSystem.ts`) and the dev preview load these GLBs.
-Remote players carry the procedural knife, and the menu shows player models.
-A viewmodel always sits at the same distance from the camera, so a lower LOD
-would never be picked. If third person guns show up later, a `--simplify`
-pass in `optimize-glb.ts` on the same atlas would be the place to start.
+The first person viewmodel (`src/viewmodel/ViewmodelSystem.ts`) and the dev
+preview load these GLBs, and they only have LOD0: a viewmodel always sits at
+the same distance from the camera, so a lower LOD would never be picked.
+Other players' guns are separate light copies in `public/characters/weapons/`
+(AWP 7.7k triangles, Deagle 4.5k), made from these GLBs by
+`tools/characters/build-remote-weapons.ts` and loaded by
+`src/multiplayer/remoteFirearm.ts`. Run it again after a gun is rebuilt.
 
 ### Finishes
 

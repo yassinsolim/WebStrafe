@@ -47,13 +47,16 @@ const DETAIL = /* glsl */ `
   float snow = smoothstep(0.6, 0.95, min(lit.r, min(lit.g, lit.b)));
   vec3 weight = pow(abs(n), vec3(4.0));
   weight /= weight.x + weight.y + weight.z;
-  float away = smoothstep(40.0, 260.0, distance(cameraPosition, vWsGround));
+  float away = smoothstep(150.0, 900.0, distance(cameraPosition, vWsGround));
   float rock = wsRock(weight, 41.0) * 0.4 + mix(wsRock(weight, 9.0), wsRock(weight, 170.0), away) * 0.6;
-  float grass = texture2D(wsDetail, vWsGround.xz / 7.0).g * 0.6 + texture2D(wsDetail, vWsGround.zx / 31.0).g * 0.4;
-  float scree = texture2D(wsDetail, vWsGround.xz / 9.0).b * 0.6 + texture2D(wsDetail, vWsGround.zx / 41.0).b * 0.4;
+  // the scans are all fine grain, which mipmaps to flat grey: each size covers its own stretch of distance
+  float grass = texture2D(wsDetail, vWsGround.xz / 4.7).g * 0.3 + texture2D(wsDetail, vWsGround.zx / 17.0).g * 0.3
+    + texture2D(wsDetail, vWsGround.xz / 71.0).g * 0.4;
+  float scree = texture2D(wsDetail, vWsGround.xz / 6.0).b * 0.35 + texture2D(wsDetail, vWsGround.zx / 23.0).b * 0.3
+    + texture2D(wsDetail, vWsGround.zx / 83.0).b * 0.35;
   float detail = mix(mix(scree, grass, green), rock, steep);
   // seen flat from far away the scan turns into streaks, cliffs face the viewer and keep it
-  float contrast = mix(2.2, mix(0.4, 1.5, steep), away) * (1.0 - snow * 0.6);
+  float contrast = mix(3.6, mix(1.6, 2.0, steep), away) * (1.0 - snow * 0.6);
   diffuseColor.rgb = lit * wsLitScale;
   // the texture has no steps left near black, woods and gullies keep the light of the sky
   diffuseColor.rgb += vec3(0.022, 0.031, 0.033) * exp(-dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) * 18.0);

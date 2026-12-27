@@ -2,10 +2,11 @@ import type { Scene, Vector3 } from 'three';
 import type { AttackKind, PlayerModel } from '../network/types';
 import type { MainMenu } from '../ui/MainMenu';
 import { CustomizeScreen } from '../ui/customize/CustomizeScreen';
+import { withBody } from '../ui/customize/customizeLogic';
 import { loadCharacterBody } from './CharacterFactory';
 import { LocalAvatar } from './LocalAvatar';
-import { encodeLook, looksEqual, type CharacterLook } from './look';
-import { hasStoredLook, loadLook } from './lookStore';
+import { defaultLook, encodeLook, looksEqual, operatorTeam, type CharacterLook } from './look';
+import { hasStoredLook, loadLook, saveLook } from './lookStore';
 import { parseDevLook } from './devCharacters';
 import type { SH9ProbeField } from '../world/sh9Probes';
 
@@ -54,12 +55,22 @@ export class PlayerCharacter {
     menu.setCharacterLook(this.lookValue);
   }
 
-  /** the side changed; an uncustomized player takes the new side's default look */
+  /**
+   * the player picked a side: an uncustomized one takes its default look, and a
+   * saved operator of the other side is swapped for this side's
+   */
   setTeam(team: PlayerModel): void {
-    if (team === this.team) return;
+    let next = this.lookValue;
+    if (!hasStoredLook()) {
+      next = loadLook(team);
+    } else if (operatorTeam(next.skin, team) !== team) {
+      next = withBody(next, defaultLook(team).skin);
+      saveLook(next);
+    }
+    const changed = !looksEqual(next, this.lookValue);
+    if (team === this.team && !changed) return;
     this.team = team;
-    const next = hasStoredLook() ? this.lookValue : loadLook(team);
-    this.apply(next, !looksEqual(next, this.lookValue));
+    this.apply(next, changed);
   }
 
   /** qa and tooling: wear a look now (not saved) and share it like Done would */

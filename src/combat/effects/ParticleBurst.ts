@@ -39,7 +39,9 @@ void main() {
   vec4 viewPos = viewMatrix * vec4(pos, 1.0);
   vec2 offset;
   if (stretch > 0.0) {
-    // sparks: streaks along their current velocity on screen
+    // sparks: streaks along their current velocity on screen, never thinner than
+    // about three pixels at 1080p, or a hit across the arena would be invisible
+    size = max(size, -viewPos.z * 0.006 / projectionMatrix[1][1]);
     vec3 vel = aVelocity * exp(-drag * t) + vec3(0.0, gravity * t, 0.0);
     vec3 viewVel = (viewMatrix * vec4(vel, 0.0)).xyz;
     float speed = length(viewVel.xy);
@@ -110,8 +112,8 @@ export interface BurstStyle {
   stretch: number;
 }
 
-/** most particles one burst holds: an awp round into sand throws 18 */
-const CAPACITY = 24;
+/** most particles one burst holds: an awp round into metal throws 32 */
+const CAPACITY = 40;
 
 const PARTICLE_ATTRIBUTES = [['aOffset', 3], ['aVelocity', 3], ['aColor', 4], ['aShape', 4]] as const;
 

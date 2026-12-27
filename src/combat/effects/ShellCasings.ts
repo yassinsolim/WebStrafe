@@ -1,5 +1,7 @@
 import {
+  Color,
   DynamicDrawUsage,
+  Float32BufferAttribute,
   InstancedMesh,
   LatheGeometry,
   Matrix4,
@@ -26,24 +28,45 @@ const TRACE_STEP_S = 0.07;
 const MAX_BOUNCES = 4;
 const SETTLE_MS = 90;
 
-/** outline of a case from the rim up the outside and back into the mouth: radius, height in metres */
-const PROFILES: Readonly<Record<FirearmId, { length: number; radius: number; outline: readonly (readonly [number, number])[] }>> = {
-  // .50 ae: short, fat and straight
+type Tone = readonly [r: number, g: number, b: number];
+
+const BRASS: Tone = [1, 1, 1];
+/** drawn dark by the anneal and the powder gas */
+const NECK: Tone = [0.62, 0.47, 0.42];
+/** the inside is sooted, so an empty case has a black mouth */
+const SOOT: Tone = [0.03, 0.026, 0.022];
+
+interface CasingProfile {
+  length: number;
+  radius: number;
+  outline: readonly (readonly [radius: number, height: number, tone: Tone])[];
+}
+
+/** outline of a case from the primer over the rim, up the outside and back into the mouth, metres */
+export const CASING_PROFILES: Readonly<Record<FirearmId, CasingProfile>> = {
+  // .50 ae: short, fat and straight, with a rebated rim
   deagle: {
-    length: 0.033,
+    length: 0.0327,
     radius: 0.007,
     outline: [
-      [0, 0], [0.0062, 0], [0.0065, 0.0012], [0.0056, 0.0018], [0.0056, 0.003], [0.007, 0.004],
-      [0.0068, 0.033], [0.0061, 0.033], [0.0061, 0.016], [0, 0.015],
+      [0, 0.0003, NECK], [0.0026, 0.0003, NECK], [0.0028, 0, SOOT], [0.003, 0, BRASS],
+      [0.0062, 0, BRASS], [0.0065, 0.0003, BRASS], [0.0065, 0.0013, BRASS], [0.0064, 0.0015, BRASS],
+      [0.0055, 0.0017, BRASS], [0.0055, 0.0028, BRASS], [0.0068, 0.0037, BRASS], [0.007, 0.004, BRASS],
+      [0.0069, 0.027, BRASS], [0.0068, 0.0325, NECK], [0.0067, 0.0327, NECK],
+      [0.0064, 0.0327, NECK], [0.0063, 0.0322, SOOT], [0.0062, 0.016, SOOT], [0, 0.015, SOOT],
     ],
   },
-  // .338: long body, shoulder, narrow neck
+  // .338 lapua magnum: long tapered body, 20 degree shoulder, narrow neck
   awp: {
     length: 0.069,
-    radius: 0.0075,
+    radius: 0.00745,
     outline: [
-      [0, 0], [0.0071, 0], [0.0074, 0.0014], [0.0062, 0.002], [0.0062, 0.0036], [0.0075, 0.0048],
-      [0.007, 0.054], [0.0048, 0.0605], [0.0047, 0.069], [0.0042, 0.069], [0.0042, 0.05], [0, 0.049],
+      [0, 0.0003, NECK], [0.0026, 0.0003, NECK], [0.0028, 0, SOOT], [0.003, 0, BRASS],
+      [0.0071, 0, BRASS], [0.00745, 0.0003, BRASS], [0.00745, 0.0014, BRASS], [0.0073, 0.0016, BRASS],
+      [0.0061, 0.0018, BRASS], [0.0061, 0.0031, BRASS], [0.0072, 0.0043, BRASS], [0.00745, 0.0047, BRASS],
+      [0.00692, 0.052, BRASS], [0.0068, 0.0544, NECK], [0.0049, 0.0599, NECK], [0.00475, 0.0606, NECK],
+      [0.00473, 0.0688, NECK], [0.0046, 0.069, NECK], [0.0044, 0.069, NECK], [0.0043, 0.0685, SOOT],
+      [0.0042, 0.05, SOOT], [0, 0.049, SOOT],
     ],
   },
 };
@@ -105,7 +128,7 @@ export interface ShellCasingsOptions {
  * scaled to nothing, so the first shot has no shader to compile.
  */
 export class ShellCasings {
-  private readonly material = new MeshStandardMaterial({ color: 0xd2a04c, metalness: 0.92, roughness: 0.32 });
+  private readonly material = new MeshStandardMaterial({ color: 0xc08a3e, metalness: 0.9, roughness: 0.25, vertexColors: true });
   private readonly racks: Readonly<Record<FirearmId, CasingRack>>;
   private readonly random: () => number;
   private readonly position = new Vector3();
@@ -124,7 +147,7 @@ export class ShellCasings {
     this.racks = { deagle: this.createRack('deagle'), awp: this.createRack('awp') };
   }
 
-  /** `bore` is the way the case points while it leaves, along the barrel */
+  /** `bore` is the way the case points while it leaves, along the barrel; its mouth swings out to the right */
   eject(weapon: FirearmId, from: Vector3, velocity: Vector3, bore: Vector3, nowMs: number): void {
     const rack = this.racks[weapon];
     const casing = rack.casings[rack.next];
@@ -135,7 +158,10 @@ export class ShellCasings {
     casing.from.copy(from);
     casing.velocity.copy(velocity);
     casing.turn.setFromUnitVectors(UP, this.chord.copy(bore).normalize());
-    this.randomSpin(casing, 16 + this.random() * 14);
+    casing.spinAxis.set((this.random() - 0.5) * 0.7, -1, (this.random() - 0.5) * 0.7).normalize();
+    casing.spinRate = 14 + this.random() * 8;
+    // the ejector has already kicked it round when it clears the port, so its side shows
+    casing.turn.premultiply(this.spin.setFromAxisAngle(casing.spinAxis, 0.7));
     this.traceArc(casing, weapon, nowMs);
   }
 
@@ -175,8 +201,13 @@ export class ShellCasings {
   }
 
   private createRack(weapon: FirearmId): CasingRack {
-    const { outline, length } = PROFILES[weapon];
-    const geometry = new LatheGeometry(outline.map(([r, y]) => new Vector2(r, y - length / 2)), 12);
+    const { outline, length } = CASING_PROFILES[weapon];
+    const geometry = new LatheGeometry(outline.map(([r, y]) => new Vector2(r, y - length / 2)), 18);
+    // a lathe lays the whole outline down once per step around the axis
+    const colors = new Float32Array(geometry.getAttribute('position').count * 3);
+    const tone = new Color();
+    for (let i = 0; i < colors.length / 3; i += 1) tone.setRGB(...outline[i % outline.length][2]).toArray(colors, i * 3);
+    geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
     const mesh = new InstancedMesh(geometry, this.material, CASINGS_PER_GUN);
     mesh.name = `ShellCasings:${weapon}`;
     mesh.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -234,7 +265,7 @@ export class ShellCasings {
       if (hit) {
         casing.lands = true;
         casing.normal.copy(hit.normal);
-        casing.landing.copy(hit.point).addScaledVector(hit.normal, PROFILES[weapon].radius);
+        casing.landing.copy(hit.point).addScaledVector(hit.normal, CASING_PROFILES[weapon].radius);
         casing.legDurationMs = (step - 1 + hit.distance / Math.max(1e-6, length)) * TRACE_STEP_S * 1000;
         return;
       }

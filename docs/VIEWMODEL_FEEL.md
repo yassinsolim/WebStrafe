@@ -51,14 +51,21 @@ rotation < 0.15 rad) and composited every frame.
   perspective fit from the complete posed bounding box and recomputes it after
   every resize, so narrow and fullscreen layouts retain the full body.
 - Menu idle (`applyMenuIdlePose` in `playerRig.ts`, the `'menu'` character
-  pose): relaxed and sure of itself. Weight on the right leg with the hips
-  tipped over it and the shoulders tipped back the other way, the left knee easy
-  on the ball of the foot, the knife arm hanging with the knife held forward
-  and a little out, edge down, and the free hand loose. It breathes, drifts its
-  weight, looks around slowly, and every 11 s brings the knife up beside the
-  shoulder and twirls it once before letting it hang again. The menu character
-  holds the player's own knife and finish. Rigs without mpfb hands keep the
-  stance.
+  pose): every body stands its own way (`MENU_STANCES`). The Warden is on
+  guard, bladed to the camera with soft knees, the knife out in front on its
+  own side and the free hand up by the chest. The Drifter rests on one leg,
+  shows the knife out to the side and keeps the free hand at the belt. The kit
+  has a stance of its own too. Both feet are planted flat at their rest height
+  and only turned about the vertical (`plantFoot`), whatever the hips do. It
+  breathes, drifts its weight, looks around slowly, and every 11 s brings the
+  knife up and twirls it once before settling again. The menu character holds
+  the player's own knife and finish.
+- The side under the menu character and the selected team card are the
+  operator's own (`operatorTeam` in `src/characters/look.ts`), not the
+  loadout knife's: Warden is Counter-Terrorist, Drifter is Terrorist, and the
+  kit follows the side the player picked. Picking the other side's card swaps
+  a saved operator for that side's. The gameplay side still comes from the
+  loadout.
 - Exposed player eyes receive small iris, pupil, and catchlight discs attached to
   the eye bones over a warm sclera cover, so the source texture cannot fall back
   to a flat white stare. Counter-terrorist gas-mask lenses remain untouched.
@@ -226,12 +233,16 @@ without changing the firearm profiles.
 ## Third person
 
 Other players (and your own body in the third person debug camera) move on
-top of the knife stance (`src/multiplayer/thirdPersonMotion.ts`, posed by
+top of their weapon's stance (`src/multiplayer/thirdPersonMotion.ts`, posed by
 `playerRig.applyBodyMotion`): a stride that follows their real ground speed
 and direction (backwards and across too), hips turning with it, leans, the
-chest and head following the aim pitch, the free arm swinging, legs tucked in
-the air with a dip on landing, and knife attacks with a wind up, cut and
-follow through that carry on from each other.
+chest and head following the aim pitch, legs tucked in the air with a dip on
+landing. With a knife the free arm swings and attacks have a wind up, cut and
+follow through that carry on from each other. With an AWP or a Deagle
+(`src/multiplayer/firearmPose.ts`) both hands stay on the gun and it follows
+the aim pitch. Bots carry the AWP (`BOT_WEAPON`) and shoot at its real rate,
+with `BOT_DAMAGE_SCALE` keeping any single hit survivable. There is no third
+person recoil or muzzle flash.
 
 ## Checking motion
 

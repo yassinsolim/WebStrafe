@@ -58,19 +58,24 @@ describe('CombatEffects', () => {
     }
   });
 
-  it('leaves a fading heat trail behind the awp round only', () => {
+  it('leaves the path glowing behind both rounds, and hot air behind the awp round only', () => {
     const scene = new Scene();
     const effects = new CombatEffects(scene);
     effects.spawnShot({ weaponId: 'awp', from: new Vector3(0, 1, 0), to: new Vector3(0, 1, -60), nowMs: 0 });
     effects.spawnShot({ weaponId: 'deagle', from: new Vector3(0, 1, 0), to: new Vector3(0, 1, -60), nowMs: 0 });
     const [awp, deagle] = scene.children.filter((child) => child.userData.effectType === 'tracer') as TracerRibbon[];
-    const wake = awp.children.find((child) => child.userData.effectType === 'tracer-wake') as TracerRibbon;
-    expect(wake).toBeInstanceOf(TracerRibbon);
-    expect(deagle.children).toHaveLength(0);
-    effects.update(120);
+    const wakeOf = (tracer: TracerRibbon) =>
+      tracer.children.find((child) => child.userData.effectType === 'tracer-wake') as TracerRibbon;
+    const wake = wakeOf(awp);
+    // both read in a frame 50 ms after the shot
+    effects.update(50);
     const early = wake.getIntensity();
-    expect(early).toBeGreaterThan(0.3);
+    expect(early).toBeGreaterThan(0.2);
+    expect(wakeOf(deagle).getIntensity()).toBeGreaterThan(0.1);
+    effects.update(SHOT_EFFECT_PROFILES.deagle.wakeMs);
+    expect(deagle.parent).toBeNull();
     effects.update(400);
+    expect(wake.getIntensity()).toBeGreaterThan(0);
     expect(wake.getIntensity()).toBeLessThan(early);
     effects.update(SHOT_EFFECT_PROFILES.awp.wakeMs);
     expect(scene.children.filter((child) => child.userData.effectType === 'tracer')).toHaveLength(0);
@@ -185,7 +190,7 @@ describe('CombatEffects', () => {
 
     effects.update(100 + SHOT_EFFECT_PROFILES.deagle.flashMs);
     expect(effects.getActiveCount()).toBe(2);
-    effects.update(100 + SHOT_EFFECT_PROFILES.deagle.tracerMs);
+    effects.update(100 + SHOT_EFFECT_PROFILES.deagle.wakeMs);
     expect(effects.getActiveCount()).toBe(1);
     effects.update(100 + SHOT_EFFECT_PROFILES.deagle.impactMs);
     expect(effects.getActiveCount()).toBe(0);
@@ -397,20 +402,17 @@ describe('CombatEffects', () => {
       .toEqual(['impact', 'tracer']);
     const muzzle = viewmodelLayer.children[0];
     expect(muzzle.userData.effectType).toBe('muzzle');
-    const sprites = muzzle.children.filter((child): child is Sprite => child instanceof Sprite);
-    expect(sprites.every((sprite) => sprite.material.depthTest)).toBe(true);
+    const flash = muzzle as MuzzleFlash;
+    expect(flash.material.depthTest).toBe(true);
     // hdr flash so bloom blows it out for a frame
-    expect(Math.max(...sprites.map((sprite) => sprite.material.color.r))).toBeGreaterThan(3);
+    expect(flash.material.uniforms.intensity.value).toBeGreaterThan(3);
     expect(muzzle.position.z).toBeGreaterThan(-1);
     expect(onFlash).toHaveBeenCalledWith('deagle', 50);
 
-    // the tongue of flame is gone after two 60 Hz frames, the star outlives it
-    const flash = muzzle as MuzzleFlash;
-    expect(flash.flame.visible).toBe(true);
-    effects.update(50 + 1000 / 60);
-    expect(flash.flame.visible).toBe(true);
+    // it burns off as it ages
+    expect(flash.material.uniforms.life.value).toBe(0);
     effects.update(50 + 2.1 * (1000 / 60));
-    expect(flash.flame.visible).toBe(false);
+    expect(flash.material.uniforms.life.value).toBeGreaterThan(0.5);
     expect(viewmodelLayer.children).toHaveLength(1);
 
     effects.dispose();

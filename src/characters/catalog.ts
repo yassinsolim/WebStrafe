@@ -1,3 +1,5 @@
+import type { PlayerModel } from '../network/types';
+
 /**
  * everything a player can put on their character: armor pieces per slot,
  * paint finishes, emblems and the swatch palette. ids are stable because they
@@ -130,6 +132,8 @@ export interface SkinInfo {
   code: string;
   name: string;
   blurb: string;
+  /** the side this operator belongs to, shown under it in the menu */
+  team: PlayerModel;
   /** the model and its author, as CREDITS.md lists them */
   credit: string;
   /**
@@ -151,6 +155,7 @@ export const SKIN_INFO: Record<SkinId, SkinInfo> = {
     code: 'df',
     name: 'Drifter',
     blurb: 'Olive field jacket, tan chest rig, balaclava and a radio headset.',
+    team: 'terrorist',
     credit: 'Microsoft Rocketbox (MIT)',
     native: { primary: '#504f35', secondary: '#6b5a40', accent: '#3f3d39' },
     zones: { primary: 'Jacket', secondary: 'Chest rig and pouches', accent: 'Cargo trousers' },
@@ -161,6 +166,7 @@ export const SKIN_INFO: Record<SkinId, SkinInfo> = {
     code: 'wd',
     name: 'Warden',
     blurb: 'Navy fatigues, plate carrier with pouches, ballistic helmet and goggles.',
+    team: 'counterterrorist',
     credit: 'Microsoft Rocketbox (MIT)',
     native: { primary: '#2e3745', secondary: '#292e36', accent: '#38414a' },
     zones: { primary: 'Uniform', secondary: 'Plate carrier and pouches', accent: 'Helmet' },

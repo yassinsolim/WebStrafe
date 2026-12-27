@@ -136,15 +136,18 @@ def make_materials(folder):
     M.material("cobble", cc0="cobble", tile=2.4, roughness=0.9, tint=M.lin("#fff0dc"))
     M.material("gravel", cc0="gravel", tile=3.0, roughness=0.95, tint=M.lin("#fff0da"))
     M.material("planks", cc0="planks", tile=1.8, roughness=0.8, weight=0.4)
-    M.material("roof_old", cc0="roof_old", tile=3.0, roughness=0.92, tint=M.lin("#ffe6d4"), weight=0.04)
+    M.material("roof_old", cc0="roof_old", tile=3.0, roughness=0.92, tint=M.lin("#ffcdac"), weight=0.04)
+    M.material("roof_old_round", cc0="roof_old", tile=3.0, roughness=0.92, tint=M.lin("#ffcdac"), smooth=True, vertex_light=True)
+    M.material("kerb", cc0="limestone", tile=2.6, roughness=0.92, tint=M.lin("#a8977f"))
     M.material("tile_teal", image=tex_azulejo(folder, "tile_teal", TEAL, "#d9a441"), tile=1.2, roughness=0.25, weight=0.4)
     M.material("tile_orange", image=tex_azulejo(folder, "tile_orange", ORANGE, "#2f5d7c"), tile=1.2, roughness=0.25, weight=0.4)
     M.material("banner_teal", image=tex_banner(folder, "banner_teal", TEAL), roughness=0.95, weight=0.1, smooth=True)
     M.material("banner_orange", image=tex_banner(folder, "banner_orange", ORANGE), roughness=0.95, weight=0.1, smooth=True)
     M.material("paint_teal", color=M.lin(TEAL), roughness=0.8, weight=0.3)
     M.material("paint_orange", color=M.lin(ORANGE), roughness=0.8, weight=0.3)
-    M.material("steel_dark", cc0="steel", tile=2.0, roughness=0.5, metallic=0.0, weight=0.05, tint=M.lin("#5a5550"), normal_scale=0.0)
-    M.material("shutter", color=M.lin("#2c2622"), roughness=0.7, weight=0.01)
+    M.material("steel_dark", cc0="steel", tile=2.0, roughness=0.5, metallic=0.0, weight=0.05, tint=M.lin("#968c80"), normal_scale=0.0)
+    # old glass with the sky in it, not a hole in the wall
+    M.material("shutter", color=M.lin("#6d6353"), roughness=0.35, weight=0.05)
     M.material("clock", image=A.tex_clock(folder), roughness=0.7, weight=0.05, uv_mode="face")
     M.material("water_lake", color=M.lin("#2f6f8c"), roughness=0.12, weight=0.0000001)
     # glaze and cloth stay clean enough to read the team from across the arena
@@ -190,11 +193,11 @@ class Arena:
             cloth(self.b, c, r, w, h, f"{chunk}_{side}", f"banner_{team}")
 
     def block(self, center, size, chunk, rot=0.0):
-        """solid stone cover with a travertine coping and foot"""
+        """solid stone cover with a travertine coping and a foot of the dark stone the walls stand on"""
         self.box(center, size, "courses", chunk, rot=rot, weight=0.6)
         w, d, h = size
         self.trim(center, rot, (0, 0, h / 2 - 0.08), (w + 0.09, d + 0.09, 0.18), "travertine", chunk, weight=0.6)
-        self.trim(center, rot, (0, 0, -h / 2 + 0.11), (w + 0.07, d + 0.07, 0.22), "travertine", chunk)
+        self.trim(center, rot, (0, 0, -h / 2 + 0.11), (w + 0.07, d + 0.07, 0.22), "socle", chunk)
 
     def crate(self, x, y, stack=1, size=1.2, rot=0.0):
         for i in range(stack):
@@ -215,7 +218,7 @@ class Arena:
             c, r = (x, y, h / 2 + h * i), rot + (0.03 if i else 0.0)
             self.box(c, (w, d, h), "ashlar", chunk, rot=r, weight=0.6)
             self.trim(c, r, (0, 0, h / 2 - 0.1), (w + 0.1, d + 0.1, 0.22), "travertine", chunk, weight=0.5)
-            self.trim(c, r, (0, 0, -h / 2 + 0.15), (w + 0.08, d + 0.08, 0.3), "travertine", chunk)
+            self.trim(c, r, (0, 0, -h / 2 + 0.15), (w + 0.08, d + 0.08, 0.3), "socle", chunk)
             for s in (-1, 1):
                 for px in (-1.5, 1.5):
                     self.trim(c, r, (s * w / 2, px, 0.02), (0.05, 2.4, 1.5), "tile_teal", chunk, bevel=0.0)
@@ -302,7 +305,12 @@ class Wall:
         """a moulded string course with a row of blocks under it"""
         half = self.length / 2
         profile = [(0.3, 0.0), (-0.1, 0.0), (-0.1, 0.1), (-reach * 0.55, 0.2), (-reach * 0.75, 0.32), (-reach, 0.36), (-reach, 0.5), (0.3, 0.56)]
-        self.put(bm_prism(profile, -half, half), 0, 0, z, "travertine")
+        bm = bm_prism(profile, -half, half)
+        # its faces are narrower than a lightmap texel, cut short they carry their light per vertex
+        cuts = round(self.length / 2.2)
+        for i in range(1, cuts):
+            bmesh.ops.bisect_plane(bm, geom=[*bm.verts, *bm.edges, *bm.faces], plane_co=(self.length * i / cuts - half, 0, 0), plane_no=(1, 0, 0))
+        self.put(bm, 0, 0, z, "travertine")
         n = round(self.length / blocks)
         for i in range(n):
             self.box((i + 0.5) * self.length / n - half, -0.12, z - 0.1, blocks * 0.42, 0.34, 0.2, "travertine")
@@ -423,8 +431,8 @@ def courtyard_wall(b, side, props):
     # what the wind and the rain leave at the foot of a wall
     for i in range(round(w.length / 1.5)):
         x = STONES.uniform(-w.length / 2 + 0.6, w.length / 2 - 0.6)
-        name = STONES.choice(("weed_tuft", "grass_tuft", "stones_small", "weed_tuft", "stones_small", "rubble_b"))
-        size = {"rubble_b": 0.22, "stones_small": 0.6}.get(name, STONES.uniform(0.8, 1.4))
+        name = STONES.choice(("weed_tuft", "grass_tuft", "stones_small", "weed_tuft", "stones_small", "stones_small"))
+        size = {"stones_small": 0.6}.get(name, STONES.uniform(0.8, 1.4))
         # lit from above their roots, down in the corner it is nearly black
         props.place(name, (*w.at(x, STONES.uniform(-0.5, -0.32)), 0.0), STONES.uniform(0, math.tau), size, cluster="floor",
                     light_at=(0.0, 0.0, 0.7))
@@ -465,7 +473,7 @@ def gate_front(w, b):
         w.box(x, 0.3, WALL_H + 1.36, 1.56, 0.86, 0.14, "travertine", 0.03)
     for s in (-1, 1):
         x = s * 17.5
-        A.round_tower(b, w.at(x, 7.0), 5.2, 27.0, 4.0, w.chunk, "courses", "travertine", roof="roof_old", dark="shutter", weight=0.12)
+        A.round_tower(b, w.at(x, 7.0), 5.2, 27.0, 4.0, w.chunk, "courses", "travertine", roof="roof_old", dark="shutter", weight=0.12, segments=36)
         # a long banner down the arena side of each tower
         cloth(b, (*w.at(x, 1.5), 24.4), w.rot, 2.2, 8.0, w.chunk, f"banner_{'teal' if w.origin[1] < 0 else 'orange'}")
         w.box(x, 1.55, 24.5, 2.7, 0.16, 0.16, "steel_dark")
@@ -525,8 +533,6 @@ def terrace(b, props):
     for i, y in enumerate(range(-57, 58, 6)):
         name = ("pot_clay", "vase", "potted_plant", "planter_box")[i % 4]
         props.place(name, (x1 - rng.uniform(0.7, 1.0), y + 0.6, -0.02), rng.uniform(-0.3, 0.3), 1.2, cluster="outside")
-    for y in (-33.0, 0.0, 33.0):
-        props.place("bench", (x1 - 1.0, y, -0.02), -math.pi / 2, cluster="outside")
     for y in (-47.5, -22.0, 22.0, 47.5):
         props.place("statue", (x1 - 1.2, y, -0.02), -math.pi / 2, cluster="outside")
 
@@ -605,7 +611,7 @@ def build_town(b, ter):
     for sx in (-1, 1):
         for sy in (-1, 1):
             A.round_tower(b, (keep[0] + sx * 9.0, keep[1] + sy * 9.0), 3.2, z + 35.0, z - 4.0, "town", "courses", "travertine",
-                          roof="roof_old", dark="shutter", segments=14)
+                          roof="roof_old", dark="shutter", segments=28)
     return plots
 
 
@@ -676,11 +682,11 @@ def build_floor(b):
     for x0, x1, mat in ((-7.4, 7.4, "flagstone"), (7.4, 11.6, "cobble"), (-11.6, -7.4, "cobble"),
                         (11.6, 24.4, "gravel"), (-24.4, -11.6, "gravel"), (24.4, 26.4, "cobble"), (-26.4, -24.4, "cobble")):
         b.add(M.bm_box_mm((x0, -HALF_Y, -0.5), (x1, HALF_Y, 0.0)), "floor", mat, bottom_weight=0.001, weight=1.0)
-    # kerbs, worn level with the paving
+    # kerbs, worn level with the paving and as dusty as it is
     for x in (-24.4, -11.6, -7.4, 7.4, 11.6, 24.4):
         for i in range(62):
             y = -HALF_Y + 1.0 + i * 2.0
-            b.add(M.bm_box((x + STONES.uniform(-0.02, 0.02), y, 0.0), (0.3, 1.98, 0.016)), "floor", "travertine", bottom_weight=0.001)
+            b.add(M.bm_box((x + STONES.uniform(-0.02, 0.02), y, 0.0), (0.3, 1.98, 0.016)), "floor", "kerb", bottom_weight=0.001)
     # a compass set into the paving where the lanes meet
     for r0, r1, mat in ((4.6, 5.0, "travertine"), (3.3, 3.5, "travertine")):
         pts = [(math.cos(math.tau * i / 40) * r, math.sin(math.tau * i / 40) * r) for r in (r0, r1) for i in range(40)]
@@ -814,12 +820,77 @@ def build_markings(a):
             a.box((s * 0.7, y, 0.006), (1.6, 0.25, 0.012), "paint_teal", "paint", rot=s * 0.6, collide=False, bevel=0.0)
 
 
+def dress_walls(walls, props):
+    """pots, benches and stores along the foot of the walls, all within an arm's length of them:
+    nobody runs there and none of it covers anybody"""
+    rng = random.Random(41)
+
+    def put(w, name, x, scale, front=0.03, z=0.0, turn=0.0, depth=None):
+        """`front` is how far its back stays off the collision plane"""
+        y = -front - (props.size(name)[1] * scale / 2 if depth is None else depth)
+        props.place(name, (*w.at(x, y), z), w.rot + turn, scale, cluster="court", light_at=(0.0, -0.5, 1.0))
+
+    def bench(w, x):
+        for s in (-1, 1):
+            w.box(x + s * 0.68, -0.36, 0.2, 0.18, 0.36, 0.4, "travertine", bevel=0.015)
+        w.box(x, -0.36, 0.46, 1.9, 0.46, 0.13, "travertine", bevel=0.025)
+
+    def fallen(w, x, count):
+        """blocks that came off the wall, the first ones flat on the ground, the last on top of them"""
+        for k in range(count):
+            size = (rng.uniform(0.34, 0.58), rng.uniform(0.24, 0.36), rng.uniform(0.2, 0.28))
+            on_top = count > 2 and k == count - 1
+            along = 0.0 if on_top else (k - (count - 1) / 2) * 0.62 + rng.uniform(-0.08, 0.08)
+            tilt = rng.uniform(-0.09, 0.09)
+            bm = M.bm_box((0, 0, 0), size, rot_z=rng.uniform(-0.5, 0.5), bevel=0.03, rot_x=tilt, rot_y=rng.uniform(-0.09, 0.09))
+            w.put(bm, x + along, rng.uniform(-0.42, -0.34), size[2] * 0.46 + (0.23 if on_top else 0.0), "kerb")
+
+    for side, w in walls.items():
+        n = round(w.length / 8.8)
+        bay = w.length / n
+        opened = OPEN_BAYS.get(side, ())
+        for i in range(1, n):
+            x = i * bay - w.length / 2
+            # the stairs and the nest stand along the end walls
+            if side[0] == "y" and abs(x) < 15.5:
+                continue
+            if i % 3 == 0:
+                put(w, "planter_box", x, 1.3, front=0.3)
+                put(w, "cypress", x, rng.uniform(0.26, 0.34), front=0.3, z=0.42, turn=rng.uniform(0, math.tau), depth=0.27)
+            elif i % 3 == 1:
+                put(w, "pot_clay", x, 1.35, front=0.3)
+                put(w, "olive_a", x, rng.uniform(0.27, 0.33), front=0.3, z=0.45, turn=rng.uniform(0, math.tau), depth=0.36)
+            else:
+                put(w, "vase", x - 0.5, 2.0, front=0.3)
+                put(w, "potted_plant", x + 0.45, 0.9, front=0.3)
+        for i in range(n):
+            x = (i + 0.5) * bay - w.length / 2
+            if i in opened or (side[0] == "y" and abs(x) < 15.5):
+                continue
+            if i % 4 == 0:
+                for s in (-1, 1):
+                    put(w, "vase", x + s * 2.1, 2.2)
+            elif i % 4 == 2:
+                bench(w, x)
+            elif i % 4 == 3:
+                s = rng.choice((-1, 1))
+                put(w, "crate_b", x + s * 2.6, 0.72, turn=rng.uniform(-0.06, 0.06))
+                put(w, "crate_b", x + s * 1.8, 0.62, turn=rng.uniform(-0.12, 0.12))
+                put(w, "crate_b", x + s * 2.5, 0.55, z=0.72, turn=rng.uniform(-0.2, 0.2))
+            for _ in range(2):
+                put(w, "stones_small", x + rng.uniform(-3.0, 3.0), rng.uniform(0.8, 1.2), front=0.05, turn=rng.uniform(0, math.tau))
+            if i % 4 == 1:
+                fallen(w, x + rng.uniform(-1.8, 1.8), 4)
+            elif i % 4 == 2:
+                fallen(w, x + rng.choice((-2.4, 2.4)), 2)
+
+
 def build_props(a, b):
     # flagpoles in the four corners, their banners hang side on to the arena
     for x, y in ((22.0, -58.0), (-22.0, -58.0)):
-        a.box((x, y, 6.0), (0.35, 0.35, 12.0), "steel_dark", "props", collide=True, bevel=0.03)
+        a.box((x, y, 6.0), (0.35, 0.35, 12.0), "planks", "props", collide=True, bevel=0.03, weight=0.6)
         a.box((x, y, 0.3), (0.42, 0.42, 0.6), "travertine", "props", collide=False, bevel=0.02)
-        a.box((x, y + 0.28, 11.3), (1.9, 0.1, 0.1), "steel_dark", "props", collide=False, bevel=0.0)
+        a.box((x, y + 0.28, 11.3), (1.9, 0.1, 0.1), "planks", "props", collide=False, bevel=0.0)
         a.cloth((x, y + 0.24, 11.25), math.pi, 1.5, 6.0, "props")
     # casks by the tiled blocks
     size = a.props.size("barrel")
@@ -861,9 +932,10 @@ def main():
     gate_front(walls["y+"], b)
     ter = T.Terrain(MAP_ID, (math.cos(SEA_BEARING), -math.sin(SEA_BEARING)), tone=((1.15, 1.07, 0.9), 0.97, 1.2))
     ter.shape(shape_land)
+    dress_walls(walls, props)
     terrace(b, props)
     plots = build_town(b, ter)
-    ter.build(80000, near=(-150.0, 330.0, -200.0, 200.0), below=SEA_Z - 1.5)
+    ter.build(80000, near=(-150.0, 330.0, -200.0, 200.0), below=SEA_Z - 1.5, clear=(-HALF_X - 1.0, 37.0, -HALF_Y - 1.0, HALF_Y + 1.0, -0.3))
     plant(ter, props, plots)
     sea = [[(x, y * (x / 4000.0 + 0.5), SEA_Z) for x in (150.0, 9000.0)] for y in (-3000.0, 0.0, 3000.0)]
     b.add_grid(sea, [[(p[0] / 40.0, p[1] / 40.0) for p in row] for row in sea], "ws_water", "water_lake")

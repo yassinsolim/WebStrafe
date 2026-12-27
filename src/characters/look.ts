@@ -85,6 +85,15 @@ export function defaultLook(team: PlayerModel = 'terrorist'): CharacterLook {
   return { ...DEFAULT_LOOKS[team] };
 }
 
+/**
+ * the side a body is shown as: an operator's own, whatever side or knife the
+ * player picked. the kit serves both and follows the player's side, like its
+ * team lights. display only, the gameplay side comes from the loadout
+ */
+export function operatorTeam(body: BodyId, side: PlayerModel): PlayerModel {
+  return body === 'kit' ? side : SKIN_INFO[body].team;
+}
+
 const HEX = /^#[0-9a-f]{6}$/;
 
 export function isHexColor(value: unknown): value is string {

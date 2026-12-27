@@ -15,6 +15,7 @@ import type { MultiplayerSnapshot } from '../types';
 import { CollisionWorld } from '../../world/CollisionWorld';
 import { MAX_ROOM_PLAYERS, SUPABASE_FREE_EVENTS_PER_SEC } from '../../netcode/RateBudget';
 import { RESPAWN_DELAY_MS } from '../../combat/CombatState';
+import { BOT_WEAPON } from '../../combat/BotSpawn';
 import { getWeapon } from '../../combat/weapons';
 
 // in-memory stand-in for supabase realtime: broadcast (self: false) + presence,
@@ -236,6 +237,8 @@ describe('SupabaseMultiplayer (p7 protocol)', () => {
     const hostRow = snap!.players.find((p) => p.id === 'p_a');
     expect(bot?.clock).toBe('p_a');
     expect(typeof bot?.t).toBe('number');
+    // not on the wire: every bot carries the same gun
+    expect(bot?.weapon).toBe(BOT_WEAPON);
     expect(hostRow?.clock).toBe('p_a');
     host.disconnect();
     guest.disconnect();

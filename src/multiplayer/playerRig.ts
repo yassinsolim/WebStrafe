@@ -14,7 +14,8 @@ import {
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { getKnife } from '../combat/knives';
 import { buildProceduralKnife, KNIFE_NODES } from '../cosmetics/ProceduralKnife';
-import { signedAngleAbout } from '../viewmodel/ik';
+import type { BodyId } from '../characters/catalog';
+import { signedAngleAbout, solveTwoBone } from '../viewmodel/ik';
 import type { BodyMotion } from './thirdPersonMotion';
 
 /**
@@ -36,6 +37,8 @@ export interface ArmRig {
   leftClavicle: Bone | null;
   /** hips (the skeleton root on the armored characters), for the menu idle's weight shift */
   pelvis: Bone | null;
+  /** where the hips rest in their parent, for the menu idles that lower or shift them */
+  pelvisRest: Vector3 | null;
   spineMid: Bone | null;
   spineUpper: Bone | null;
   neck: Bone | null;
@@ -326,6 +329,7 @@ export function buildArmRig(root: Object3D): ArmRig | null {
     leftHandBase: leftHand?.quaternion.clone() ?? null,
     rightClavicleBase: rightClavicle?.quaternion.clone() ?? null,
     leftClavicleBase: leftClavicle?.quaternion.clone() ?? null,
+    pelvisRest: pelvis?.position.clone() ?? null,
     pelvisBase: pelvis?.quaternion.clone() ?? null,
     spineMidBase: spineMid?.quaternion.clone() ?? null,
     spineUpperBase: spineUpper?.quaternion.clone() ?? null,
@@ -458,42 +462,58 @@ export function applyKnifeIdlePose(rig: ArmRig, breath = 0): void {
 }
 
 /**
- * the menu's idle: relaxed and sure of itself. weight on the right leg with the
- * left knee easy, shoulders down, the knife hanging low at the side in a loose
- * fist with the blade forward along the thigh and the free hand relaxed. it
- * breathes, shifts its weight, looks around now and then, and every so often
- * brings the knife up and twirls it before letting it hang again. `t` is
- * seconds; `phase` offsets the cycles so two characters don't move in step.
- * rigs without mpfb hands keep the combat stance.
+ * the menu's idle: each operator stands its own way (MENU_STANCES), feet
+ * planted and the knife held out clear of the vest. it breathes, shifts its
+ * weight, looks around now and then, and every so often brings the knife up and
+ * twirls it before settling again. `t` is seconds. rigs without mpfb hands keep
+ * the combat stance.
  */
-export function applyMenuIdlePose(rig: ArmRig, t: number, phase = 0): void {
-  const breath = Math.sin(((t + phase) / 4.4) * Math.PI * 2);
+export function applyMenuIdlePose(rig: ArmRig, t: number, body: BodyId = 'kit'): void {
+  const breath = Math.sin((t / 4.4) * Math.PI * 2);
   if (!rig.mpfbHands) {
     applyKnifeIdlePose(rig, breath);
     return;
   }
-  const time = t + phase;
-  const sway = Math.sin((time / 9.3) * Math.PI * 2);
-  const look = 0.07 * Math.sin((time / 13.1) * Math.PI * 2 + 1.2) + 0.025 * Math.sin((time / 5.3) * Math.PI * 2);
+  const pose = MENU_STANCES[body];
+  const sway = Math.sin((t / 9.3) * Math.PI * 2);
+  const look = 0.07 * Math.sin((t / 13.1) * Math.PI * 2 + 1.2) + 0.025 * Math.sin((t / 5.3) * Math.PI * 2);
   const knife = rig.rightWeaponHand.getObjectByName('RemoteKnifeModel') ?? null;
-  const f = knife ? menuFlourish(time) : { up: 0, spin: 0, loosen: 0, glance: 0 };
+  const f = knife ? menuFlourish(t) : { up: 0, spin: 0, loosen: 0, glance: 0 };
 
-  // contrapposto: the hips tip up over the straight right leg and turn the
-  // knife side a little toward the camera, the shoulders tip the other way
-  const tilt = 0.035 + 0.01 * sway;
-  if (rig.pelvis && rig.pelvisBase) {
+  // hips turned and tipped up over the leg that carries the weight, drifting with the sway
+  if (rig.pelvis && rig.pelvisBase && rig.pelvisRest) {
     rig.pelvis.quaternion.copy(rig.pelvisBase);
-    turnBone(rig.pelvis, AXIS_Z, -tilt);
-    turnBone(rig.pelvis, AXIS_Y, -0.08);
+    rig.pelvis.position.copy(rig.pelvisRest);
+    for (const side of ['left', 'right'] as const) restFoot(rig, side);
+    turnBone(rig.pelvis, AXIS_Y, pose.turn);
+    turnBone(rig.pelvis, AXIS_Z, -pose.tilt);
+    rig.pelvis.position.x += pose.shift + 0.006 * sway;
+    rig.pelvis.position.y -= pose.drop + 0.002 * breath;
   }
 
-  // chest up, shoulders down and back, the weight shift rocking the spine a touch
-  applyOptional(rig.spineMid, rig.spineMidBase, 0.01 + breath * 0.008, 0.02 * sway, 0.012 * sway);
-  applyOptional(rig.spineUpper, rig.spineUpperBase, -0.025 + breath * 0.012, 0.03 + 0.015 * sway, -0.008 * sway);
-  if (rig.spineMid) turnBone(rig.spineMid, AXIS_Z, tilt * 1.5);
-  applyOptional(rig.neck, rig.neckBase, 0.02 + f.glance * 0.08, look * 0.4, 0);
-  applyOptional(rig.head, rig.headBase, 0.01 + f.glance * 0.12 - breath * 0.004, look - f.glance * 0.08, 0.02 * sway);
-  if (rig.neck) turnBone(rig.neck, AXIS_Z, -tilt * 0.3);
+  // the shoulders tip and turn against the hips, the chest rising with the breath
+  applyOptional(rig.spineMid, rig.spineMidBase, 0, 0, 0);
+  applyOptional(rig.spineUpper, rig.spineUpperBase, 0, 0, 0);
+  applyOptional(rig.neck, rig.neckBase, 0, 0, 0);
+  applyOptional(rig.head, rig.headBase, 0, 0, 0);
+  if (rig.spineMid) {
+    turnBone(rig.spineMid, AXIS_X, pose.lean - breath * 0.008);
+    turnBone(rig.spineMid, AXIS_Z, pose.tilt * 1.5 + 0.012 * sway);
+  }
+  if (rig.spineUpper) {
+    turnBone(rig.spineUpper, AXIS_Y, pose.chest + 0.015 * sway);
+    turnBone(rig.spineUpper, AXIS_X, -breath * 0.012);
+  }
+  // the face stays near the camera whatever the body does, dipping to watch the twirl
+  if (rig.neck) {
+    turnBone(rig.neck, AXIS_Y, pose.head[0] * 0.5 + look * 0.4);
+    turnBone(rig.neck, AXIS_X, pose.head[1] * 0.4 - pose.lean * 0.5 + f.glance * 0.08);
+  }
+  if (rig.head) {
+    turnBone(rig.head, AXIS_Y, pose.head[0] * 0.5 + look - f.glance * 0.12);
+    turnBone(rig.head, AXIS_X, pose.head[1] * 0.6 - pose.lean * 0.5 + f.glance * 0.14 + breath * 0.004);
+    turnBone(rig.head, AXIS_Z, pose.head[2]);
+  }
   applyOptional(rig.rightClavicle, rig.rightClavicleBase, breath * 0.01, 0.05, -0.04);
   applyOptional(rig.leftClavicle, rig.leftClavicleBase, breath * 0.01, -0.05, 0.04);
   rig.rightUpper.quaternion.copy(rig.rightUpperBase);
@@ -509,12 +529,14 @@ export function applyMenuIdlePose(rig: ArmRig, t: number, phase = 0): void {
   applyOptional(rig.leftLower, rig.leftLowerBase, 0, 0, 0);
   applyOptional(rig.leftHand, rig.leftHandBase, 0, 0, 0);
 
-  // knife arm: hanging with the elbow soft, or up in front of the hip for the twirl
+  // knife arm: at rest in its stance, or up in front of the hip for the twirl.
+  // ring knives (reverse grip, claw under the little finger) are held so the claw hangs in view
   const up = f.up;
-  // ring knives (reverse grip, claw under the little finger) bring the forearm forward so the claw hangs in view
-  const pose = knife?.userData.grip === 'reverse_ring' ? MENU_RING : MENU;
-  aimBlend(rig.rightUpper, MENU.rightUpper, MENU.rightUpperUp, up, breath * 0.01);
-  aimBlend(rig.rightLower, pose.rightLower, MENU.rightLowerUp, up, breath * 0.01);
+  const ring = knife?.userData.grip === 'reverse_ring';
+  const grip = ring ? pose.ring : pose.knife;
+  const twirl = ring ? MENU_TWIRL.ring : MENU_TWIRL.knife;
+  aimBlend(rig.rightUpper, pose.rightUpper, MENU_TWIRL.rightUpper, up, breath * 0.01);
+  aimBlend(rig.rightLower, pose.rightLower, MENU_TWIRL.rightLower, up, breath * 0.01);
   if (knife) {
     // the knife seated in the fist, with the twirl undone while the fist is aimed
     const turn = knife.children[0];
@@ -523,68 +545,160 @@ export function applyMenuIdlePose(rig: ArmRig, t: number, phase = 0): void {
       knife.position.copy(MENU_KNIFE_GRIP_POSITION);
       knife.rotation.copy(MENU_KNIFE_GRIP_ROTATION);
     }
-    aimKnife(rig.rightHand, knife, blendDir(pose.rightHand, pose.rightHandUp, up, blendTmp), blendDir(pose.blade, pose.bladeUp, up, blendTmp3));
+    aimKnife(rig.rightHand, knife, blendDir(grip.hand, twirl.hand, up, blendTmp), blendDir(grip.blade, twirl.blade, up, blendTmp3));
     // the knife turns once round the grip in the loosened fingers
     if (turn) turn.rotation.z = Math.PI / 2 + f.spin * Math.PI * 2;
   } else {
-    aimBone(rig.rightHand, MENU.rightHand.x, MENU.rightHand.y, MENU.rightHand.z);
+    aimBone(rig.rightHand, grip.hand.x, grip.hand.y, grip.hand.z);
   }
   blendTable(knife ? MPFB_FIST : MPFB_RELAXED, MPFB_RELAXED, f.loosen, menuFingers);
   blendTable([knife ? MPFB_FIST_THUMB : MPFB_RELAXED_THUMB], [MPFB_RELAXED_THUMB], f.loosen, menuThumb);
   curlHand(rig.rightFingers, rig.rightFingerBases, rig.rightThumb, rig.rightThumbBases, menuFingers, menuThumb[0]);
 
-  // free arm hanging loose, the fingers easing open and shut now and then
-  if (rig.leftUpper) aimBone(rig.leftUpper, MENU.leftUpper.x, MENU.leftUpper.y + breath * 0.01, MENU.leftUpper.z);
-  if (rig.leftLower) aimBone(rig.leftLower, MENU.leftLower.x, MENU.leftLower.y, MENU.leftLower.z + 0.03 * sway);
-  if (rig.leftHand) aimBone(rig.leftHand, MENU.leftHand.x, MENU.leftHand.y, MENU.leftHand.z);
-  const flex = 1 + 0.25 * Math.max(0, Math.sin((time / 6.1) * Math.PI * 2)) ** 4;
+  // free arm, the fingers easing open and shut now and then
+  if (rig.leftUpper) aimBone(rig.leftUpper, pose.leftUpper.x, pose.leftUpper.y + breath * 0.01, pose.leftUpper.z);
+  if (rig.leftLower) aimBone(rig.leftLower, pose.leftLower.x, pose.leftLower.y + breath * 0.01, pose.leftLower.z + 0.02 * sway);
+  if (rig.leftHand) aimBone(rig.leftHand, pose.leftHand.x, pose.leftHand.y, pose.leftHand.z);
+  const flex = pose.leftCurl + 0.25 * Math.max(0, Math.sin((t / 6.1) * Math.PI * 2)) ** 4;
   blendTable(MPFB_RELAXED, MPFB_RELAXED, 0, menuFingers);
   for (const row of menuFingers) for (let i = 0; i < row.length; i += 1) row[i] *= flex;
   curlHand(rig.leftFingers, rig.leftFingerBases, rig.leftThumb, rig.leftThumbBases, menuFingers, MPFB_RELAXED_THUMB);
 
-  // weight on the right leg, the left knee easy and its foot a little ahead on
-  // its ball, the weight drifting between them with the sway. the legs undo the
-  // hip tilt so they stay upright
-  for (const [leg, swing, knee, toe] of [[rig.legs?.left, -0.06, 0.3 + 0.05 * sway, 0.1], [rig.legs?.right, 0.02, 0.02, 0]] as const) {
-    if (!leg) continue;
-    leg.upper.quaternion.copy(leg.upperBase);
-    leg.lower.quaternion.copy(leg.lowerBase);
-    leg.foot.quaternion.copy(leg.footBase);
-    if (rig.pelvis) turnBone(leg.upper, AXIS_Z, tilt);
-    swingBone(leg.upper, swing - knee * 0.5);
-    swingBone(leg.lower, knee);
-    swingBone(leg.foot, toe - (swing + knee * 0.5));
-  }
+  // the feet stay where they stand while the hips move over them
+  if (rig.pelvis) for (const side of ['left', 'right'] as const) plantFoot(rig, side, pose.feet[side]);
 }
 
-// menu idle directions, the model's frame (faces +z, left side +x)
-const MENU = {
-  // knife arm hanging a little away from the body, the elbow soft
-  rightUpper: new Vector3(-0.25, -0.96, 0.07),
-  rightLower: new Vector3(-0.12, -0.86, 0.5),
-  // the fist hanging on from the forearm, the knife seated as in the stance
-  rightHand: new Vector3(-0.12, -0.95, 0.28),
-  // so the blade comes out of the thumb side forward and a little out, edge down
-  blade: new Vector3(-0.55, -0.25, 0.8),
-  // the twirl: forearm up and out to the side, blade up
-  rightUpperUp: new Vector3(-0.38, -0.88, 0.28),
-  rightLowerUp: new Vector3(-0.3, 0.05, 0.95),
-  rightHandUp: new Vector3(-0.22, 0.25, 0.94),
-  bladeUp: new Vector3(-0.15, 0.78, 0.6),
-  leftUpper: new Vector3(0.22, -0.97, 0.04),
-  leftLower: new Vector3(0.13, -0.9, 0.42),
-  leftHand: new Vector3(0.1, -0.88, 0.46),
+/** a menu stance: radians, metres, and directions in the model's frame (faces +z, left side +x) */
+interface MenuStance {
+  /** hips: turned (+ brings the knife side forward), tipped up over the right leg (+), moved to the left (+), lowered */
+  turn: number;
+  tilt: number;
+  shift: number;
+  drop: number;
+  /** chest: bent forward, and turned on top of the hips */
+  lean: number;
+  chest: number;
+  /** head on top of the chest: turned to its left (+), chin down (+), tipped to its right shoulder (+) */
+  head: readonly [number, number, number];
+  /** ankles on the floor: x, z, and the toes turned to its left (+) */
+  feet: Record<'left' | 'right', readonly [number, number, number]>;
+  rightUpper: Vector3;
+  rightLower: Vector3;
+  /** the fist and the blade, for a plain knife and for a ring knife in reverse grip */
+  knife: { hand: Vector3; blade: Vector3 };
+  ring: { hand: Vector3; blade: Vector3 };
+  leftUpper: Vector3;
+  leftLower: Vector3;
+  leftHand: Vector3;
+  /** how closed the free hand is, 1 is relaxed */
+  leftCurl: number;
+}
+
+const MENU_STANCES: Record<BodyId, MenuStance> = {
+  // on guard: bladed to the camera with the left foot and shoulder ahead, knees
+  // soft, the knife out front on its own side and the free hand up by the chest
+  warden: {
+    turn: -0.35, tilt: 0, shift: 0, drop: 0.04, lean: 0.06, chest: -0.08,
+    head: [0.36, 0.02, 0],
+    feet: { left: [0.17, 0.17, 0.05], right: [-0.19, -0.13, -0.6] },
+    rightUpper: new Vector3(-0.42, -0.88, 0.2),
+    rightLower: new Vector3(-0.22, 0.02, 0.97),
+    knife: { hand: new Vector3(-0.1, -0.2, 0.97), blade: new Vector3(-0.35, 0.7, 0.6) },
+    ring: { hand: new Vector3(0.5, 0.2, 0.84), blade: new Vector3(-0.2, -0.95, 0.1) },
+    leftUpper: new Vector3(0.3, -0.9, 0.3),
+    leftLower: new Vector3(-0.35, 0.42, 0.84),
+    leftHand: new Vector3(-0.4, 0.5, 0.77),
+    leftCurl: 1.6,
+  },
+  // at ease: all the weight on the left leg with the right foot out in front,
+  // head cocked, the knife shown off at the side and the free hand on the belt
+  drifter: {
+    turn: 0.2, tilt: -0.06, shift: 0.05, drop: 0.012, lean: -0.03, chest: 0.05,
+    head: [-0.12, -0.04, 0.09],
+    feet: { left: [0.12, -0.03, 0.2], right: [-0.2, 0.12, -0.35] },
+    rightUpper: new Vector3(-0.42, -0.9, 0.02),
+    rightLower: new Vector3(-0.5, 0.25, 0.83),
+    knife: { hand: new Vector3(-0.4, 0.1, 0.9), blade: new Vector3(-0.45, 0.75, 0.48) },
+    ring: { hand: new Vector3(-0.7, 0.25, 0.62), blade: new Vector3(-0.2, -0.96, 0.1) },
+    leftUpper: new Vector3(0.62, -0.77, -0.12),
+    leftLower: new Vector3(-0.42, -0.55, 0.72),
+    leftHand: new Vector3(-0.75, -0.55, 0.36),
+    leftCurl: 1.2,
+  },
+  // the armor stands tall, the weight on its right leg and both arms hanging easy
+  kit: {
+    turn: -0.08, tilt: 0.035, shift: -0.02, drop: 0.008, lean: 0, chest: 0.03,
+    head: [0.05, 0, 0],
+    feet: { left: [0.17, 0.08, 0.2], right: [-0.16, -0.01, -0.15] },
+    rightUpper: new Vector3(-0.25, -0.96, 0.07),
+    rightLower: new Vector3(-0.12, -0.6, 0.79),
+    knife: { hand: new Vector3(-0.12, -0.75, 0.65), blade: new Vector3(-0.55, 0.2, 0.8) },
+    ring: { hand: new Vector3(0.7, 0.3, 0.65), blade: new Vector3(0, -0.98, -0.1) },
+    leftUpper: new Vector3(0.22, -0.97, 0.04),
+    leftLower: new Vector3(0.13, -0.9, 0.42),
+    leftHand: new Vector3(0.1, -0.88, 0.46),
+    leftCurl: 1,
+  },
 };
-// ring knives: forearm forward from the soft elbow, the knuckles turned in
-// across the body (thumb up) so the claw hangs under the fist with its flat to
-// the front, curving in; for the twirl it spins round the index in the ring
-const MENU_RING = {
-  rightLower: new Vector3(0.1, -0.35, 0.93),
-  rightHand: new Vector3(0.7, 0.3, 0.65),
-  blade: new Vector3(0, -0.98, -0.1),
-  rightHandUp: new Vector3(0.55, 0.3, 0.78),
-  bladeUp: new Vector3(0.12, -0.97, -0.1),
+// the twirl: forearm up and out to the side, blade up; ring knives spin round the index in the ring
+const MENU_TWIRL = {
+  rightUpper: new Vector3(-0.38, -0.88, 0.28),
+  rightLower: new Vector3(-0.3, 0.05, 0.95),
+  knife: { hand: new Vector3(-0.22, 0.25, 0.94), blade: new Vector3(-0.15, 0.78, 0.6) },
+  ring: { hand: new Vector3(0.55, 0.3, 0.78), blade: new Vector3(0.12, -0.97, -0.1) },
 };
+
+const footRest = {
+  left: { height: 0, turn: new Quaternion() },
+  right: { height: 0, turn: new Quaternion() },
+};
+const legHip = new Vector3();
+const legKnee = new Vector3();
+const legAnkle = new Vector3();
+const legPole = new Vector3();
+const legTarget = new Vector3();
+
+/** puts a leg back in its bind pose and notes how the foot stands on the floor there */
+function restFoot(rig: ArmRig, side: 'left' | 'right'): void {
+  const leg = rig.legs?.[side];
+  if (!leg) return;
+  leg.upper.quaternion.copy(leg.upperBase);
+  leg.lower.quaternion.copy(leg.lowerBase);
+  leg.foot.quaternion.copy(leg.footBase);
+  leg.foot.updateWorldMatrix(true, false);
+  const rest = footRest[side];
+  rest.height = rig.pelvis!.parent!.worldToLocal(legAnkle.setFromMatrixPosition(leg.foot.matrixWorld)).y;
+  leg.foot.getWorldQuaternion(rest.turn).premultiply(modelRotation(leg.foot, aimModel).invert());
+}
+
+/** bends a leg so its ankle stands at `foot` on the floor, the knee over the toes and the sole flat */
+function plantFoot(rig: ArmRig, side: 'left' | 'right', foot: readonly [number, number, number]): void {
+  const leg = rig.legs?.[side];
+  if (!leg) return;
+  const model = rig.pelvis!.parent!;
+  leg.foot.updateWorldMatrix(true, false);
+  model.worldToLocal(legHip.setFromMatrixPosition(leg.upper.matrixWorld));
+  model.worldToLocal(legKnee.setFromMatrixPosition(leg.lower.matrixWorld));
+  model.worldToLocal(legAnkle.setFromMatrixPosition(leg.foot.matrixWorld));
+  const thigh = legHip.distanceTo(legKnee);
+  const shin = legKnee.distanceTo(legAnkle);
+  legTarget.set(foot[0], footRest[side].height, foot[1]);
+  legPole.set(Math.sin(foot[2]), 0, Math.cos(foot[2])).add(legHip);
+  solveTwoBone(legHip, legTarget, legPole, thigh, shin, legKnee, legAnkle);
+  legAnkle.sub(legKnee);
+  legKnee.sub(legHip);
+  aimBone(leg.upper, legKnee.x, legKnee.y, legKnee.z);
+  aimBone(leg.lower, legAnkle.x, legAnkle.y, legAnkle.z);
+  // the bind pose's sole, turned with the toes
+  leg.lower.getWorldQuaternion(aimParent).invert();
+  leg.foot.quaternion
+    .copy(aimParent)
+    .multiply(modelRotation(leg.foot, aimModel))
+    .multiply(aimQ.setFromAxisAngle(AXIS_Y, foot[2]))
+    .multiply(footRest[side].turn)
+    .normalize();
+}
+
 // one twirl every MENU_FLOURISH_EVERY seconds, MENU_FLOURISH_AT into the cycle
 export const MENU_FLOURISH_EVERY = 11;
 const MENU_FLOURISH_AT = 4.5;
@@ -659,14 +773,14 @@ const aimWorld = new Quaternion();
 const aimModel = new Quaternion();
 
 /** the model root's world rotation: the first non-bone ancestor of the skeleton */
-function modelRotation(bone: Object3D, out: Quaternion): Quaternion {
+export function modelRotation(bone: Object3D, out: Quaternion): Quaternion {
   let node: Object3D = bone;
   while (node.parent && (node.parent as Bone).isBone) node = node.parent;
   return node.parent ? node.parent.getWorldQuaternion(out) : out.identity();
 }
 
 /** applies a world rotation `delta` to a bone on top of its current pose */
-function rotateWorld(bone: Object3D, delta: Quaternion): void {
+export function rotateWorld(bone: Object3D, delta: Quaternion): void {
   bone.parent!.updateWorldMatrix(true, false);
   bone.parent!.getWorldQuaternion(aimParent);
   aimWorld.copy(aimParent).multiply(bone.quaternion);
@@ -768,7 +882,7 @@ export function applyBodyMotion(rig: ArmRig, motion: BodyMotion): void {
 }
 
 /** turns a bone about an axis of the model's frame, on top of its current pose */
-function turnBone(bone: Bone, axis: Vector3, angle: number): void {
+export function turnBone(bone: Bone, axis: Vector3, angle: number): void {
   aimTo.copy(axis).applyQuaternion(modelRotation(bone, aimModel));
   rotateWorld(bone, aimQ.setFromAxisAngle(aimTo, angle));
 }
@@ -776,8 +890,8 @@ function turnBone(bone: Bone, axis: Vector3, angle: number): void {
 // half a finger's thickness: the guard rests this far past the index finger's middle
 const FINGER_HALF = 0.009;
 
-/** the closed fist's channel in the hand bone's frame, fitted from the curled finger joints */
-interface FistChannel {
+/** the closed hand's channel in the hand bone's frame, fitted from the curled finger joints */
+export interface FistChannel {
   centre: Vector3;
   /** along the channel, toward the index finger */
   axis: Vector3;
@@ -827,19 +941,18 @@ function circumcentre(a: Vector3, b: Vector3, c: Vector3, out: Vector3): boolean
 }
 
 /**
- * where the closed fist's channel runs, in the hand bone's frame. each curled
+ * where a closed hand's channel runs, in the hand bone's frame. each curled
  * finger wraps round the handle, so its knuckle, middle joint and tip lie on a
  * circle about the handle's line; the channel runs through those circles'
- * centres. measured with the fingers closed (then put back), so a loosened
- * hand still seats the knife where the fist holds it
+ * centres. measured with the fingers closed as in `table` (then put back), so a
+ * loosened hand still seats the handle where the closed one holds it
  */
-function fistChannel(rig: ArmRig, out: FistChannel): boolean {
-  const fingers = rig.rightFingers;
+export function fistChannel(hand: Bone, fingers: Bone[], bases: Quaternion[], table: readonly (readonly number[])[], out: FistChannel): boolean {
   if (fingers.length !== 12) return false;
   for (let i = 0; i < 12; i += 1) savedFingers[i].copy(fingers[i].quaternion);
-  curlHand(fingers, rig.rightFingerBases, [], [], MPFB_FIST, []);
-  rig.rightHand.updateMatrixWorld(true);
-  handInv.copy(rig.rightHand.matrixWorld).invert();
+  curlHand(fingers, bases, [], [], table, []);
+  hand.updateMatrixWorld(true);
+  handInv.copy(hand.matrixWorld).invert();
   knuckles.set(0, 0, 0);
   out.centre.set(0, 0, 0);
   let count = 0;
@@ -889,7 +1002,7 @@ function seatKnife(rig: ArmRig, knife: Object3D): boolean {
   if (!rig.mpfbHands || !knife.parent) return false;
   const grip = gripSocket(knife);
   const model = grip?.parent;
-  if (!grip || !model || !fistChannel(rig, channel)) return false;
+  if (!grip || !model || !fistChannel(rig.rightHand, rig.rightFingers, rig.rightFingerBases, MPFB_FIST, channel)) return false;
   const kind = knife.userData.grip;
   const reverse = kind === 'reverse_ring';
   const s = reverse ? -1 : 1;
@@ -932,7 +1045,15 @@ function seatKnife(rig: ArmRig, knife: Object3D): boolean {
   return true;
 }
 
-function curlHand(fingers: Bone[], bases: Quaternion[], thumb: Bone[], thumbBases: Quaternion[], table: number[][], thumbTable: number[]): void {
+/** closes a hand's fingers and thumb by a table of joint angles (see MPFB_FIST) */
+export function curlHand(
+  fingers: readonly Bone[],
+  bases: readonly Quaternion[],
+  thumb: readonly Bone[],
+  thumbBases: readonly Quaternion[],
+  table: readonly (readonly number[])[],
+  thumbTable: readonly number[],
+): void {
   for (let i = 0; i < fingers.length; i++) {
     applyBoneOffset(fingers[i], bases[i], 0, 0, table[Math.floor(i / 3)]?.[i % 3] ?? 0);
   }

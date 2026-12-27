@@ -30,8 +30,8 @@ gothic_statue painted_wooden_bench wooden_lantern_01
 """.split()
 
 TEXTURES = """
-castle_wall_slates cobblestone_floor_01 large_sandstone_blocks_01 rock_face_03 rock_tile_floor
-rock_wall_11 rocks_ground_01 roof_3 rough_plaster_broken sandstone_blocks_05 withered_grass
+castle_wall_slates cobblestone_floor_01 large_floor_tiles_02 large_sandstone_blocks_01 rock_face_03 rock_tile_floor
+rock_wall_11 rocks_ground_01 rocky_trail roof_09 roof_slates_03 rough_plaster_broken sandstone_blocks_05 withered_grass
 """.split()
 
 MAPS = {"d": "Diffuse", "n": "nor_gl", "r": "Rough", "a": "AO"}

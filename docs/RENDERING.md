@@ -163,18 +163,26 @@ the single biggest cost (about 3 ms for 4x).
   distance to the segment. The core is HDR, so bloom gives the glow without
   stacked additive quads. Tracers fly at 950 m/s (Deagle) and 1500 m/s (AWP),
   with at least 14 ms on screen, so even a wall at point blank shows a streak.
-  The AWP gets a thicker, brighter core and a short heat wake.
-- Muzzle flashes are star sprites in the viewmodel layer that follow the muzzle
-  socket, plus a point light on the viewmodel. `MuzzleLight.ts` is a second warm
-  light in the world, so the walls and floor near a shot light up with it.
+  Both leave their whole path glowing for about 50 ms, so a hit stays tied to
+  the gun; the AWP round also leaves half a second of faint hot air.
+- Muzzle flashes (`MuzzleFlash.ts`) are one mesh per shot in the viewmodel layer
+  that follows the muzzle socket: flame sheets out of the crown and the brake's
+  vents, gas balls and a white core, turned to the camera in the vertex shader.
+  They blend premultiplied, so they stay amber in front of a sunlit wall. A few
+  smoke puffs follow. A point light lights the viewmodel, and `MuzzleLight.ts`
+  is a second warm light in the world for the walls and floor near a shot.
 - Spent cases come from `ShellCasings.ts`: instanced meshes, thrown from the
   ejection port on the clip's `eject` event (when the AWP bolt is back, right
-  after a Deagle shot). Each arc is traced against the map when it starts.
+  after a Deagle shot). Each arc is traced against the map when it starts. They
+  live in the world scene, spawned nearer by the ratio of the two lenses, so a
+  case looks as big as the gun it leaves.
 - Impacts are GPU instanced particle bursts per surface kind (sparks, dust,
   chips, blood, smoke). Gravity, drag and stretch run in the vertex shader, so
-  each burst only needs its age uniform set per frame.
+  each burst only needs its age uniform set per frame. A far hit is thrown wider,
+  or it would be a few pixels.
 - Tracers, flashes and bursts go back to a pool (`EffectPool.ts`) when they
   expire, so sustained fire reuses their meshes and materials.
+  `stageForCompile()` puts one of each in the scene for the shader prewarm.
 - Decals are multiply blended quads with a texture per surface, so they take
   the exact light of the wall under them.
 - `src/world/SurfaceProbe.ts` finds the surface kind, point and normal at a hit

@@ -6,6 +6,7 @@ import {
   PLAYER_CAPSULE_RADIUS,
   SPAWN_PROTECTION_MS,
 } from '../CombatArena';
+import { BOT_DAMAGE_SCALE, BOT_WEAPON } from '../BotSpawn';
 import { MAX_HEALTH, RESPAWN_DELAY_MS } from '../CombatState';
 import { getWeapon } from '../weapons';
 
@@ -45,6 +46,16 @@ describe('CombatArena.handleFire', () => {
     const capDepth = Math.sqrt(r ** 2 - (eye[1] - (PLAYER_CAPSULE_HEIGHT - r)) ** 2);
     expect(out.impactDistance).toBeCloseTo(10 - capDepth, 6);
     expect(a.getHealth('target')).toBe(MAX_HEALTH - out.hit!.damage);
+  });
+
+  it('never lets a single bot shot kill, even to the head', () => {
+    const a = new CombatArena();
+    a.addPlayer('bot', 'map1', BOT_WEAPON, BOT_DAMAGE_SCALE);
+    a.addPlayer('target', 'map1', 'deagle');
+    a.setPosition('bot', [0, 0, 0]);
+    a.setPosition('target', [0, 0, -10]);
+    const out = a.handleFire('bot', eye, aimAtTarget, 1000);
+    expect(out.hit).toMatchObject({ hitbox: 'head', killed: false });
   });
 
   it('rewinds an AWP ray to the recent target position the shooter rendered', () => {

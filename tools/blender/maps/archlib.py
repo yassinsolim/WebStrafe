@@ -328,6 +328,32 @@ def rampart(b, p0, p1, top, base_z, chunk, stone, trim, thick=3.0, merlon=1.7, w
             b.add(M.bm_box((q[0], q[1], top + merlon / 2), (merlon, 0.7, merlon), rot_z=rot, bevel=0.06), chunk, stone, rot_z=rot, weight=weight)
 
 
+def cone_roof(b, c, radius, base, height, chunk, roof, trim, weight=0.05, segments=48):
+    """a tiled cone. a map can give it a material of its own, `<roof>_round`, with smooth normals"""
+    mat = f"{roof}_round" if f"{roof}_round" in M.MATS else roof
+    size = M.MATS[roof].tile
+    tu, tv = size if isinstance(size, tuple) else (size, size)
+    slant = math.hypot(radius, height)
+    # whole tiles round the cone, half as many of them each time the courses get too tight
+    around = max(4, 4 * round(math.tau * radius * 0.8 / tu / 4))
+    for k, (t0, t1) in enumerate(((0.0, 0.5), (0.5, 0.78), (0.78, 1.0))):
+        steps = [t0, (t0 + t1) / 2, t1]
+        rows = [[(c[0] + math.cos(math.tau * i / segments) * radius * max(0.012, 1 - t), c[1] + math.sin(math.tau * i / segments) * radius * max(0.012, 1 - t),
+                  base + height * t) for i in range(segments + 1)] for t in steps]
+        b.add_grid(rows, [[(i / segments * around / 2 ** k, t * slant / tv) for i in range(segments + 1)] for t in steps], chunk, mat, weight=weight)
+    # an open ring for the eave: the middle of a full disc lies inside the tower and bakes black
+    eave = bmesh.new()
+    rings = [[eave.verts.new((c[0] + math.cos(math.tau * i / segments) * r, c[1] + math.sin(math.tau * i / segments) * r, z)) for i in range(segments)]
+             for r, z in ((radius * 0.897, base - 0.19), (radius * 0.93, base - 0.19), (radius, base - 0.19), (radius, base + 0.01))]
+    for inner, outer in zip(rings, rings[1:]):
+        for i in range(segments):
+            j = (i + 1) % segments
+            eave.faces.new((inner[i], inner[j], outer[j], outer[i]))
+    eave.normal_update()
+    b.add(eave, chunk, trim, weight=weight * 0.5)
+    b.add(M.bm_cylinder(c, radius * 0.05, base + height * 0.97, base + height * 1.12, segments=8, radius_top=0.03), chunk, trim, weight=weight)
+
+
 def round_tower(b, c, radius, top, base_z, chunk, stone, trim, roof=None, dark=None, weight=0.05, segments=20):
     """drum tower with a battered foot, a corbelled crown and merlons or a cone roof"""
     foot = min(8.0, (top - base_z) * 0.25)
@@ -336,7 +362,7 @@ def round_tower(b, c, radius, top, base_z, chunk, stone, trim, roof=None, dark=N
     b.add(M.bm_cylinder(c, radius, top - 1.6, top - 0.6, segments=segments, radius_top=radius * 1.12), chunk, trim, weight=weight * 0.6)
     b.add(M.bm_cylinder(c, radius * 1.12, top - 0.6, top, segments=segments), chunk, stone, weight=weight)
     if roof:
-        b.add(M.bm_cylinder(c, radius * 1.24, top, top + radius * 1.5, segments=segments, radius_top=0.05), chunk, roof, weight=weight)
+        cone_roof(b, c, radius * 1.24, top + 0.2, radius * 1.6, chunk, roof, trim, weight)
     else:
         n = max(6, int(math.tau * radius / 3.0))
         for i in range(n):

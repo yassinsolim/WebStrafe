@@ -124,9 +124,11 @@ class Terrain:
         return level
 
     # mesh ------------------------------------------------------------------
-    def build(self, triangles, near, below=None):
+    def build(self, triangles, near, below=None, clear=None):
         """the land as a few objects. simplified in grid space, where a cell is one unit wide
-        near and far, so the error that is allowed grows with the distance"""
+        near and far, so the error that is allowed grows with the distance.
+        no triangle rises over z in the box `clear` (x0, x1, y0, y1, z): simplifying can
+        span one from a slope outside a wall to the floor inside it"""
         ni, nj = len(self.s), len(self.t)
         ds, dt = np.gradient(self.s), np.gradient(self.t)
         cell = np.sqrt(ds[None, :] * dt[:, None])
@@ -164,6 +166,13 @@ class Terrain:
         uv = np.stack([i / (ni - 1), j / (nj - 1)], -1)
         if below is not None:
             tri = tri[z[tri].max(1) > below]
+        if clear is not None:
+            x0, x1, y0, y1, top = clear
+            steps = np.array([(a, b, 24 - a - b) for a in range(25) for b in range(25 - a)]) / 24
+            px, py, pz = (steps @ v[tri].T for v in (x, y, z))
+            pokes = ((px > x0) & (px < x1) & (py > y0) & (py < y1) & (pz > top)).any(0)
+            print(f"[maps] terrain: {pokes.sum()} triangles cut out of the clear box")
+            tri = tri[~pokes]
         # positions are packed to 14 bits per object, so the part close to the course, `near`
         # (s0, s1, t0, t1), stays apart from the mountains and keeps its centimetres
         ms, mt = s[tri].mean(1), t[tri].mean(1)

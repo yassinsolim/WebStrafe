@@ -66,15 +66,9 @@ ENV = {
     "grade": {"bloomThreshold": 2.5, "shafts": 0.05, "look": 1.0},
 }
 
-# per stage: (name, tint) of the dark ramp slate, warm at the top, cooler by the lake
-STAGE_STONE = [
-    ("ochre", "#948b7e"),
-    ("terracotta", "#94837b"),
-    ("rose", "#9e878a"),
-    ("plum", "#8f859c"),
-    ("slate", "#838c9d"),
-    ("teal", "#7e9395"),
-]
+# the walls of a chalet: stone below, then boards or limewashed plaster between timber
+CHALETS = [("fieldstone", "timber"), ("rubble", "timber"), ("old_plaster", "timber"),
+           ("fieldstone", "plaster"), ("rubble", "old_plaster"), ("old_plaster", "plaster")]
 # per stage: stone of the piers and of the walls between them
 STAGE_MASONRY = [
     ("courses", "courses"),
@@ -138,6 +132,7 @@ LAKE_DROP = 76.0             # lake under the finish ledge
 TIER = 21.0                  # height of one tier of arches
 FOOT = 7.0                   # the great blocks a pier stands on reach this far over the ground
 BURIED = 4.0
+RAMP_SLAB = 1.9              # about how wide a slab of a ramp face is
 # fastest full run of the headless test rider (src/world/__tests__/surfRiders.ts), rounded
 PAR_TIME_MS = 112200
 
@@ -151,17 +146,19 @@ def make_materials(folder):
     # the scan is pinkish, less red in it makes it the warm grey of alpine limestone
     M.material("courses", cc0="courses", tile=3.4, tint=M.lin("#e8f0f0"), **stone)
     M.material("courses_grey", cc0="courses", tile=3.4, tint=M.lin("#c6d6e2"), **stone)
-    M.material("fieldstone", cc0="fieldstone", tile=3.2, **stone)
-    M.material("rubble", cc0="rubble", tile=5.0, tint=M.lin("#e2e8ee"), **stone)
-    M.material("socle", cc0="socle", tile=3.6, **stone)
+    M.material("fieldstone", cc0="fieldstone", cc0_size=512, tile=3.2, **stone)
+    M.material("rubble", cc0="rubble", cc0_size=512, tile=5.0, tint=M.lin("#e2e8ee"), **stone)
+    M.material("socle", cc0="socle", cc0_size=512, tile=3.6, **stone)
     # both plasters are ochre in the scan, a bluish tint turns them into sunlit limewash
-    M.material("old_plaster", cc0="old_plaster", tile=3.5, tint=M.lin("#e2e8f6"), **stone)
+    M.material("old_plaster", cc0="old_plaster", cc0_size=512, tile=3.5, tint=M.lin("#e2e8f6"), **stone)
     M.material("plaster", cc0="plaster", tile=3.0, tint=M.lin("#e6ecff"), **stone)
-    M.material("roof_old", cc0="roof_old", tile=3.0, tint=M.lin("#cfc6be"), **stone)
+    M.material("roof_old", cc0="roof_old", cc0_size=512, tile=3.4, tint=M.lin("#d8cdc4"), **stone)
+    M.material("roof_slate", cc0="roof_slate", tile=5.0, tint=M.lin("#c2c4c8"), **stone)
     M.material("planks", cc0="planks", tile=2.0, **stone)
-    for name, tint in STAGE_STONE:
-        M.material(f"ramp_{name}", cc0="slate", tile=3.6, roughness=0.6, weight=0.35, tint=M.lin(tint))
-    M.material("steel", cc0="steel", tile=2.0, roughness=0.45, metallic=0.0, weight=0.1, tint=M.lin("#9c9a98"))
+    M.material("timber", cc0="planks", tile=2.4, tint=M.lin("#a58a72"), **stone)
+    # the scan is three slabs wide. the evening sun is orange, only a bluish tint reads as slate in it
+    M.material("ramp_slate", cc0="slate", tile=RAMP_SLAB * 3, roughness=0.6, weight=0.35, normal_scale=1.8, tint=M.lin("#67758a"))
+    M.material("trim_steel", color=M.lin("#7d838a"), roughness=0.36, metallic=0.6, vertex_light=True)
     M.material("steel_dark", cc0="steel", tile=2.0, roughness=0.5, metallic=0.0, weight=0.05, tint=M.lin("#5a5550"))
     M.material("shutter", color=M.lin("#2c2622"), roughness=0.7, weight=0.01)
     M.material("clock", image=A.tex_clock(folder), roughness=0.7, weight=0.05, uv_mode="face")
@@ -169,8 +166,8 @@ def make_materials(folder):
     # the game draws water_* with its own shader, the colours here only feed the bake
     M.material("water_lake", color=M.lin("#31525a"), roughness=0.2, lit=False)
     M.material("water_fall", color=M.lin("#c9d6da"), roughness=0.8, lit=False)
-    # a surf face has to read at a glance: no grime on the ramps, little underfoot
-    weatherlib.set_wear(**{f"ramp_{name}": 0.0 for name, _ in STAGE_STONE}, travertine=0.6, flagstone=0.5)
+    # a surf face has to read at a glance: faint drifts of wear on the ramps, little grime underfoot
+    weatherlib.set_wear(ramp_slate=0.3, travertine=0.6, flagstone=0.5)
 
 
 # ---------------------------------------------------------------------------
@@ -246,10 +243,10 @@ class Land:
             faces += [[base + i for i in p.vertices] for p in ob.data.polygons]
         self.tree = BVHTree.FromPolygons(verts, faces)
 
-    def at(self, x, y):
-        """(z, normal) of the mesh, None over open water"""
+    def at(self, x, y, wade=0.0):
+        """(z, normal) of the mesh, None where the water is deeper than `wade`"""
         hit, normal, _, _ = self.tree.ray_cast(Vector((x, y, 3000.0)), Vector((0, 0, -1)))
-        return None if hit is None or hit.z < self.lake_z else (hit.z, normal)
+        return None if hit is None or hit.z < self.lake_z - wade else (hit.z, normal)
 
     def free(self, x, y, room, course_room):
         if np.hypot(self.course[:, 0] - x, self.course[:, 1] - y).min() < course_room:
@@ -604,42 +601,84 @@ def plan_sites(land, rng):
     return sites
 
 
-def build_house(b, land, c, rot, w, d, h, wall, ch, rng):
-    """a house on its own cellar. nobody comes closer than 80 m, so a window is a flat stone
-    frame with a flat dark pane in it"""
+def build_house(b, land, c, rot, w, d, h, walls, roof, ch, rng):
+    """a chalet on its own cellar: a stone ground floor, a timbered upper one that stands out over
+    it, a balcony under the gable that looks down the slope (local -x) and a wide roof. nobody comes
+    closer than 80 m, so windows, shutters and beams are flat"""
+    lower, upper = walls
     low, _ = land.under(c, rot, w, d)
     z = land.z(c) + 0.2
-    b.add(M.bm_box((c[0], c[1], z + h / 2), (w, d, h), rot_z=rot), ch, wall, rot_z=rot, weight=FAR)
-    b.add(M.bm_box((c[0], c[1], (z + 0.7 + low - BURIED) / 2), (w + 0.5, d + 0.5, z + 0.7 - low + BURIED), rot_z=rot), ch, "socle",
-          rot_z=rot, weight=FAR)
-    frames, panes = bmesh.new(), bmesh.new()
-    floors = max(1, int(h / 3.6))
+    ground, out = 3.1, 0.22
+    rise, over = d * 0.4, 1.35
+
+    def box(x, y, z0, size, mat, **turn):
+        p = A._local(c, rot, x, y)
+        b.add(M.bm_box((p[0], p[1], z + z0), size, rot_z=rot, **turn), ch, mat, rot_z=rot, weight=FAR)
+
+    box(0, 0, (0.8 + low - BURIED - z) / 2, (w + 0.6, d + 0.6, 0.8 - (low - BURIED - z)), "socle")
+    box(0, 0, ground / 2, (w, d, ground), lower)
+    box(0, 0, (ground + h) / 2, (w + out * 2, d + out * 2, h - ground), upper)
+    flat = {name: bmesh.new() for name in ("limestone", "timber", "shutter")}
+
+    def panel(mat, face, reach, u0, u1, v0, v1, off, lean=0.0):
+        """an upright rectangle on a wall. `lean` moves its top along the wall"""
+        corners = [(face[0] * (reach + off) - face[1] * u, face[1] * (reach + off) + face[0] * u, v)
+                   for u, v in ((u0, v0), (u1, v0), (u1 + lean, v1), (u0 + lean, v1))]
+        flat[mat].faces.new([flat[mat].verts.new(p) for p in corners])
+
+    floors = [(0.0, ground, 0.0)] + [(ground + k * 2.8, 2.8, out) for k in range(round((h - ground) / 2.8))]
     for face, run, reach in (((0, -1), w, d / 2), ((0, 1), w, d / 2), ((1, 0), d, w / 2), ((-1, 0), d, w / 2)):
-        n = max(1, int(run / 3.4))
-        for i in range(n * floors):
-            if rng.random() < 0.18:
-                continue
-            u = (i % n + 0.5) / n * run - run / 2
-            v = h / floors * (i // n + 0.6)
-            for bm, half, tall, off in ((frames, 0.8, 1.15, 0.05), (panes, 0.5, 0.85, 0.09)):
-                corners = [(face[0] * (reach + off) - face[1] * (u + du), face[1] * (reach + off) + face[0] * (u + du), v + dv)
-                           for du, dv in ((-half, -tall), (half, -tall), (half, tall), (-half, tall))]
-                bm.faces.new([bm.verts.new(p) for p in corners])
-    for bm, mat in ((frames, "limestone"), (panes, "shutter")):
+        n = max(2, int(run / 2.9))
+        for base, storey, stands in floors:
+            for i in range(n):
+                if rng.random() < 0.12:
+                    continue
+                u, v = (i + 0.5) / n * run - run / 2, base + storey * 0.56
+                panel("limestone" if stands == 0.0 else "timber", face, reach + stands, u - 0.62, u + 0.62, v - 0.86, v + 0.86, 0.08)
+                panel("shutter", face, reach + stands, u - 0.46, u + 0.46, v - 0.7, v + 0.7, 0.12)
+                if stands:
+                    for side in (-1, 1):
+                        panel("timber", face, reach + stands, u + side * 0.92 - 0.27, u + side * 0.92 + 0.27, v - 0.78, v + 0.78, 0.14)
+            if stands and upper != "timber":
+                half = run / 2 + stands
+                for v in (base, base + storey - 0.24):
+                    panel("timber", face, reach + stands, -half, half, v, v + 0.24, 0.05)
+                for i in range(n + 1):
+                    u = (half - 0.13) * (2 * i / n - 1)
+                    panel("timber", face, reach + stands, u - 0.13, u + 0.13, base, base + storey, 0.06)
+                for side in (-1, 1):
+                    u = side * (half - 0.35)
+                    panel("timber", face, reach + stands, u - 0.12, u + 0.12, base + 0.2, base + storey - 0.2, 0.05, lean=-side * 0.7)
+    panel("shutter", (-1, 0), w / 2 + out, -0.5, 0.5, h + 0.5, h + 1.8, 0.1)
+    for mat, bm in flat.items():
         b.add(M._transform(bm, rot, (c[0], c[1], z)), ch, mat, rot_z=rot, weight=FAR)
-    A.gable_roof(b, c, rot, w, d, z + h, d * 0.33, ch, "roof_old", wall, over=0.9, weight=FAR)
-    # ridge cap
-    b.add(M.bm_box((c[0], c[1], z + h + d * 0.33 + 0.24), (w + 1.9, 0.6, 0.3), rot_z=rot), ch, "roof_old", rot_z=rot, weight=FAR)
-    q = A._local(c, rot, w * 0.28, d * 0.18)
-    b.add(M.bm_box((q[0], q[1], z + h + d * 0.28), (0.9, 0.9, d * 0.3 + 1.4), rot_z=rot), ch, "rubble", rot_z=rot, weight=FAR)
+    # the balcony with its railing and brackets
+    front, wide = -w / 2 - out, d * 0.42
+    box(front - 0.65, 0, ground + 0.1, (1.3, wide * 2, 0.18), "timber")
+    box(front - 1.25, 0, ground + 0.72, (0.08, wide * 2, 0.75), "timber")
+    for side in (-1, 1):
+        box(front - 0.65, side * wide, ground + 0.72, (1.3, 0.08, 0.75), "timber")
+        box(front - 0.4, side * wide * 0.8, ground - 0.35, (0.8, 0.22, 0.7), "timber")
+    A.gable_roof(b, c, rot, w + out * 2, d + out * 2, z + h, rise, ch, roof, "timber", over=over, weight=FAR)
+    # bargeboards on both gables, and the purlins they are nailed to
+    lean, reach = math.atan2(rise, d / 2 + out), d / 2 + out + over
+    for end in (-1, 1):
+        x = end * (w / 2 + out + over + 0.03)
+        for side in (-1, 1):
+            box(x, side * reach / 2, h + rise - reach / 2 * math.tan(lean) + 0.12, (0.14, reach / math.cos(lean), 0.42), "timber", rot_x=-side * lean)
+        for y, level in ((0.0, rise - 0.2), (-d / 2 - out, -0.12), (d / 2 + out, -0.12)):
+            box(end * (w / 2 + out + over / 2), y, h + level, (over, 0.24, 0.26), "timber")
+    box(0, 0, h + rise + 0.27, (w + (out + over) * 2, 0.55, 0.22), roof)
+    box(w * 0.22, d * 0.2, h + rise * 0.8, (1.0, 1.0, rise * 0.9 + 1.2), "rubble")
+    box(w * 0.22, d * 0.2, h + rise * 1.25 + 0.66, (1.25, 1.25, 0.18), "limestone")
 
 
 def build_houses(b, land, plots, ch, rng):
-    walls = ["old_plaster", "old_plaster", "plaster", "plaster", "fieldstone", "rubble"]
     for c, rot in plots:
-        if rng.random() < 0.25:
-            rot += math.pi / 2
-        build_house(b, land, c, rot, rng.uniform(9.0, 12.5), rng.uniform(8.0, 10.0), rng.choice([5.6, 6.4, 8.6, 9.4]), rng.choice(walls), ch, rng)
+        # the plot looks downhill along its -y. most gables do too, the others stand along the slope
+        rot += rng.uniform(-0.12, 0.12) + (0.0 if rng.random() < 0.3 else math.pi / 2)
+        build_house(b, land, c, rot, rng.uniform(9.5, 12.5), rng.uniform(8.0, 10.0), 3.1 + 2.8 * rng.choice((1, 1, 1, 2)), rng.choice(CHALETS),
+                    rng.choice(("roof_slate", "roof_slate", "roof_old")), ch, rng)
 
 
 def build_tower(b, land, c, rot, w, height, ch, stone, clock=None, spire=1.4):
@@ -678,7 +717,7 @@ def build_sites(b, land, sites, rng):
         b.add(M.bm_cylinder(p, 6.6, low - BURIED, high + 4.0, segments=16, radius_top=5.6), "castle", "socle", weight=FAR)
     build_tower(b, land, (c[0] + 4.0, c[1] - 3.0), 0.3, 13.0, 44.0, "castle", "courses_grey", spire=0.8)
     hall = (c[0] - 9.0, c[1] + 6.0)
-    build_house(b, land, hall, 0.3, 11.0, 18.0, 13.0, "fieldstone", "castle", rng)
+    build_house(b, land, hall, 0.3, 11.0, 18.0, 11.5, ("fieldstone", "old_plaster"), "roof_slate", "castle", rng)
     # gatehouse and boat houses where the bridge comes in
     gate = xy(QUAY[0] - 2.0, QUAY[1] + 4.0)
     low, high = land.under(gate, 0.0, 12.0, 12.0)
@@ -699,12 +738,14 @@ def build_sites(b, land, sites, rng):
 
 def build_ramp(b, land, ramp, rng):
     ch = f"st{ramp.stage}"
-    S.build_ramp(b, ramp, ch, f"ramp_{STAGE_STONE[ramp.stage][0]}", "limestone", along_ridge=True)
-    S.ridge_cap(b, ramp, ch, "steel", width=0.3, rise=0.03)
+    edge = (Vector(ramp.quad(1)[1]) - Vector(ramp.quad(1)[0])).length
+    face = (Vector(ramp.quad(1)[3]) - Vector(ramp.quad(1)[0])).length
+    # whole slabs from end to end and from the ridge to the foot
+    tile = tuple(3 * size / max(1, round(size / RAMP_SLAB)) for size in (edge, face))
+    S.build_ramp(b, ramp, ch, "ramp_slate", "limestone", along_ridge=True, tile=tile)
+    frame_ramp(b, ramp, ch)
     for side in (-1, 1):
-        S.edge_strip(b, ramp, side, ch, "steel", size=0.3, inset=0.16, below=0.16)
-        S.edge_strip(b, ramp, side, ch, "travertine", size=0.7, inset=0.95, below=0.32)
-        guide_seams(b, ramp, side, ch)
+        S.edge_strip(b, ramp, side, ch, "travertine", size=0.7, inset=0.95, below=0.42, pieces=1)
     # the aqueduct it stands on, with a stone bracket on every pier to carry the overhang
     fr = ramp.frame
     under = fr.z + ramp.ridge_z - ramp.height
@@ -723,22 +764,46 @@ def build_ramp(b, land, ramp, rng):
             b.add(M.bm_sweep(profile, -size / 2, size / 2, fr.rot, (*fr.p(ramp.lateral, s)[:2], z)), ch, mat, rot_z=fr.rot, weight=0.03)
 
 
-def guide_seams(b, ramp, side, ch):
-    """two thin metal lines along the ride direction. straight lines are what shows a rider's
-    height on the face. they float a little over it, so the face itself stays one quad"""
-    ridge0, ridge1, foot1, foot0 = (Vector(p) for p in ramp.quad(side))
-    up = (ridge1 - ridge0).cross(foot0 - ridge0).normalized()
-    up *= math.copysign(0.035, up.z)
-    half = 0.05 / (foot0 - ridge0).length
-    bm = bmesh.new()
-    for u in (1 / 3, 2 / 3):
-        a, c = (ridge0.lerp(foot0, u + e) + up for e in (-half, half))
-        d, e = (ridge1.lerp(foot1, u + e) + up for e in (half, -half))
-        face = bm.faces.new([bm.verts.new(p) for p in (a, c, d, e)])
-        face.normal_update()
-        if face.normal.z < 0:
-            face.normal_flip()
-    b.add(bm, ch, "steel_dark", rot_z=ramp.frame.rot)
+def frame_ramp(b, ramp, ch):
+    """a bevelled steel frame round both faces: along the foot, over the ridge and round the ends.
+    it stands 3 cm proud of the slabs and wraps their edges, so each ramp ends in one clean line"""
+    rise, bevel, lip, deep = 0.03, 0.05, 0.07, 0.3
+    pieces = []
+    for side in (-1, 1):
+        ridge0, ridge1, foot1, foot0 = (Vector(p) for p in ramp.quad(side))
+        along, down = (ridge1 - ridge0).normalized(), (foot0 - ridge0).normalized()
+        up = along.cross(down).normalized()
+        up *= math.copysign(1.0, up.z)
+        length, height = (ridge1 - ridge0).length, (foot0 - ridge0).length
+        for a0, a1, d0, d1 in (
+            (-lip, length + lip, -0.02, 0.24),
+            (-lip, length + lip, height - 0.42, height + lip),
+            (-lip, 0.36, 0.24, height - 0.42),
+            (length - 0.36, length + lip, 0.24, height - 0.42),
+        ):
+            at = lambda a, d, h: ridge0 + along * a + down * d + up * h
+            rings = [[at(a, d, h) for a, d in ((a0 + e, d0 + e), (a1 - e, d0 + e), (a1 - e, d1 - e), (a0 + e, d1 - e))]
+                     for e, h in ((0.0, -deep), (0.0, rise - bevel * 0.6), (bevel, rise))]
+            bm = bmesh.new()
+            rings = [[bm.verts.new(p) for p in ring] for ring in rings]
+            for low, high in zip(rings, rings[1:]):
+                for i in range(4):
+                    j = (i + 1) % 4
+                    bm.faces.new((low[i], low[j], high[j], high[i]))
+            top = bm.faces.new(rings[-1])
+            bm.normal_update()
+            if top.normal.dot(up) < 0:
+                bmesh.ops.reverse_faces(bm, faces=list(bm.faces))
+            pieces.append(bm)
+    # a round rail closes the joint of the two frames on the ridge
+    roll = [(ramp.lateral + 0.09 * math.cos(math.tau * k / 8), ramp.ridge_z + 0.01 + 0.09 * math.sin(math.tau * k / 8)) for k in range(8)]
+    pieces.append(M.bm_sweep(roll, ramp.s0 - lip, ramp.s1 + lip, rot_z=ramp.frame.rot, loc=ramp.frame.loc(), drop=ramp.tilt))
+    # the frame is thinner than a lightmap texel, it takes its light at these cuts
+    cuts = max(1, round(length / 10.0))
+    for bm in pieces:
+        for k in range(1, cuts):
+            bmesh.ops.bisect_plane(bm, geom=[*bm.verts, *bm.edges, *bm.faces], plane_co=ridge0 + along * (length * k / cuts), plane_no=along)
+        b.add(bm, ch, "trim_steel", rot_z=ramp.frame.rot)
 
 
 def lantern(b, p, z, ch, height=1.5):
@@ -909,17 +974,37 @@ def plant(land, props, rng):
     print(f"[maps] woods: {near} near and {min(3000, len(picked)) - near} far trees of {len(picked)}")
 
 
+def garden(land, props, plots, rng):
+    """firs, boulders and shrubs between the houses, so that they stand in the slope and not on it"""
+    firs, rocks, shrubs = ([name for name in names if props.has(name)] for names in
+                           (("fir_a", "fir_b"), ("boulder_a", "boulder_b", "boulder_c"), ("shrub_a", "shrub_b", "shrub_c")))
+    for (cx, cy), _ in plots:
+        for names, count, reach, sizes in ((firs, 5, (8.5, 14.0), (0.35, 0.8)), (rocks, 3, (7.0, 11.0), (1.2, 3.4)), (shrubs, 3, (6.8, 9.0), (1.6, 2.8))):
+            for _ in range(count if names else 0):
+                a, r, size = rng.uniform(0, math.tau), rng.uniform(*reach), rng.uniform(*sizes)
+                x, y = cx + math.cos(a) * r, cy + math.sin(a) * r
+                # `taken` keeps 9 m round a plot, here only the houses themselves and the tracks between them are out
+                if any(math.hypot(x - px, y - py) < 6.8 for (px, py), _ in plots) or (hit := land.at(x, y)) is None:
+                    continue
+                name = rng.choice(names)
+                span = props.size(name)
+                scale = size if names is firs else size / max(span[0], span[1])
+                model = f"{name}_far" if f"{name}_far" in props.models else name
+                sink = 0.5 if names is firs else span[2] * scale * 0.3
+                props.place(model, (x, y, hit[0] - sink), rng.uniform(0, math.tau), scale, cluster="gardens",
+                            normal=None if names is firs else hit[1])
+
+
 def strew(land, props, rng, paths):
     """rocks on the scree, along the water and round the pier feet, shrubs where they are not in the way"""
     ter = land.ter
     rocks = [name for name in ("boulder_a", "boulder_b", "boulder_c") if props.has(name)]
-    crags = [name for name in ("cliff_a", "cliff_b") if props.has(name)]
     rubble = [name for name in ("rubble_a", "rubble_b") if props.has(name)]
     mossy = [name for name in ("rocks_moss_a", "rocks_moss_b") if props.has(name)]
     shrubs = [name for name in ("shrub_a", "shrub_b", "shrub_c") if props.has(name)]
 
-    def put(names, x, y, size, sink, upright=False):
-        hit = land.at(x, y)
+    def put(names, x, y, size, sink, wade=0.0, cluster="ground"):
+        hit = land.at(x, y, wade)
         if hit is None or not names or any(math.hypot(x - tx, y - ty) < r for tx, ty, r in land.taken):
             return False
         name = rng.choice(names)
@@ -928,31 +1013,34 @@ def strew(land, props, rng, paths):
         scale = size / max(span[0], span[1])
         # not every small thing has a light version
         model = f"{name}_far" if f"{name}_far" in props.models else name
-        # a crag shows its front to the valley, a loose rock lies as it fell
-        turn = math.atan2(hit[1][1], hit[1][0]) + math.pi / 2 if upright else rng.uniform(0, math.tau)
-        props.place(model, (x, y, hit[0] - span[2] * scale * sink), turn, scale, cluster="ground", normal=None if upright else hit[1])
+        props.place(model, (x, y, hit[0] - span[2] * scale * sink), rng.uniform(0, math.tau), scale, cluster=cluster, normal=hit[1])
         return True
 
-    left = {"scree": 110, "crag": 14}
+    scree = 160
     for _ in range(9000):
-        s, t = rng.uniform(-60, 900), rng.uniform(-260, 330)
-        x, y = ter.xy(s, t)
-        steep = land.downhill((x, y))[1]
-        scree = float(np.ravel(ter.look_up(ter.rock, x, y))[0])
-        if left["scree"] and 0.3 < steep < 0.85 and scree > 0.45:
-            left["scree"] -= put(rocks, x, y, rng.uniform(1.5, 6.0), 0.3)
-        # scanned rock faces break up the smooth foot of the cliffs, where the photograph is as grey as they are
-        elif left["crag"] and 0.95 < steep < 1.8 and scree > 0.5 and land.free(x, y, 0.0, 20.0):
-            red, green, _ = np.ravel(ter.look_up(ter.albedo, x, y))[:3]
-            if green < red * 1.08:
-                left["crag"] -= put(crags, x, y, rng.uniform(12.0, 20.0), 0.45, upright=True)
+        x, y = ter.xy(rng.uniform(-60, 900), rng.uniform(-260, 330))
+        if scree and 0.3 < land.downhill((x, y))[1] < 0.85 and float(np.ravel(ter.look_up(ter.rock, x, y))[0]) > 0.45:
+            scree -= put(rocks, x, y, rng.uniform(1.5, 6.0), 0.3)
+    # the edge of the lake is one straight cut from grid cell to grid cell: boulders stand in it, shrubs behind it
+    s, t = (g.ravel() for g in np.meshgrid(np.arange(300.0, 1500.0, 4.0), np.arange(-700.0, 700.0, 4.0)))
+    x, y = ter.xy(s, t)
+    over = ter.height(x, y) - land.lake_z
+    flown = np.min([np.hypot(x - px, y - py) for px, py, _ in land.course], axis=0)
+    for i in np.nonzero((over > -2.0) & (over < 5.0))[0]:
+        if rng.random() > 0.34 / (1 + (flown[i] / 420) ** 2):
+            continue
+        px, py = x[i] + rng.uniform(-2, 2), y[i] + rng.uniform(-2, 2)
+        if over[i] > 1.6 and rng.random() < 0.45:
+            put(shrubs, px, py, rng.uniform(1.8, 3.6), 0.08, cluster="shore")
+        else:
+            put(rocks, px, py, 1.4 + 5.0 * rng.random() ** 2.5, 0.3, wade=2.4, cluster="shore")
     for path in paths:
-        for s, t in path[::7]:
-            side = rng.choice((-1, 1)) * rng.uniform(3.5, 6.5)
+        for s, t in path[::4]:
+            side = rng.choice((-1, 1)) * rng.uniform(2.6, 5.5)
             x, y = ter.xy(s + side * 0.7, t + side)
             # the mossy ones are fine models, only for where somebody comes by
             by_course = np.hypot(land.course[:, 0] - x, land.course[:, 1] - y).min() < 60.0
-            put(mossy if by_course and mossy else rocks, x, y, rng.uniform(1.2, 3.0), 0.3)
+            put(mossy if by_course and mossy else rocks, x, y, rng.uniform(1.2, 3.4), 0.3)
     for x, y, _ in land.course:
         a = rng.uniform(0, math.tau)
         put(rocks, x + math.cos(a) * 9.0, y + math.sin(a) * 9.0, rng.uniform(1.5, 4.0), 0.3)
@@ -1059,7 +1147,7 @@ def main():
         carve(ter, path)
     bare_cliffs(ter)
     # with the bed of the lake: its water is not quite opaque
-    ter.build(160000, near=(-150, 1100, -500, 420))
+    ter.build(153000, near=(-150, 1100, -500, 420))
     land.settle()
 
     props = proplib.Props()
@@ -1081,6 +1169,7 @@ def main():
     build_water(b, land, paths)
     build_sites(b, land, sites, rng)
     plant(land, props, rng)
+    garden(land, props, sites["hamlet"] + sites["town"], rng)
     strew(land, props, rng, paths)
 
     # spawns, triggers

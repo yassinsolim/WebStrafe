@@ -262,8 +262,10 @@ MATS = {}
 CC0_IMAGES = {}
 
 
-def cc0_image(name, kind):
-    """a packed cc0 texture (tools/assets/pack-cc0.ts), or None when the set has no such map"""
+def cc0_image(name, kind, size=None):
+    """a packed cc0 texture (tools/assets/pack-cc0.ts), or None when the set has no such map.
+    `size` shrinks the albedo, and the other maps to half of that, for a map that only shows
+    it from afar"""
     key = (name, kind)
     if key not in CC0_IMAGES:
         path = os.path.join(HERE, "textures", "cc0", f"{name}_{kind}.webp")
@@ -272,14 +274,34 @@ def cc0_image(name, kind):
             img = bpy.data.images.load(path)
             img.name = f"{name}_{kind}"
             img.colorspace_settings.name = "sRGB" if kind == "albedo" else "Non-Color"
+            limit = None if size is None else size if kind == "albedo" else size // 2
+            if limit is not None and img.size[0] > limit:
+                img = _shrunk(img, limit)
         CC0_IMAGES[key] = img
     return CC0_IMAGES[key]
+
+
+def _shrunk(img, size):
+    """`img` averaged down to size x size, as an image of its own: a loaded one can fall back
+    to its source file, and the gltf exporter then embeds that file"""
+    w, h = img.size
+    px = np.empty(w * h * 4, np.float32)
+    img.pixels.foreach_get(px)
+    px = px.reshape(size, h // size, size, w // size, 4).mean(axis=(1, 3))
+    name = img.name
+    out = bpy.data.images.new(f"{name}_{size}", size, size, alpha=False)
+    out.colorspace_settings.name = img.colorspace_settings.name
+    out.pixels.foreach_set(px.ravel())
+    out.pack()
+    bpy.data.images.remove(img)
+    out.name = name
+    return out
 
 
 def material(name, image=None, color=(0.8, 0.8, 0.8), roughness=0.85, metallic=0.0,
              emissive=None, emissive_strength=1.0, emissive_image=None, lit=True,
              tile=2.0, weight=1.0, uv_mode="world", bake_emission_scale=1.0,
-             cc0=None, tint=None, normal_scale=1.0, smooth=False, vertex_light=False):
+             cc0=None, cc0_size=None, tint=None, normal_scale=1.0, smooth=False, vertex_light=False):
     """principled material that the gltf exporter maps to MeshStandardMaterial.
     `lit` materials get the lightmap, unlit ones (glow strips, lava) keep emissive shading.
     `smooth` gives its meshes shared vertex normals (terrain, trees). `vertex_light` parts
@@ -288,7 +310,7 @@ def material(name, image=None, color=(0.8, 0.8, 0.8), roughness=0.85, metallic=0
     # several materials can share one texture. normal maps are linked by link_normal_maps after
     # the bake: a lightmap texel is far coarser than the bumps and would only get noise from them
     if cc0 is not None:
-        image = cc0_image(cc0, "albedo")
+        image = cc0_image(cc0, "albedo", cc0_size)
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     nt = mat.node_tree
@@ -308,7 +330,7 @@ def material(name, image=None, color=(0.8, 0.8, 0.8), roughness=0.85, metallic=0
         bsdf.inputs["Base Color"].default_value = (*color, 1.0)
     bsdf.inputs["Roughness"].default_value = roughness
     bsdf.inputs["Metallic"].default_value = metallic
-    rough_image = cc0_image(cc0, "rough") if cc0 is not None and metallic == 0.0 else None
+    rough_image = cc0_image(cc0, "rough", cc0_size) if cc0 is not None and metallic == 0.0 else None
     if rough_image is not None:
         uv = nt.nodes.new("ShaderNodeUVMap")
         uv.uv_map = "UVMap"
@@ -332,7 +354,7 @@ def material(name, image=None, color=(0.8, 0.8, 0.8), roughness=0.85, metallic=0
         bsdf.inputs["Emission Strength"].default_value = emissive_strength
     tile = tile if isinstance(tile, tuple) else (tile, tile)
     MATS[name] = MatInfo(mat, lit, tile, weight, uv_mode, emissive is not None or emissive_image is not None, image)
-    MATS[name].normal_image = cc0_image(cc0, "normal") if cc0 is not None else None
+    MATS[name].normal_image = cc0_image(cc0, "normal", cc0_size) if cc0 is not None else None
     MATS[name].normal_scale = normal_scale
     MATS[name].smooth = smooth
     MATS[name].vertex_light = vertex_light

@@ -175,7 +175,6 @@
     },
     "terrain": {
       "map": "/maps/aim_ochrecut/terrain.ktx2",
-
       "hue": "/maps/aim_ochrecut/terrain_hue.webp",
       "detail": "/maps/aim_ochrecut/terrain_detail.webp",
       "scale": 2.2
