@@ -26,9 +26,33 @@ All source pages designate the recordings under CC0 1.0:
 
 The local files retain the Freesound preview encoding. They are decoded once
 into the shared Web Audio engine (`src/audio/AudioEngine.ts`). Local shots play
-in 2D, remote shots through a positional panner. Reload recordings are split
-into natural-speed mechanical cues aligned to each authored magazine, hand,
-slide and bolt event, scheduled on the audio clock.
+in 2D, remote shots through a positional panner. The reload recordings only
+supply the magazine cues, scheduled on the audio clock to match the reload
+clips. Every shot also gets a low thump, and the AWP a valley tail, from `foley/`.
+
+## Foley recordings
+
+The 25 mono MP3 clips in `foley/` are cut from fifteen CC0 Freesound recordings:
+AWP bolt, Deagle slide, dry fire, draw, scope, brass, four stone steps, jump and
+landing, hit confirms, the shot layers and the wind loop. Source URLs, authors,
+hashes and the exact edits are in [`foley/sources.json`](foley/sources.json);
+attribution also appears in [`CREDITS.md`](../../CREDITS.md#audio).
+
+Some are stand-ins rather than the thing itself: the thump is a dynamite blast,
+the AWP bolt is a Mosin Nagant, the Deagle slide a Sig P229, the scope click a
+flashlight switch, the hit tick a wood block and the kill confirm a desk bell.
+
+Rebuild with Node and FFmpeg installed. The build checks each source page for
+CC0 before it uses the recording:
+
+```sh
+node tools/audio/build-foley.mjs
+```
+
+`src/audio/Foley.ts` sets the levels and the random pitch and gain, and never
+plays the same take twice in a row. `src/audio/WindRush.ts` loops the wind while
+the player moves faster than 500 u/s: level and high-pass cutoff rise up to and
+past 2000 u/s, and it is quieter on the ground.
 
 ## Knife recordings
 
@@ -74,11 +98,9 @@ or if decoding fails; they are not layered over a successfully played clip.
 
 ## Procedural sounds
 
-`src/audio/ProceduralSfx.ts` still synthesizes footsteps, jump and landing,
-katana sounds, the AWP bolt cycle, Deagle slide rack and release, dry fire,
-scope zoom, hitmarker, headshot and kill confirms, UI sounds and the respawn
-cue, along with the knife loading/error fallbacks. These are original
-WebStrafe work.
+`src/audio/ProceduralSfx.ts` synthesizes the katana sounds, UI sounds and the
+respawn cue. Its other recipes are fallbacks that play only while a recording is
+loading or if it fails to decode. These are original WebStrafe work.
 
 The knife swing `.ogg` files that used to live here had no recorded source or
 licence and were removed.

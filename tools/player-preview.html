@@ -42,7 +42,7 @@
       }
       // in-game remote renderer, one idle one mid-swing
       const remotes = new RemotePlayersRenderer();
-      await Promise.all([remotes.load(), remotes.prepareBody('ronin'), remotes.prepareBody('sentinel')]);
+      await Promise.all([remotes.load(), remotes.prepareBody('drifter'), remotes.prepareBody('warden')]);
       remotes.applySnapshot([
         { id: 'a', name: 'a', model: 'terrorist', position: [2.0, 0, 0], velocity: [0, 0, 0], yaw: Math.PI, pitch: 0 },
         { id: 'b', name: 'b', model: 'counterterrorist', position: [3.0, 0, 0], velocity: [0, 0, 0], yaw: Math.PI, pitch: 0 },

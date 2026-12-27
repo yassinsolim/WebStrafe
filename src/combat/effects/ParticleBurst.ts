@@ -2,6 +2,7 @@ import {
   AdditiveBlending,
   Color,
   DoubleSide,
+  DynamicDrawUsage,
   Float32BufferAttribute,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
@@ -90,6 +91,7 @@ void main() {
 
 let quadCorners: Float32Array | null = null;
 
+/** start values of one particle */
 export interface Particle {
   offset: Vector3;
   velocity: Vector3;
@@ -102,74 +104,95 @@ export interface Particle {
 }
 
 export interface BurstStyle {
-  additive: boolean;
   gravity: number;
   drag: number;
   /** seconds of motion blur along the velocity, 0 = round particles */
   stretch: number;
-  map?: Texture | null;
 }
+
+/** most particles one burst holds: an awp round into sand throws 18 */
+const CAPACITY = 24;
+
+const PARTICLE_ATTRIBUTES = [['aOffset', 3], ['aVelocity', 3], ['aColor', 4], ['aShape', 4]] as const;
 
 /**
  * a burst of particles drawn as one instanced mesh. every position is solved
  * in the vertex shader from the start velocity, drag and gravity, so the cpu
- * only moves one `age` uniform per frame no matter how many particles there are.
+ * only moves one `age` uniform per frame no matter how many particles there
+ * are. the buffers have a fixed size and are rewritten by `begin` and `push`,
+ * so a pool of bursts serves every hit.
  */
 export class ParticleBurst extends Mesh<InstancedBufferGeometry, ShaderMaterial> {
-  readonly lifetime: number;
+  /** seconds until the last particle is gone */
+  lifetime = 0;
 
-  constructor(origin: Vector3, particles: readonly Particle[], style: BurstStyle) {
+  constructor(additive: boolean) {
     const geometry = new InstancedBufferGeometry();
     quadCorners ??= new Float32Array([-1, -1, 1, -1, 1, 1, -1, 1]);
     // the quad corners are per vertex, everything else is per particle
     geometry.setAttribute('corner', new Float32BufferAttribute(quadCorners, 2));
-    const count = particles.length;
-    const offsets = new Float32Array(count * 3);
-    const velocities = new Float32Array(count * 3);
-    const colors = new Float32Array(count * 4);
-    const shapes = new Float32Array(count * 4);
-    let lifetime = 0;
-    particles.forEach((p, i) => {
-      offsets.set([p.offset.x, p.offset.y, p.offset.z], i * 3);
-      velocities.set([p.velocity.x, p.velocity.y, p.velocity.z], i * 3);
-      colors.set([p.color.r, p.color.g, p.color.b, p.opacity], i * 4);
-      shapes.set([p.startSize, p.endSize, p.lifetime, p.seed], i * 4);
-      lifetime = Math.max(lifetime, p.lifetime);
-    });
-    geometry.setAttribute('aOffset', new InstancedBufferAttribute(offsets, 3));
-    geometry.setAttribute('aVelocity', new InstancedBufferAttribute(velocities, 3));
-    geometry.setAttribute('aColor', new InstancedBufferAttribute(colors, 4));
-    geometry.setAttribute('aShape', new InstancedBufferAttribute(shapes, 4));
+    for (const [name, size] of PARTICLE_ATTRIBUTES) {
+      geometry.setAttribute(name, new InstancedBufferAttribute(new Float32Array(CAPACITY * size), size).setUsage(DynamicDrawUsage));
+    }
     geometry.setIndex([0, 1, 2, 0, 2, 3]);
-    geometry.instanceCount = count;
+    geometry.instanceCount = 0;
     const material = new ShaderMaterial({
-      name: style.additive ? 'ParticleBurstAdditive' : 'ParticleBurst',
+      name: additive ? 'ParticleBurstAdditive' : 'ParticleBurst',
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
-      defines: style.additive ? { ADDITIVE: '' } : {},
+      defines: additive ? { ADDITIVE: '' } : {},
       uniforms: {
-        origin: { value: origin.clone() },
+        origin: { value: new Vector3() },
         age: { value: 0 },
-        gravity: { value: style.gravity },
-        drag: { value: style.drag },
-        stretch: { value: style.stretch },
-        map: { value: style.map ?? null },
-        useMap: { value: style.map ? 1 : 0 },
+        gravity: { value: 0 },
+        drag: { value: 0 },
+        stretch: { value: 0 },
+        map: { value: null },
+        useMap: { value: 0 },
       },
       transparent: true,
       depthWrite: false,
       depthTest: true,
-      blending: style.additive ? AdditiveBlending : NormalBlending,
+      blending: additive ? AdditiveBlending : NormalBlending,
       // camera facing quads flip winding with their orientation, never cull them
       side: DoubleSide,
       fog: false,
       toneMapped: false,
     });
     super(geometry, material);
-    this.lifetime = lifetime;
     this.frustumCulled = false;
     this.renderOrder = 3;
+  }
+
+  /** empties the burst and moves it to `origin` */
+  begin(origin: Vector3, style: BurstStyle, map: Texture | null = null): this {
+    const u = this.material.uniforms;
+    (u.origin.value as Vector3).copy(origin);
+    u.age.value = 0;
+    u.gravity.value = style.gravity;
+    u.drag.value = style.drag;
+    u.stretch.value = style.stretch;
+    u.map.value = map;
+    u.useMap.value = map ? 1 : 0;
+    for (const [name] of PARTICLE_ATTRIBUTES) this.geometry.getAttribute(name).needsUpdate = true;
+    this.geometry.instanceCount = 0;
+    this.lifetime = 0;
     this.position.copy(origin);
+    this.visible = true;
+    return this;
+  }
+
+  /** copies `p` in; a particle past the capacity is dropped */
+  push(p: Particle): void {
+    const g = this.geometry;
+    const i = g.instanceCount;
+    if (i >= CAPACITY) return;
+    g.getAttribute('aOffset').setXYZ(i, p.offset.x, p.offset.y, p.offset.z);
+    g.getAttribute('aVelocity').setXYZ(i, p.velocity.x, p.velocity.y, p.velocity.z);
+    g.getAttribute('aColor').setXYZW(i, p.color.r, p.color.g, p.color.b, p.opacity);
+    g.getAttribute('aShape').setXYZW(i, p.startSize, p.endSize, p.lifetime, p.seed);
+    g.instanceCount = i + 1;
+    this.lifetime = Math.max(this.lifetime, p.lifetime);
   }
 
   setAge(seconds: number): void {

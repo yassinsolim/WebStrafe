@@ -10,7 +10,7 @@ mkdirSync(outDir, { recursive: true });
 const browser = await chromium.launch({
   headless: false,
   executablePath: process.env.CHROME || undefined,
-  args: ['--use-angle=metal', '--ignore-gpu-blocklist'],
+  args: [`--use-angle=${process.platform === 'win32' ? 'd3d11' : 'metal'}`, '--ignore-gpu-blocklist'],
 });
 const page = await browser.newPage({
   viewport: { width: Number(process.env.WIDTH ?? 1920), height: Number(process.env.HEIGHT ?? 1080) },

@@ -19,7 +19,7 @@ const browser = await chromium.launch({
   headless: !gpu,
   executablePath: process.env.CHROME || undefined,
   args: gpu
-    ? ['--use-angle=metal', '--ignore-gpu-blocklist']
+    ? [`--use-angle=${process.platform === 'win32' ? 'd3d11' : 'metal'}`, '--ignore-gpu-blocklist']
     : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
 });
 const page = await browser.newPage({

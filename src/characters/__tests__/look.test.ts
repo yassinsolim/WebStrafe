@@ -15,7 +15,7 @@ import {
 import { BUILTIN_PRESETS } from '../presets';
 
 const full: CharacterLook = {
-  skin: 'sentinel',
+  skin: 'warden',
   helmet: 'quill',
   arms: 'anvil',
   chest: 'vector',
@@ -33,7 +33,7 @@ const full: CharacterLook = {
 describe('look wire codec', () => {
   it('round trips every field', () => {
     const wire = encodeLook(full);
-    expect(wire).toBe('2.qu.an.ve.st.no.123abc.ffeedd.00ff7f.w.rt.0.sn.YS-07');
+    expect(wire).toBe('2.qu.an.ve.st.no.123abc.ffeedd.00ff7f.w.rt.0.wd.YS-07');
     expect(decodeLook(wire)).toEqual(full);
   });
 
@@ -50,9 +50,13 @@ describe('look wire codec', () => {
     }
   });
 
-  it('reads version 1 looks from before the skins as the kit', () => {
-    const look = decodeLook('1.qu.an.ve.st.no.123abc.ffeedd.00ff7f.w.rt.0.YS-07')!;
-    expect(look).toEqual({ ...full, skin: 'kit' });
+  it('puts peers on a body we do not have on the team operator in its own paint', () => {
+    const fallback = defaultLook('counterterrorist');
+    const { primary, secondary, accent, finish } = fallback;
+    // version 1 has no body, `rn` is a retired one
+    for (const wire of ['1.qu.an.ve.st.no.123abc.ffeedd.00ff7f.w.rt.0.YS-07', '2.qu.an.ve.st.no.123abc.ffeedd.00ff7f.w.rt.0.rn.YS-07']) {
+      expect(decodeLook(wire, fallback)).toEqual({ ...full, skin: 'warden', primary, secondary, accent, finish });
+    }
   });
 
   it('stays compact and within the accepted length', () => {
@@ -70,7 +74,7 @@ describe('look wire codec', () => {
 
   it('falls back per field on garbage from a peer', () => {
     const fallback = defaultLook('counterterrorist');
-    const look = decodeLook('2.zz.an.??.st.q9.nothex.ffeedd.12345.k.xx.7.qq.<script>', fallback)!;
+    const look = decodeLook('2.zz.an.??.st.q9.nothex.ffeedd.12345.k.xx.7.wd.<script>', fallback)!;
     expect(look.skin).toBe(fallback.skin);
     expect(look.helmet).toBe(fallback.helmet);
     expect(look.arms).toBe('anvil');
@@ -101,8 +105,8 @@ describe('sanitizing', () => {
   });
 
   it('keeps valid fields and replaces broken ones', () => {
-    const look = sanitizeLook({ skin: 'ronin', helmet: 'anvil', primary: '#ABCDEF', finish: 'shiny', tag: 'hi there' }, defaultLook());
-    expect(look.skin).toBe('ronin');
+    const look = sanitizeLook({ skin: 'warden', helmet: 'anvil', primary: '#ABCDEF', finish: 'shiny', tag: 'hi there' }, defaultLook());
+    expect(look.skin).toBe('warden');
     expect(look.helmet).toBe('anvil');
     expect(look.primary).toBe('#abcdef');
     expect(look.finish).toBe(defaultLook().finish);
@@ -110,13 +114,11 @@ describe('sanitizing', () => {
     expect(sanitizeLook('nonsense')).toEqual(defaultLook());
   });
 
-  it('puts looks saved before the skins on the default skin in its own paint', () => {
-    const old = { helmet: 'anvil', arms: 'quill', primary: '#121316', secondary: '#3a3f47', accent: '#b3122e', finish: 'gloss', tag: 'YS', watch: false };
+  it.each([undefined, 'sentinel'])('puts looks saved on a body we do not have (%s) on the team operator in its own paint', (skin) => {
+    const old = { skin, helmet: 'anvil', arms: 'quill', primary: '#121316', secondary: '#3a3f47', accent: '#b3122e', finish: 'gloss', tag: 'YS', watch: false };
     const look = sanitizeLook(old, defaultLook('counterterrorist'));
-    const fresh = defaultLook('counterterrorist');
-    expect(look.skin).toBe('sentinel');
-    expect([look.primary, look.secondary, look.accent]).toEqual([fresh.primary, fresh.secondary, fresh.accent]);
-    expect(look.primary).toBe(SKIN_INFO.sentinel.native.primary);
+    expect(look.skin).toBe('warden');
+    expect([look.primary, look.secondary, look.accent]).toEqual(Object.values(SKIN_INFO.warden.native));
     expect(look.finish).toBe('satin');
     // the rest of what they picked stays
     expect(look.helmet).toBe('anvil');
@@ -138,9 +140,12 @@ describe('random looks', () => {
       expect(sanitizeLook(look)).toEqual(look);
       expect(randomLook(i)).toEqual(look);
     }
-    expect(lookForBot('bot:1')).toEqual(lookForBot('bot:1'));
-    const bots = new Set(Array.from({ length: 8 }, (_, i) => encodeLook(lookForBot(`bot:${i}`))));
-    expect(bots.size).toBeGreaterThan(4);
+    expect(lookForBot('bot:1', 'terrorist')).toEqual(lookForBot('bot:1', 'terrorist'));
+    for (const team of ['terrorist', 'counterterrorist'] as const) {
+      const bots = Array.from({ length: 8 }, (_, i) => lookForBot(`bot:${i}`, team));
+      expect(new Set(bots.map(encodeLook)).size).toBeGreaterThan(4);
+      for (const bot of bots) expect(bot.skin).toBe(defaultLook(team).skin);
+    }
   });
 
   it('covers every option eventually', () => {
@@ -151,13 +156,13 @@ describe('random looks', () => {
       seen.add(`h:${look.helmet}`);
       seen.add(`k:${look.classItem}`);
       seen.add(`f:${look.finish}`);
-      seen.add(`own:${look.primary === SKIN_INFO[look.skin as (typeof SKINS)[number]].paint.primary}`);
+      seen.add(`own:${look.primary === SKIN_INFO[look.skin as (typeof SKINS)[number]].native.primary}`);
     }
     for (const skin of SKINS) expect(seen.has(`s:${skin}`)).toBe(true);
     for (const option of slotOptions('classItem')) expect(seen.has(`k:${option}`)).toBe(true);
     for (const set of ARMOR_SETS) expect(seen.has(`h:${set}`)).toBe(true);
-    // the finishes a skin shows well; worn and camo are kit paint jobs
-    for (const finish of ['matte', 'satin', 'gloss', 'metallic']) expect(seen.has(`f:${finish}`)).toBe(true);
+    // cloth and kevlar: no gloss, metal, worn or camo rolls
+    expect([...seen].filter((s) => s.startsWith('f:')).sort()).toEqual(['f:matte', 'f:satin']);
     expect(seen.has('own:true') && seen.has('own:false')).toBe(true);
   });
 });

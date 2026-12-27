@@ -203,10 +203,11 @@ rotation < 0.15 rad) and composited every frame.
 - `GameApp.reloadCombatWeapon()` starts the combat timer, authored firearm reload
   sampling, shared camera-space reveal, multiplayer event, and reload audio from
   the same accepted input edge.
-- Reload audio follows authored magazine release/drop, support-hand insertion,
-  seating, and slide/bolt motion using weapon-specific CC0 recordings. Weapon
-  switches cancel pending or playing reload samples before the selected model
-  returns.
+- Magazine sounds follow the authored release/drop and insertion. Slide and bolt
+  sounds come from the clip events (`sound:slide_back`, `sound:bolt_up` and so
+  on), except after an AWP shot, where `AWP_BOLT_CYCLE` schedules them on the
+  audio clock. Weapon switches cancel pending or playing samples before the
+  selected model returns.
 - The knife and AWP reuse the authored Deagle watch geometry. Each clone is
   parented directly to its animated wrist so movement and authored clips cannot
   make the watch drift independently of the hand.

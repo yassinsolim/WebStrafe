@@ -48,12 +48,9 @@ below is original WebStrafe work.
 
 ## Player models
 
-- ["Sci-FI Warrior Armor", the Ronin skin](https://sketchfab.com/3d-models/sci-fi-warrior-armor-9932cc103f2c4daf8aadfc340f04ac00) by Vasian-Digital3D. License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-  Files: `public/characters/skins/ronin.glb`, `public/characters/skins/ronin_arms.glb`, `public/characters/skins/ronin_color.webp`, `public/characters/skins/ronin_normal.webp`, `public/characters/skins/ronin_data.webp`, `public/characters/skins/ronin_mask.webp`.
-  Changed: re-posed and re-weighted onto the WebStrafe skeleton, first-person arms cut from it, textures packed into one atlas with paint masks, lods.
-- ["Security Cyborg", the Sentinel skin](https://sketchfab.com/3d-models/security-cyborg-94ea8c717c374e3fa8aaa7549235b323) by fletcherkinnear. License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-  Files: `public/characters/skins/sentinel.glb`, `public/characters/skins/sentinel_arms.glb`, `public/characters/skins/sentinel_color.webp`, `public/characters/skins/sentinel_normal.webp`, `public/characters/skins/sentinel_data.webp`, `public/characters/skins/sentinel_mask.webp`.
-  Changed: re-posed and re-weighted onto the WebStrafe skeleton, first-person arms cut from it, textures packed into one atlas with paint masks and less metal, lods. The rifle from the original scene is left out.
+- [Microsoft Rocketbox Avatar Library, the Warden and Drifter operators (Military_Male_04, Police_Male_02)](https://github.com/microsoft/Microsoft-Rocketbox) by Microsoft Corporation. License: [MIT](https://github.com/microsoft/Microsoft-Rocketbox/blob/master/LICENSE.md).
+  Files: `public/characters/skins/warden.glb`, `public/characters/skins/warden_color.webp`, `public/characters/skins/warden_normal.webp`, `public/characters/skins/warden_data.webp`, `public/characters/skins/warden_mask.webp`, `public/characters/skins/drifter.glb`, `public/characters/skins/drifter_color.webp`, `public/characters/skins/drifter_normal.webp`, `public/characters/skins/drifter_data.webp`, `public/characters/skins/drifter_mask.webp`.
+  Copyright (c) 2020 Microsoft. Changed: parts combined, re-posed and re-weighted onto the WebStrafe skeleton, uniforms and gear re-dyed, textures packed into one atlas with paint masks, lods.
 - [Base human body under the armor (MakeHuman system assets, posed and skinned with the MPFB2 Blender add-on)](https://static.makehumancommunity.org/about/license.html) by MakeHuman Community. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
   Files: `public/characters/armor.glb`.
   MPFB2 itself (GPL) is only used as a build tool; the assets it places are CC0.
@@ -107,6 +104,39 @@ below is original WebStrafe work.
 - [Knife Stab Pull.wav](https://freesound.org/people/neilsher/sounds/411742/) by neilsher. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
   Files: `public/audio/knife/withdraw.mp3`.
   The short withdrawal section of the melon foley, excluding the initial table impact.
+- [Dynamite explosion in the mountain](https://freesound.org/people/felix.blume/sounds/251401/) by felix.blume. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `public/audio/foley/awp_thump.mp3`.
+  The low end layered under both gunshots.
+- [GUN SHOTS (FS).mp3](https://freesound.org/people/tubbers/sounds/353244/) by tubbers. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `public/audio/foley/awp_tail.mp3`.
+  The echo after an AWP shot.
+- [Mosin Nagant Bolt Action Cycle](https://freesound.org/people/Zott820/sounds/370345/) by Zott820. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `public/audio/foley/awp_bolt_up.mp3`, `public/audio/foley/awp_bolt_back.mp3`, `public/audio/foley/awp_bolt_forward.mp3`, `public/audio/foley/awp_bolt_down.mp3`.
+- [Foley_Ammo_Bullet_Shell_Concrete_Drop_Sequence_Mono.wav](https://freesound.org/people/Nox_Sound/sounds/490309/) by Nox_Sound. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `public/audio/foley/brass_1.mp3`, `public/audio/foley/brass_2.mp3`, `public/audio/foley/brass_3.mp3`.
+- [Sig Sauer P229 Handgun slide rack.wav](https://freesound.org/people/nikkolaus/sounds/442560/) by nikkolaus. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `public/audio/foley/deagle_slide_back.mp3`, `public/audio/foley/deagle_slide_forward.mp3`.
+- [Glock 17 Trigger Pull](https://freesound.org/people/qubodup/sounds/842748/) by qubodup. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `public/audio/foley/dry_fire.mp3`.
+- [Pistol Draw Unholster](https://freesound.org/people/nioczkus/sounds/377145/) by nioczkus. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `public/audio/foley/gun_draw.mp3`.
+- [Flashlight Switch Click](https://freesound.org/people/Ralph0o7/sounds/690300/) by Ralph0o7. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `public/audio/foley/scope_in.mp3`.
+- [Hiking Boot Footsteps on Stone](https://freesound.org/people/Fission9/sounds/521590/) by Fission9. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `public/audio/foley/step_stone_1.mp3`, `public/audio/foley/step_stone_2.mp3`, `public/audio/foley/step_stone_3.mp3`, `public/audio/foley/step_stone_4.mp3`.
+- [jumps on floor.wav](https://freesound.org/people/dynamique/sounds/554738/) by dynamique. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `public/audio/foley/land_stone_1.mp3`, `public/audio/foley/land_stone_2.mp3`.
+- [Footsteps, Tile, Male Sneakers, Scuffs.wav](https://freesound.org/people/SpliceSound/sounds/170502/) by SpliceSound. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `public/audio/foley/jump.mp3`.
+- [air over mic.wav](https://freesound.org/people/cognito%20perceptu/sounds/20108/) by cognito perceptu. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `public/audio/foley/wind_loop.mp3`.
+  Made into a seamless loop that follows the player speed.
+- [Anvil - Lokomo 125 kg - Hammer on 6mm steel 1 time short](https://freesound.org/people/ldezem/sounds/386130/) by ldezem. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `public/audio/foley/headshot_dink.mp3`.
+- [Small wood Block.wav](https://freesound.org/people/Noted451/sounds/530437/) by Noted451. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `public/audio/foley/hit_tick.mp3`.
+- [desk bell center.mp3](https://freesound.org/people/tonmayster/sounds/685111/) by tonmayster. License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Files: `public/audio/foley/kill_confirm.mp3`.
 
 ## Fonts
 

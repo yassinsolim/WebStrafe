@@ -220,9 +220,11 @@ export class ArmorCharacter {
     else this.setLook(this.look);
   }
 
-  /** the skin a look asks for, when the library has it (else the kit) */
+  /** the skin a look asks for, or whichever one stood in for it; null wears the kit */
   private skinFor(look: CharacterLook): SkinAsset | null {
-    return look.skin === 'kit' ? null : this.library.skins.get(look.skin) ?? null;
+    if (look.skin === 'kit') return null;
+    const { skins } = this.library;
+    return skins.get(look.skin) ?? skins.values().next().value ?? null;
   }
 
   /**

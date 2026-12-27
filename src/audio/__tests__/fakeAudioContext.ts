@@ -154,6 +154,8 @@ export class FakeBufferSource extends FakeScheduledSource {
   public readonly playbackRate = new FakeParam(1);
   public readonly detune = new FakeParam(0);
   public loop = false;
+  public loopStart = 0;
+  public loopEnd = 0;
   constructor(context: FakeAudioContext) {
     super(context, 'bufferSource');
   }

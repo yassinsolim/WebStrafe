@@ -7,8 +7,7 @@ export interface LookPreset {
   look: CharacterLook;
 }
 
-type PresetLook = Omit<CharacterLook, 'tag' | 'watch' | 'helmet' | 'arms' | 'chest' | 'legs' | 'classItem'>
-  & Partial<Pick<CharacterLook, 'helmet' | 'arms' | 'chest' | 'legs' | 'classItem'>>;
+type PresetLook = Pick<CharacterLook, 'skin' | 'primary' | 'secondary' | 'accent' | 'finish' | 'emblem'>;
 
 const preset = (id: string, name: string, look: PresetLook): LookPreset => ({
   id,
@@ -16,40 +15,26 @@ const preset = (id: string, name: string, look: PresetLook): LookPreset => ({
   look: { helmet: 'edge', arms: 'edge', chest: 'edge', legs: 'edge', classItem: 'edge', ...look, tag: '', watch: true },
 });
 
-/** built-in starting points: each skin as its artist painted it, repaints, and two kit builds */
+/** built-in starting points: each operator as painted, then field recolours */
 export const BUILTIN_PRESETS: readonly LookPreset[] = [
-  preset('ronin', 'Ronin', { skin: 'ronin', ...SKIN_INFO.ronin.paint, finish: 'satin', emblem: 'chevron' }),
-  preset('sentinel', 'Sentinel', { skin: 'sentinel', ...SKIN_INFO.sentinel.paint, finish: 'satin', emblem: 'reticle' }),
-  preset('blackout', 'Blackout', {
-    skin: 'ronin', primary: '#141518', secondary: '#0c0c0d', accent: '#9e2231', finish: 'gloss', emblem: 'chevron',
+  preset('drifter', 'Drifter', { skin: 'drifter', ...SKIN_INFO.drifter.native, finish: 'satin', emblem: 'none' }),
+  preset('warden', 'Warden', { skin: 'warden', ...SKIN_INFO.warden.native, finish: 'satin', emblem: 'none' }),
+  preset('coyote', 'Coyote', {
+    skin: 'drifter', primary: '#7d6846', secondary: '#4b5138', accent: '#5a4a33', finish: 'satin', emblem: 'chevron',
   }),
-  preset('whiteout', 'Whiteout', {
-    skin: 'ronin', primary: '#d9dde2', secondary: '#2b2e33', accent: '#2f6fd1', finish: 'gloss', emblem: 'reticle',
+  preset('charcoal', 'Charcoal', {
+    skin: 'drifter', primary: '#33363a', secondary: '#232528', accent: '#2b2e33', finish: 'matte', emblem: 'triad',
   }),
-  preset('quicksilver', 'Quicksilver', {
-    skin: 'ronin', primary: '#8a949f', secondary: '#141518', accent: '#c9a43c', finish: 'metallic', emblem: 'bolt',
-  }),
-  preset('moss', 'Moss Walker', {
-    skin: 'ronin', primary: '#3d4a2f', secondary: '#141518', accent: '#8f8161', finish: 'matte', emblem: 'triad',
+  preset('dockhand', 'Dockhand', {
+    skin: 'drifter', primary: '#5a4636', secondary: '#33363a', accent: '#2b3a52', finish: 'satin', emblem: 'none',
   }),
   preset('nightshift', 'Night Shift', {
-    skin: 'sentinel', primary: '#2b2e33', secondary: '#1f8a86', accent: '#141518', finish: 'matte', emblem: 'reticle',
+    skin: 'warden', primary: '#232528', secondary: '#1e2023', accent: '#232528', finish: 'matte', emblem: 'reticle',
   }),
-  preset('ember', 'Ember Court', {
-    skin: 'sentinel', primary: '#9e2231', secondary: '#141518', accent: '#c9a43c', finish: 'gloss', emblem: 'wing',
-  }),
-  preset('dune', 'Dune Runner', {
-    skin: 'sentinel', primary: '#c2a67a', secondary: '#556043', accent: '#a4502a', finish: 'matte', emblem: 'chevron',
+  preset('ranger', 'Ranger Green', {
+    skin: 'warden', primary: '#4b5138', secondary: '#3b4030', accent: '#4b5138', finish: 'satin', emblem: 'chevron',
   }),
   preset('harbor', 'Harbor Watch', {
-    skin: 'sentinel', primary: '#26334a', secondary: '#8a949f', accent: '#2f5fa8', finish: 'satin', emblem: 'wave',
-  }),
-  preset('ironside', 'Ironside (kit)', {
-    skin: 'kit', helmet: 'anvil', arms: 'anvil', chest: 'anvil', legs: 'anvil', classItem: 'anvil',
-    primary: '#4a4f57', secondary: '#c9a43c', accent: '#2b2e33', finish: 'metallic', emblem: 'crown',
-  }),
-  preset('signal', 'Signal Fire (kit)', {
-    skin: 'kit', helmet: 'quill', arms: 'strafe', chest: 'quill', legs: 'strafe', classItem: 'strafe',
-    primary: '#e4ddcf', secondary: '#a4502a', accent: '#1f8a86', finish: 'gloss', emblem: 'bolt',
+    skin: 'warden', primary: '#4a5563', secondary: '#26334a', accent: '#26334a', finish: 'satin', emblem: 'wave',
   }),
 ];
