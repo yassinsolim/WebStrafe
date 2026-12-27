@@ -104,26 +104,28 @@ function ribbonGeometry(): BufferGeometry {
   return (sharedGeometry = geometry);
 }
 
-export interface TracerRibbonOptions {
-  /** hdr color of the core, well above 1 so bloom picks it up */
-  core: Color;
-  glow: Color;
+export interface TracerLook {
+  /** colour of the core; its intensity is well above 1 so bloom picks it up */
+  core: number;
+  coreIntensity: number;
+  glow: number;
+  glowIntensity: number;
   /** world width of the streak in metres */
   width: number;
   /** on-screen width floor in pixels so far rounds stay visible */
   minPixels: number;
   /** how quickly the tail fades, higher is a shorter bright part */
-  headBias?: number;
-  resolution: Vector2;
+  headBias: number;
 }
 
 /**
  * one streak between two world points: a hot core with a soft glow, brightest
  * at the head. additive, depth tested, drawn in the hdr pass so bloom gives it
- * the glow instead of a fat mesh.
+ * the glow instead of a fat mesh. `setLook` turns a pooled one into the next round's.
  */
 export class TracerRibbon extends Mesh<BufferGeometry, ShaderMaterial> {
-  constructor(options: TracerRibbonOptions) {
+  /** `resolution` is shared, its owner keeps it up to date */
+  constructor(resolution: Vector2) {
     const material = new ShaderMaterial({
       name: 'TracerRibbon',
       vertexShader: VERTEX,
@@ -131,13 +133,13 @@ export class TracerRibbon extends Mesh<BufferGeometry, ShaderMaterial> {
       uniforms: {
         tailPos: { value: new Vector3() },
         headPos: { value: new Vector3() },
-        width: { value: options.width },
-        minPixels: { value: options.minPixels },
-        resolution: { value: options.resolution },
-        coreColor: { value: options.core.clone() },
-        glowColor: { value: options.glow.clone() },
+        width: { value: 0 },
+        minPixels: { value: 0 },
+        resolution: { value: resolution },
+        coreColor: { value: new Color() },
+        glowColor: { value: new Color() },
         intensity: { value: 1 },
-        headBias: { value: options.headBias ?? 1.6 },
+        headBias: { value: 1 },
       },
       transparent: true,
       depthWrite: false,
@@ -151,6 +153,17 @@ export class TracerRibbon extends Mesh<BufferGeometry, ShaderMaterial> {
     super(ribbonGeometry(), material);
     this.frustumCulled = false;
     this.renderOrder = 2;
+  }
+
+  setLook(look: TracerLook): void {
+    const u = this.material.uniforms;
+    (u.coreColor.value as Color).setHex(look.core).multiplyScalar(look.coreIntensity);
+    (u.glowColor.value as Color).setHex(look.glow).multiplyScalar(look.glowIntensity);
+    u.width.value = look.width;
+    u.minPixels.value = look.minPixels;
+    u.headBias.value = look.headBias;
+    u.intensity.value = 1;
+    this.visible = true;
   }
 
   setSegment(tail: Vector3, head: Vector3): void {

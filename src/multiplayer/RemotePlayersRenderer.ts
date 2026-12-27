@@ -393,7 +393,7 @@ export class RemotePlayersRenderer {
       const decoded = decodeWire(cosmetics, fallback);
       if (decoded) return decoded;
     }
-    return id.startsWith('bot:') ? lookForBot(id) : fallback;
+    return id.startsWith('bot:') ? lookForBot(id, model) : fallback;
   }
 
   /** (re)builds what an actor wears; keeps its position, clock and buffer */

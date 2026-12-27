@@ -14,6 +14,7 @@ import {
   SHOT_EFFECT_PROFILES,
 } from '../CombatEffects';
 import { TracerRibbon } from '../effects/TracerRibbon';
+import type { MuzzleFlash } from '../effects/MuzzleFlash';
 import { ParticleBurst } from '../effects/ParticleBurst';
 import { createSeededRandom } from '../Inaccuracy';
 
@@ -221,28 +222,54 @@ describe('CombatEffects', () => {
     },
   );
 
-  it('disposes tracer and impact resources when transient feedback is cleared', () => {
+  it('fires a full second magazine without building or disposing a single gpu object', () => {
     const scene = new Scene();
-    const effects = new CombatEffects(scene);
+    const viewmodelLayer = new Object3D();
+    // a constant source, so both magazines overlap their effects the same way
+    const effects = new CombatEffects(scene, viewmodelLayer, { impactEffects: true, random: () => 0.5 });
+    const magazine = (startMs: number) => {
+      const seen = new Set<Object3D>();
+      for (let shot = 0; shot < 7; shot += 1) {
+        const nowMs = startMs + shot * 230;
+        effects.update(nowMs);
+        effects.spawnShot({
+          weaponId: 'deagle',
+          from: new Vector3(0, 1, 0),
+          to: new Vector3(0, 1, -12),
+          impactNormal: new Vector3(0, 0, 1),
+          impactKind: 'world',
+          nowMs,
+        });
+        // the marks stay on the wall and have their own cap
+        for (const child of [...scene.children, ...viewmodelLayer.children]) {
+          if (child.userData.effectType !== 'decal') seen.add(child);
+        }
+      }
+      effects.clear();
+      return seen;
+    };
+    const first = magazine(0);
+    const disposals = [...first].flatMap((object) => ('material' in object ? [vi.spyOn(object.material as Material, 'dispose')] : []));
+    const second = magazine(10_000);
+    expect([...second].every((object) => first.has(object))).toBe(true);
+    expect(disposals.every((dispose) => dispose.mock.calls.length === 0)).toBe(true);
+
+    // a reused burst starts over instead of showing the last hit's particles
     effects.spawnShot({
-      weaponId: 'awp',
+      weaponId: 'deagle',
       from: new Vector3(0, 1, 0),
-      to: new Vector3(0, 1, -40),
+      to: new Vector3(5, 1, -12),
       impactNormal: new Vector3(0, 0, 1),
-      nowMs: 0,
+      impactKind: 'world',
+      nowMs: 20_000,
     });
-    const tracer = find(scene, 'tracer') as TracerRibbon;
-    const impact = find(scene, 'impact') as Sprite;
-    const tracerMaterialDispose = vi.spyOn(tracer.material, 'dispose');
-    const impactMaterialDispose = vi.spyOn(impact.material as Material, 'dispose');
+    const sparks = find(scene, 'impact-sparks') as ParticleBurst;
+    expect(sparks.getAge()).toBe(0);
+    expect(sparks.particlePosition(0).distanceTo(new Vector3(5, 1, -12))).toBeLessThan(0.05);
 
-    effects.clear();
-
-    expect(tracerMaterialDispose).toHaveBeenCalledOnce();
-    expect(impactMaterialDispose).toHaveBeenCalledOnce();
-    expect(effects.getActiveCount()).toBe(0);
-    expect(scene.children).toHaveLength(0);
     effects.dispose();
+    expect(disposals.length).toBeGreaterThan(4);
+    expect(scene.children.filter((child) => child.userData.effectType !== 'decal')).toHaveLength(0);
   });
 
   it('grows far impact flashes a little so they read, with a hard cap', () => {
@@ -370,12 +397,21 @@ describe('CombatEffects', () => {
       .toEqual(['impact', 'tracer']);
     const muzzle = viewmodelLayer.children[0];
     expect(muzzle.userData.effectType).toBe('muzzle');
-    const sprites = muzzle.children as Sprite[];
+    const sprites = muzzle.children.filter((child): child is Sprite => child instanceof Sprite);
     expect(sprites.every((sprite) => sprite.material.depthTest)).toBe(true);
     // hdr flash so bloom blows it out for a frame
     expect(Math.max(...sprites.map((sprite) => sprite.material.color.r))).toBeGreaterThan(3);
     expect(muzzle.position.z).toBeGreaterThan(-1);
-    expect(onFlash).toHaveBeenCalledWith('deagle');
+    expect(onFlash).toHaveBeenCalledWith('deagle', 50);
+
+    // the tongue of flame is gone after two 60 Hz frames, the star outlives it
+    const flash = muzzle as MuzzleFlash;
+    expect(flash.flame.visible).toBe(true);
+    effects.update(50 + 1000 / 60);
+    expect(flash.flame.visible).toBe(true);
+    effects.update(50 + 2.1 * (1000 / 60));
+    expect(flash.flame.visible).toBe(false);
+    expect(viewmodelLayer.children).toHaveLength(1);
 
     effects.dispose();
     expect(scene.children).toHaveLength(0);

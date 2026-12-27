@@ -114,11 +114,12 @@ export function slotOptions(slot: ArmorSlot): PieceId[] {
 }
 
 /**
- * whole-body skins: artist-made characters (cc-by, CREDITS.md) on the game
- * skeleton, built by tools/characters/build-skins.sh. 'kit' is the older
- * piece-by-piece armor (ARMOR_SETS above).
+ * whole-body skins: the human operators (microsoft rocketbox, mit, CREDITS.md)
+ * on the game skeleton, built by tools/characters/build-skins.sh. the first is
+ * the t default, the second the ct one. 'kit' is the older piece-by-piece
+ * armor (ARMOR_SETS above), only worn by players who pick it.
  */
-export const SKINS = ['ronin', 'sentinel'] as const;
+export const SKINS = ['drifter', 'warden'] as const;
 export type SkinId = (typeof SKINS)[number];
 export type BodyId = SkinId | 'kit';
 export const BODIES: readonly BodyId[] = [...SKINS, 'kit'];
@@ -132,43 +133,38 @@ export interface SkinInfo {
   /** the model and its author, as CREDITS.md lists them */
   credit: string;
   /**
-   * the artist's colours of the three paint zones (primary plates, secondary,
-   * small details), as the atlas build measured them. a look that keeps one
-   * shows that zone exactly as painted; any other colour repaints it
+   * the colours of the three paint zones as the texture build measured them,
+   * and what a fresh look on this skin starts with. a look that keeps one shows
+   * that zone exactly as painted; any other colour repaints it
    */
   native: { primary: string; secondary: string; accent: string };
-  /** the paint a fresh look on this skin starts with (mostly the artist's) */
-  paint: { primary: string; secondary: string; accent: string };
   /** what each paint channel covers on this skin, for the colour picker */
   zones: { primary: string; secondary: string; accent: string };
   /** mean linear luminance of each zone, so repainting keeps the shading and grime */
   luminance: [number, number, number];
 }
 
-// colours and luminances from .blender-tmp/characters/skins/<id>_paint.json
+// colours and luminances as tools/characters/skin_textures.py prints them
 export const SKIN_INFO: Record<SkinId, SkinInfo> = {
-  ronin: {
-    id: 'ronin',
-    code: 'rn',
-    name: 'Ronin',
-    blurb: 'Gunmetal plates over a black suit, gas mask and burning eyes.',
-    credit: '"Sci-FI Warrior Armor" by Vasian-Digital3D (CC BY 4.0)',
-    native: { primary: '#484745', secondary: '#2c2b2b', accent: '#6b4e32' },
-    paint: { primary: '#484745', secondary: '#2c2b2b', accent: '#6b4e32' },
-    zones: { primary: 'Gunmetal plates', secondary: 'Black undersuit and joints', accent: 'Straps, cloth and markings' },
-    luminance: [0.06293, 0.02469, 0.08879],
+  drifter: {
+    id: 'drifter',
+    code: 'df',
+    name: 'Drifter',
+    blurb: 'Olive field jacket, tan chest rig, balaclava and a radio headset.',
+    credit: 'Microsoft Rocketbox (MIT)',
+    native: { primary: '#504f35', secondary: '#6b5a40', accent: '#3f3d39' },
+    zones: { primary: 'Jacket', secondary: 'Chest rig and pouches', accent: 'Cargo trousers' },
+    luminance: [0.07604, 0.10814, 0.04638],
   },
-  sentinel: {
-    id: 'sentinel',
-    code: 'sn',
-    name: 'Sentinel',
-    blurb: 'White hard shell over a dark suit, teal helmet and gloves, one big eye.',
-    credit: '"Security Cyborg" by fletcherkinnear (CC BY 4.0)',
-    native: { primary: '#8c8c8c', secondary: '#007684', accent: '#363331' },
-    // the artist's undersuit is a rusty brown, graphite sits better under the white shell
-    paint: { primary: '#8c8c8c', secondary: '#007684', accent: '#2b2e33' },
-    zones: { primary: 'White shell', secondary: 'Helmet and gloves', accent: 'Undersuit' },
-    luminance: [0.2634, 0.14483, 0.03356],
+  warden: {
+    id: 'warden',
+    code: 'wd',
+    name: 'Warden',
+    blurb: 'Navy fatigues, plate carrier with pouches, ballistic helmet and goggles.',
+    credit: 'Microsoft Rocketbox (MIT)',
+    native: { primary: '#2e3745', secondary: '#292e36', accent: '#38414a' },
+    zones: { primary: 'Uniform', secondary: 'Plate carrier and pouches', accent: 'Helmet' },
+    luminance: [0.03707, 0.02679, 0.05067],
   },
 };
 

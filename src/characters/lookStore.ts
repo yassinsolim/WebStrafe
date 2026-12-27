@@ -28,7 +28,7 @@ function storage(): StorageLike | null {
   }
 }
 
-function read(store: StorageLike | null): StoredCharacter {
+function read(store: StorageLike | null, team: PlayerModel = 'terrorist'): StoredCharacter {
   let parsed: unknown = null;
   try {
     const raw = store?.getItem(LOOK_STORAGE_KEY);
@@ -39,7 +39,7 @@ function read(store: StorageLike | null): StoredCharacter {
   const src = (parsed && typeof parsed === 'object' ? parsed : {}) as Record<string, unknown>;
   return {
     v: 1,
-    look: src.look && typeof src.look === 'object' ? sanitizeLook(src.look) : undefined,
+    look: src.look && typeof src.look === 'object' ? sanitizeLook(src.look, defaultLook(team)) : undefined,
     saved: sanitizeSaved(src.saved),
   };
 }
@@ -68,8 +68,7 @@ function sanitizeSaved(value: unknown): SavedLook[] {
 
 /** the player's look, or the team default when nothing (valid) is stored */
 export function loadLook(team: PlayerModel = 'terrorist', store: StorageLike | null = storage()): CharacterLook {
-  const stored = read(store).look;
-  return stored ? sanitizeLook(stored, defaultLook(team)) : defaultLook(team);
+  return read(store, team).look ?? defaultLook(team);
 }
 
 /** whether the player ever saved a look (the menu uses team defaults until then) */

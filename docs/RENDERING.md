@@ -132,11 +132,17 @@ the single biggest cost (about 3 ms for 4x).
   stacked additive quads. Tracers fly at 950 m/s (Deagle) and 1500 m/s (AWP),
   with at least 14 ms on screen, so even a wall at point blank shows a streak.
   The AWP gets a thicker, brighter core and a short heat wake.
-- Muzzle flashes are star sprites in the viewmodel layer, plus a point light on
-  the viewmodel.
+- Muzzle flashes are star sprites in the viewmodel layer that follow the muzzle
+  socket, plus a point light on the viewmodel. `MuzzleLight.ts` is a second warm
+  light in the world, so the walls and floor near a shot light up with it.
+- Spent cases come from `ShellCasings.ts`: instanced meshes, thrown from the
+  ejection port on the clip's `eject` event (when the AWP bolt is back, right
+  after a Deagle shot). Each arc is traced against the map when it starts.
 - Impacts are GPU instanced particle bursts per surface kind (sparks, dust,
   chips, blood, smoke). Gravity, drag and stretch run in the vertex shader, so
   each burst only needs its age uniform set per frame.
+- Tracers, flashes and bursts go back to a pool (`EffectPool.ts`) when they
+  expire, so sustained fire reuses their meshes and materials.
 - Decals are multiply blended quads with a texture per surface, so they take
   the exact light of the wall under them.
 - `src/world/SurfaceProbe.ts` finds the surface kind, point and normal at a hit

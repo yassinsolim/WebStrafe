@@ -206,12 +206,13 @@ presentation and audio path.
   is bounded to 250 ms and matches the renderer's 71 ms presentation delay, so a
   shot through a visibly moving player is judged against the position shown.
 - Local and observed remote shots create weapon-specific muzzle, short tracer,
-  and resolved world-impact effects. Every Three.js object has a bounded lifetime
-  and is disposed on expiry, weapon switching, local death, or respawn.
+  and resolved world-impact effects. Every effect has a bounded lifetime and goes
+  back to its pool on expiry, weapon switching, local death, or respawn.
 - Deagle and AWP viewmodels share the established camera-space renderer but use
   separate restrained bob, sway, recoil, and reload profiles. Switching to the
   knife clears firearm impulses before restoring the unchanged knife profile.
-- Firearm and hit-confirmation sounds are generated with project-owned Web Audio.
+- Firearm, bolt, slide and hit-confirmation sounds are CC0 recordings with
+  procedural fallbacks (`src/audio/Foley.ts`, `public/audio/README.md`).
   Reload cues align to authored magazine release/drop, insertion, seating, and
   slide/bolt phases and are cancelled on weapon switches. Context creation/resume
   is tied to browser interaction and unavailable or blocked audio is surfaced

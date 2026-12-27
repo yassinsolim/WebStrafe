@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -29,9 +29,11 @@ describe('credits registry', () => {
 
   it('covers every recorded sample in public/audio', () => {
     const credited = new Set(CREDITS.flatMap((entry) => entry.files ?? []));
-    for (const file of ['deagle_shot.mp3', 'awp_shot.mp3', 'deagle_reload.mp3', 'awp_reload.mp3']) {
-      expect(credited.has(`public/audio/${file}`), file).toBe(true);
-    }
+    const recordings = readdirSync(path.join(root, 'public/audio'), { recursive: true, encoding: 'utf8' })
+      .filter((file) => file.endsWith('.mp3'))
+      .map((file) => `public/audio/${file.replaceAll('\\', '/')}`);
+    expect(recordings.length).toBeGreaterThan(50);
+    expect(recordings.filter((file) => !credited.has(file))).toEqual([]);
   });
 
   it('keeps em dashes out of the copy', () => {

@@ -30,7 +30,9 @@ import { runMovementAcceptanceDiagnostics } from '../movement/MovementAcceptance
 import { logMovementAcceptance } from '../movement/MovementTestScene';
 import type { MovementDebugState } from '../movement/types';
 import { KnifeAudio, type KnifeSoundProfile } from '../audio/KnifeAudio';
+import { FoleyPlayer } from '../audio/Foley';
 import { GunAudio, type GunAudioStatus } from '../audio/GunAudio';
+import { WindRush } from '../audio/WindRush';
 import { AttackSoundThrottle } from '../audio/AttackSoundThrottle';
 import { defaultLoadout, loadCosmeticsManifest } from '../cosmetics/manifest';
 import { ViewmodelRenderer } from '../cosmetics/ViewmodelRenderer';
@@ -67,6 +69,8 @@ import {
 import { CombatHud } from '../ui/CombatHud';
 import { planHitConfirmation } from '../ui/HitmarkerFeedback';
 import { CombatEffects } from '../combat/CombatEffects';
+import { MuzzleLight } from '../combat/effects/MuzzleLight';
+import { ShellCasings } from '../combat/effects/ShellCasings';
 import {
   createRemoteShotHandler,
 } from '../combat/FirearmShotFeedback';
@@ -116,7 +120,7 @@ import { runHudDemo } from '../ui/hud/hudDemo';
 import { damageDirection } from '../ui/hud/hudMath';
 import { mapTypeFromId, showsRunTimer } from '../ui/menu/menuInfo';
 import { PlayerCharacter } from '../characters/PlayerCharacter';
-import { BODIES } from '../characters/catalog';
+import { BODIES, SKINS } from '../characters/catalog';
 import { loadCharacterBody, loadCharacterLibrary } from '../characters/CharacterFactory';
 import { devCharacterRows, parseDevCharacters } from '../characters/devCharacters';
 import { setCharacterDetail } from '../characters/ArmorCharacter';
@@ -183,7 +187,10 @@ export class GameApp {
   private readonly remotePlayers = new RemotePlayersRenderer();
   private readonly knifeAudio = new KnifeAudio();
   private readonly remoteKnifeAudio = new KnifeAudio();
-  private readonly gunAudio = new GunAudio();
+  private readonly foley = new FoleyPlayer();
+  private readonly gunAudio = new GunAudio(getAudioEngine(), this.foley);
+  private readonly windRush = new WindRush();
+  private heardZoomLevel = 0;
   private combatAudioStatus: GunAudioStatus | null = null;
   private readonly remoteAttackSound = new AttackSoundThrottle();
   private readonly knownRemoteIds = new Set<string>();
@@ -191,6 +198,8 @@ export class GameApp {
   private readonly combatEnabled = isCombatEnabled();
   private combatHud: CombatHud | null = null;
   private combatEffects: CombatEffects | null = null;
+  private muzzleLight: MuzzleLight | null = null;
+  private shellCasings: ShellCasings | null = null;
   private readonly killFeed = new KillFeed();
   private readonly weapon = new WeaponController('knife');
   private localAlive = true;
@@ -512,14 +521,17 @@ export class GameApp {
       // eslint-disable-next-line no-console
       console.warn(`[GameApp] ${what} failed to load:`, error);
     });
-    const worn = this.playerCharacter?.look.skin ?? 'kit';
+    const worn = this.playerCharacter?.look.skin ?? SKINS[0];
     await optional('character', loadCharacterBody(worn, { detail: false }));
     await Promise.all([this.prefetchSelectedMap(), optional('texture transcoder', preloadTextureTranscoder())]);
     await optional('viewmodel', this.viewmodel.load());
-    for (const body of new Set([worn, ...BODIES])) {
+    // the kit is 9 mb and nobody wears it by default: it loads when someone does
+    for (const body of new Set([worn, ...SKINS])) {
       await optional('player model', this.remotePlayers.prepareBody(body));
     }
     this.knifeAudio.preload();
+    this.foley.preload();
+    this.windRush.preload();
   }
 
   /** has the map in the menu ready (or at least on its way) for play */
@@ -650,10 +662,13 @@ export class GameApp {
     this.pipeline.dispose();
     this.renderer.dispose();
     this.combatEffects?.dispose();
+    this.muzzleLight?.dispose();
+    this.shellCasings?.dispose();
     this.airStreaks.dispose();
     this.combatHud?.dispose();
     this.scopeOverlay?.dispose();
     this.gunAudio.dispose();
+    this.windRush.dispose();
     this.knifeAudio.dispose();
     this.remoteKnifeAudio.dispose();
     this.viewmodelRenderer.clearPresentationTransient();
@@ -1140,6 +1155,7 @@ export class GameApp {
 
     this.collisionWorld.setCollisionFromRoot(map.collisionRoot);
     this.combatEffects?.clearDecals();
+    this.shellCasings?.clear();
     this.surfaceProbe?.dispose();
     this.surfaceProbe = new SurfaceProbe(map.sceneRoot);
 
@@ -1357,13 +1373,18 @@ export class GameApp {
     this.combatHud = new CombatHud(document.body);
     this.combatEffects = new CombatEffects(this.worldScene, this.viewmodel.root, {
       impactEffects: true,
-      getLocalMuzzleWorldPosition: () => this.viewmodel.getMuzzleWorldPosition(this.muzzleScratch),
+      getLocalMuzzleWorldPosition: () => this.viewmodel.getGunSocketPosition('muzzle', this.muzzleScratch),
       getLocalTracerOrigin: () => this.localTracerOrigin(),
       resolveSurface: (point, direction) => this.surfaceProbe?.surfaceAt(point, direction) ?? null,
       lightAt: (point) => this.sunVisibilityAt(point),
-      onLocalMuzzleFlash: (weapon) => this.flashViewmodelLight(weapon),
+      onLocalMuzzleFlash: (weapon, nowMs) => this.flashMuzzleLights(weapon, nowMs),
     });
     this.combatEffects.setQuality(this.quality);
+    this.muzzleLight = new MuzzleLight(this.worldScene);
+    this.muzzleLight.setEnabled(this.quality.level !== 'low');
+    this.shellCasings = new ShellCasings(this.worldScene, this.collisionWorld, {
+      onBounce: (_weapon, point, speed) => this.foley.play('brass', { position: point, volume: Math.min(1, speed / 4) }),
+    });
     this.syncPipelineSize();
     this.scopeOverlay = new ScopeOverlay(this.container);
     this.combatHud.setWeapon(this.weapon.getActive(), this.weapon.getAmmo());
@@ -1648,7 +1669,10 @@ export class GameApp {
       this.worldCamera.fov = fov;
       this.worldCamera.updateProjectionMatrix();
     }
-    this.scopeOverlay?.setZoomLevel(this.combatAim.getZoomLevel());
+    const zoomLevel = this.combatAim.getZoomLevel();
+    if (zoomLevel > this.heardZoomLevel) this.foley.play('scopeIn', { pitch: zoomLevel > 1 ? 1.08 : 1 });
+    this.heardZoomLevel = zoomLevel;
+    this.scopeOverlay?.setZoomLevel(zoomLevel);
     this.scopeOverlay?.setVisible(this.playing && scoped && this.debugCameraMode === 'firstPerson');
     if (scoped !== this.viewmodelHiddenForScope) {
       this.setViewmodelHiddenForScope(scoped);
@@ -1686,7 +1710,7 @@ export class GameApp {
     this.combatAim.setWeapon(id, performance.now());
     this.multiplayer.sendEquip(id);
     // knives and the katana get their own draw sound from the viewmodel clip
-    if (!isMeleeWeapon(id)) this.audio.play('weaponDraw');
+    if (!isMeleeWeapon(id)) this.foley.play('gunDraw');
     this.combatEffects?.clear();
     this.combatHud?.clearTransient();
     this.crosshair.classList.remove('shot-deagle', 'shot-awp');
@@ -1764,7 +1788,10 @@ export class GameApp {
       this.weapon.getAmmo(),
       this.weapon.isReloading(nowMs),
     );
-    this.combatEffects?.update(this.effectsFreezeAtMs === null ? nowMs : Math.min(nowMs, this.effectsFreezeAtMs));
+    const effectsMs = this.effectsFreezeAtMs === null ? nowMs : Math.min(nowMs, this.effectsFreezeAtMs);
+    this.combatEffects?.update(effectsMs);
+    this.muzzleLight?.update(effectsMs);
+    this.shellCasings?.update(nowMs);
     this.combatHud?.update(nowMs);
     this.killFeed.prune(nowMs);
     this.combatHud?.setVisible(this.playing);
@@ -2128,8 +2155,8 @@ export class GameApp {
     const hemi = this.mapEnvironment.getHemisphereLight();
     let environment = this.mapEnvironment.getEnvironmentTexture();
     if (this.loadedMap && this.quality.viewmodelProbe) {
-      // only refresh while the viewmodel is on screen
-      if (this.playing && this.debugCameraMode === 'firstPerson') {
+      // only refresh while the viewmodel is on screen, and never with a muzzle flash in the capture
+      if (this.playing && this.debugCameraMode === 'firstPerson' && !this.muzzleLight?.isLit()) {
         this.viewmodelProbe.update(this.worldScene, this.worldCamera.position, dt);
       }
       environment = this.viewmodelProbe.getTexture() ?? environment;
@@ -2716,16 +2743,19 @@ export class GameApp {
       );
       for (const event of events) {
         if (event.kind === 'footstep') {
-          this.audio.play('footstep', { intensity: event.intensity, variant: event.foot });
+          this.foley.play('footstep', { intensity: event.intensity, variant: event.foot });
         } else if (event.kind === 'jump') {
           jumped = true;
-          this.audio.play('jump');
+          this.foley.play('jump');
         } else {
-          this.audio.play('land', { intensity: event.intensity, volume: event.withJump ? 0.7 : 1 });
+          this.foley.play('land', { intensity: event.intensity, volume: event.withJump ? 0.7 : 1 });
         }
       }
+      const { x, y, z } = debug.velocity;
+      this.windRush.update(Math.hypot(x, y, z), debug.grounded);
     } else {
       this.movementAudio.reset();
+      this.windRush.update(0, true);
     }
 
     this.gameHud.setPlaying(this.playing);
@@ -2843,6 +2873,7 @@ export class GameApp {
         return look !== null;
       },
       teleport: (x: number, y: number, z: number, yawDeg: number) => this.movement.reset(new Vector3(x, y, z), yawDeg),
+      view: (yawDeg: number, pitchDeg: number) => this.movement.setView((yawDeg * Math.PI) / 180, (pitchDeg * Math.PI) / 180),
       launch: (x: number, y: number, z: number) => this.movement.setVelocity(new Vector3(x, y, z)),
       move: (forwardMove: number, sideMove: number, jump = false) => {
         this.qaMove = forwardMove === 0 && sideMove === 0 && !jump ? null : { forwardMove, sideMove, jumpHeld: jump, jumpPressed: jump };
@@ -2928,23 +2959,27 @@ export class GameApp {
     return this.densePreset.preset;
   }
 
-  /**
-   * where a local tracer starts: on the ray from the eye through the muzzle as
-   * the viewmodel draws it (its own fov), about a metre out, so the streak
-   * leaves the barrel on screen
-   */
+  /** where a local tracer starts: about a metre out of the barrel, so the streak leaves it on screen */
   private localTracerOrigin(): Vector3 | null {
-    const muzzle = this.viewmodel.getMuzzleWorldPosition(this.muzzleScratch);
-    if (!muzzle) return null;
+    const muzzle = this.viewmodel.getGunSocketPosition('muzzle', this.muzzleScratch);
+    return muzzle && this.drawnInWorld(muzzle, 0.9);
+  }
+
+  /**
+   * the world point that covers `point` of the viewmodel on screen, `depthM` in
+   * front of the eye. the two cameras have their own fov, so the same position
+   * sits elsewhere on screen in the other one. null when it is off screen
+   */
+  private drawnInWorld(point: Vector3, depthM: number): Vector3 | null {
     const vmCamera = this.viewmodelRenderer.camera;
     vmCamera.updateMatrixWorld();
     this.worldCamera.updateMatrixWorld();
-    const ndc = this.tracerScratch.copy(muzzle).project(vmCamera);
+    const ndc = this.tracerScratch.copy(point).project(vmCamera);
     if (!Number.isFinite(ndc.x + ndc.y) || Math.abs(ndc.x) > 1.2 || Math.abs(ndc.y) > 1.2) return null;
     const eye = this.worldCamera.position;
     const through = ndc.setZ(0.5).unproject(this.worldCamera).sub(eye).normalize();
     const forward = this.worldCamera.getWorldDirection(this.tracerForward);
-    return eye.clone().addScaledVector(through, 0.9 / Math.max(0.3, through.dot(forward)));
+    return eye.clone().addScaledVector(through, depthM / Math.max(0.3, through.dot(forward)));
   }
 
   /** 1 in the sun, 0 in shadow (maps with a sky), for lighting impact dust and smoke */
@@ -2954,10 +2989,36 @@ export class GameApp {
     return this.collisionWorld.raycastGeometry(point, env.sunDirection, 600) ? 0 : 1;
   }
 
-  private flashViewmodelLight(weapon: GunId): void {
-    const muzzle = this.viewmodel.getMuzzleWorldPosition(this.muzzleScratch);
+  /** the shot lights the gloves and receiver, and the walls around the muzzle */
+  private flashMuzzleLights(weapon: GunId, nowMs: number): void {
+    const muzzle = this.viewmodel.getGunSocketPosition('muzzle', this.muzzleScratch);
     if (!muzzle) return;
     this.viewmodelRenderer.flashAt(muzzle, weapon === 'awp' ? 0xffd9a0 : 0xffb870, weapon === 'awp' ? 7 : 5);
+    // half a metre out, so the light stays on this side of a wall the player leans on
+    const lamp = this.drawnInWorld(muzzle, 0.5);
+    if (lamp) this.muzzleLight?.flash(lamp, weapon, nowMs);
+  }
+
+  /** throws the spent case out of the port, to the right of the gun and along with the player */
+  private ejectCasing(): void {
+    const weapon = this.weapon.getActive();
+    if (!this.playing || !this.localAlive || isMeleeWeapon(weapon)) return;
+    const port = this.viewmodel.getGunSocketPosition('eject', this.muzzleScratch);
+    if (!port) return;
+    const eyeToPort = port.distanceTo(this.viewmodelRenderer.camera.position);
+    const from = this.drawnInWorld(port, Math.max(0.2, eyeToPort));
+    if (!from) return;
+    const [rx, ry, rz, , ux, uy, uz] = this.worldCamera.matrixWorld.elements;
+    const right = 1.7 + Math.random() * 0.7;
+    // the scope hides the awp's port, so its case is thrown high enough to clear it
+    const up = (weapon === 'awp' ? 2.3 : 1.2) + Math.random() * 0.6;
+    const back = (weapon === 'awp' ? -0.5 : 0.15) + Math.random() * 0.35;
+    const bore = this.worldCamera.getWorldDirection(this.tracerForward);
+    const velocity = this.tracerScratch.copy(this.movement.getVelocity());
+    velocity.x += rx * right + ux * up - bore.x * back;
+    velocity.y += ry * right + uy * up - bore.y * back;
+    velocity.z += rz * right + uz * up - bore.z * back;
+    this.shellCasings?.eject(weapon, from, velocity, bore, performance.now());
   }
 
   /** picks the preset from the setting (or the gpu on auto) and pushes it everywhere */
@@ -2970,6 +3031,7 @@ export class GameApp {
     this.pipeline.setPreset(this.pipelinePreset(this.renderDensity()));
     this.mapEnvironment.setQuality(next);
     this.combatEffects?.setQuality(next);
+    this.muzzleLight?.setEnabled(next.level !== 'low');
     this.airStreaks.setDensity(next.effectDensity);
     this.viewmodelRenderer.setQuality(next);
     // characters switch to their lighter lods sooner on the lighter presets (a dev ?chardetail wins)
@@ -3162,16 +3224,26 @@ export class GameApp {
   /** sounds for viewmodel clip events GunAudio doesn't already schedule */
   private playViewmodelEvent(name: string): void {
     switch (name) {
-      case 'sound:slide':
-        this.audio.play('deagleSlideRelease');
+      case 'eject':
+        this.ejectCasing();
+        break;
+      case 'sound:slide_back':
+        this.foley.play('slideBack');
+        break;
+      case 'sound:slide_forward':
+        this.foley.play('slideForward');
+        break;
+      case 'sound:bolt_up':
+        this.foley.play('boltUp');
         break;
       case 'sound:bolt_back':
-        this.audio.play('awpBoltUp');
-        this.audio.play('awpBoltBack', { volume: 0.9 });
+        this.foley.play('boltBack');
         break;
       case 'sound:bolt_forward':
-        this.audio.play('awpBoltForward');
-        this.audio.play('awpBoltDown', { volume: 0.8 });
+        this.foley.play('boltForward');
+        break;
+      case 'sound:bolt_down':
+        this.foley.play('boltDown');
         break;
       case 'sound:knife_draw':
         this.knifeAudio.playHandling('knifeDeploy', this.viewmodel.getKnife());

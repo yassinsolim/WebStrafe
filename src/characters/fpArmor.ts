@@ -1,6 +1,5 @@
 import { BufferAttribute, type Mesh, MeshStandardMaterial, type Object3D, type Texture } from 'three';
 import { ArmorMaterial } from './armorMaterial';
-import type { SkinId } from './catalog';
 import { MATERIAL_SLOTS, type MaterialSlot } from './library';
 import { defaultLook, type CharacterLook } from './look';
 import type { PlayerModel } from '../network/types';
@@ -71,11 +70,6 @@ export class FirstPersonArmor {
     const look = this.look;
     for (const part of this.parts) part.mesh.visible = part.set === 'core' || part.set === look.arms;
     if (this.watch) this.watch.visible = look.watch;
-  }
-
-  /** the skin whose arms are showing, null when using the dedicated tactical arms rig */
-  shownSkin(): SkinId | null {
-    return null;
   }
 
   /** the arms parts showing now (tests, tooling) */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { KNIVES } from '../../combat/knives';
-import { applyEase, retime, sampleKeys, seqWeights, type SeqKey, type SeqWeights } from '../clips';
+import { AWP_BOLT_CYCLE } from '../../audio/GunAudio';
+import { applyEase, retime, sampleKeys, seqWeights, type Clip, type SeqKey, type SeqWeights } from '../clips';
 import { AWP_CLIPS, DEAGLE_CLIPS } from '../viewmodelClips';
 import { knifeAttackContactTime, knifeClip, knifeDrawStyle, knifeInspectCount, knifeInspectStyle } from '../knifeClips';
 import { KNIFE_ATTACK_FITS } from '../knifeAttackFits';
@@ -99,6 +100,34 @@ describe('viewmodel clips', () => {
     expect(sampleKeys(fire.tracks.boltLift, end)).toBe(0);
     expect(sampleKeys(fire.tracks.rightOnBolt, end)).toBe(0);
     expect(Math.max(...fire.tracks.boltBack.map((k) => k[1]))).toBe(1);
+  });
+
+  it('throws the case while the action is open', () => {
+    const ejectTime = (events: Clip['events']) => events!.find(([, name]) => name === 'eject')![0];
+    expect(sampleKeys(AWP_CLIPS.fire.tracks.boltBack, ejectTime(AWP_CLIPS.fire.events))).toBe(1);
+    expect(sampleKeys(DEAGLE_CLIPS.fire.tracks.slide, ejectTime(DEAGLE_CLIPS.fire.events))).toBeGreaterThan(0.9);
+  });
+
+  it('plays each bolt sound while that part of the bolt moves', () => {
+    const cycles: Array<[string, Clip, Record<string, number>]> = [
+      ['fire', AWP_CLIPS.fire, Object.fromEntries(AWP_BOLT_CYCLE.map((step) => [step.sound, step.delaySec]))],
+      ...(['draw', 'reload'] as const).map((name): [string, Clip, Record<string, number>] => {
+        const at = Object.fromEntries(AWP_CLIPS[name].events!.map(([time, event]) => [event, time]));
+        return [name, AWP_CLIPS[name], {
+          boltUp: at['sound:bolt_up'], boltBack: at['sound:bolt_back'], boltForward: at['sound:bolt_forward'], boltDown: at['sound:bolt_down'],
+        }];
+      }),
+    ];
+    for (const [name, clip, cues] of cycles) {
+      // [rest, open start, open end, close start, close end]
+      const [, liftFrom, liftTo, dropFrom, dropTo] = clip.tracks.boltLift.map(([time]) => time);
+      const [, backFrom, backTo, forwardFrom, forwardTo] = clip.tracks.boltBack.map(([time]) => time);
+      const moves = { boltUp: [liftFrom, liftTo], boltBack: [backFrom, backTo], boltForward: [forwardFrom, forwardTo], boltDown: [dropFrom, dropTo] };
+      for (const [cue, [from, to]] of Object.entries(moves)) {
+        expect(cues[cue], `${name} ${cue}`).toBeGreaterThanOrEqual(from - 0.025);
+        expect(cues[cue], `${name} ${cue}`).toBeLessThan(to);
+      }
+    }
   });
 
   it('gives every knife a draw, an inspect and attacks that end at rest', () => {

@@ -108,8 +108,8 @@ the map by about 15 s when Play is pressed before anything else has arrived.
   hand and the last one put away stay loaded.
 - **Shaders compile behind the loading screen** (`renderer.compileAsync` on the
   world and the viewmodel). Warm-up retains independent material references so
-  disposing a temporary character does not discard its compiled programs. Kit,
-  Ronin and Sentinel are covered, and Auto prepares the Low world, viewmodel and
+  disposing a temporary character does not discard its compiled programs. Both
+  operators are covered (the kit compiles when someone wears it), and Auto prepares the Low world, viewmodel and
   composite variants before play. Retained warm-up materials are released on
   the next map load or disposal.
 - Per preset (`src/render/quality.ts`, table in `docs/RENDERING.md`):

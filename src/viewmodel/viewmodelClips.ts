@@ -22,7 +22,7 @@ export const DEAGLE_CLIPS: Readonly<Record<GunClipName, Clip>> = {
       hammer: [[0, 0], [0.5, 0], [0.52, -0.3], [0.62, 0]],
       leftAttach: [[0, 0], [0.24, 0], [0.5, 1, 'out']],
     },
-    events: [[0.5, 'sound:slide']],
+    events: [[0.45, 'sound:slide_back'], [0.58, 'sound:slide_forward']],
   },
   fire: {
     duration: 0.22,
@@ -48,7 +48,7 @@ export const DEAGLE_CLIPS: Readonly<Record<GunClipName, Clip>> = {
       leftOnMag: [[0, 0], [1.25, 0], [1.5, 1, 'inOut'], [2.2, 1], [2.45, 0, 'inOut']],
       slide: [[0, 0], [2.45, 0], [2.5, 1, 'out'], [2.62, 0, 'in']],
     },
-    events: [[0.55, 'sound:mag_out'], [2.15, 'sound:mag_in'], [2.52, 'sound:slide']],
+    events: [[0.55, 'sound:mag_out'], [2.15, 'sound:mag_in'], [2.45, 'sound:slide_back'], [2.6, 'sound:slide_forward']],
   },
   inspect: {
     duration: 3.4,
@@ -77,7 +77,7 @@ export const AWP_CLIPS: Readonly<Record<GunClipName, Clip>> = {
       boltLift: [[0, 0], [0.76, 0], [0.82, 1, 'out'], [0.96, 1], [1.02, 0, 'in']],
       boltBack: [[0, 0], [0.82, 0], [0.87, 0.5, 'out'], [0.91, 0.5], [0.96, 0, 'in']],
     },
-    events: [[0.85, 'sound:bolt_back'], [0.97, 'sound:bolt_forward']],
+    events: [[0.77, 'sound:bolt_up'], [0.8, 'sound:bolt_back'], [0.91, 'sound:bolt_forward'], [0.97, 'sound:bolt_down']],
   },
   fire: {
     // bolt timing lines up with GunAudio's scheduled bolt sounds
@@ -107,7 +107,10 @@ export const AWP_CLIPS: Readonly<Record<GunClipName, Clip>> = {
       boltLift: [[0, 0], [2.5, 0], [2.58, 1, 'out'], [2.95, 1], [3.03, 0, 'in']],
       boltBack: [[0, 0], [2.58, 0], [2.68, 1, 'out'], [2.78, 1], [2.9, 0, 'in']],
     },
-    events: [[0.5, 'sound:mag_out'], [2.1, 'sound:mag_in'], [2.66, 'sound:bolt_back'], [2.9, 'sound:bolt_forward']],
+    events: [
+      [0.5, 'sound:mag_out'], [2.1, 'sound:mag_in'],
+      [2.51, 'sound:bolt_up'], [2.58, 'sound:bolt_back'], [2.85, 'sound:bolt_forward'], [2.96, 'sound:bolt_down'],
+    ],
   },
   inspect: {
     duration: 4.0,

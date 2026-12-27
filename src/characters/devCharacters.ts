@@ -89,7 +89,7 @@ export function maxLook(library: CharacterLibrary | null): CharacterLook {
 function cosmeticsFor(mode: string, index: number, library: CharacterLibrary | null): string {
   if (mode === 'max') return encodeLook(maxLook(library));
   if (mode === 'random') return encodeLook(randomLook(index * 7919 + 13));
-  if (mode === 'bots') return encodeLook(lookForBot(`bot:${index}`));
+  if (mode === 'bots') return encodeLook(lookForBot(`bot:${index}`, index % 2 ? 'counterterrorist' : 'terrorist'));
   if (/^[12]\./.test(mode)) {
     // a comma list of wire looks, repeated
     const wires = mode.split(',');

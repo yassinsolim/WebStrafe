@@ -139,9 +139,9 @@ describe.each([...SKINS])('skin %s', (id) => {
   });
 
   it('stays inside the download budget', () => {
-    const files = [`${id}.glb`, `${id}_arms.glb`, ...['color', 'normal', 'data', 'mask'].map((t) => `${id}_${t}.webp`)];
+    const files = [`${id}.glb`, ...['color', 'normal', 'data', 'mask'].map((t) => `${id}_${t}.webp`)];
     const total = files.reduce((sum, f) => sum + statSync(path.join(DIR, f)).size, 0);
-    expect(total).toBeLessThan(3 * MB);
+    expect(total).toBeLessThan(2.5 * MB);
   });
 });
 
