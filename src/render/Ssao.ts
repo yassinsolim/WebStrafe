@@ -26,7 +26,6 @@ void main() {
 // alchemy ao (mcguire et al. 2011) on a vogel spiral, normals rebuilt from the
 // depth buffer, so there is no extra geometry pass. runs at half resolution.
 const AO_FRAGMENT = /* glsl */ `
-#define SAMPLES 12
 uniform sampler2D tDepth;
 uniform mat4 invProjection;
 uniform vec4 projScale;
@@ -100,7 +99,9 @@ void main() {
 }
 `;
 
-// depth aware 9 tap blur, run once horizontally and once vertically
+// depth aware 9 tap blur. across at half resolution, then down at full resolution:
+// the last pass weighs by the depth of the very pixel it fills, so an edge keeps
+// its own ao instead of a halo from what is behind it
 const BLUR_FRAGMENT = /* glsl */ `
 uniform sampler2D tAo;
 uniform sampler2D tDepth;
@@ -121,7 +122,7 @@ void main() {
   for (int i = -4; i <= 4; i++) {
     vec2 uv = vUv + direction * float(i);
     float d = linearDepth(uv);
-    float w = exp(-float(i * i) * 0.12) * max(0.0, 1.0 - abs(d - center) / (center * 0.05 + 0.02));
+    float w = exp(-float(i * i) * 0.12) * max(0.0, 1.0 - abs(d - center) / (center * 0.03 + 0.02));
     total += texture2D(tAo, uv).r * w;
     weight += w;
   }
@@ -135,13 +136,17 @@ export interface SsaoOptions {
   intensity?: number;
 }
 
+export const DEFAULT_AO_SAMPLES = 12;
+
 /**
  * screen space ao for the world pass, from the resolved depth of the scene
  * target. RenderPipeline applies it in the composite, never on the viewmodel.
  */
 export class Ssao {
+  /** half resolution, before and after the blur across */
   private readonly aoTarget: WebGLRenderTarget;
   private readonly blurTarget: WebGLRenderTarget;
+  private readonly fullTarget: WebGLRenderTarget;
   private readonly aoMaterial: ShaderMaterial;
   private readonly blurMaterial: ShaderMaterial;
   private readonly quad = new FullScreenQuad();
@@ -161,8 +166,10 @@ export class Ssao {
     };
     this.aoTarget = new WebGLRenderTarget(1, 1, targetOptions);
     this.blurTarget = new WebGLRenderTarget(1, 1, targetOptions);
+    this.fullTarget = new WebGLRenderTarget(1, 1, targetOptions);
     this.aoMaterial = new ShaderMaterial({
       name: 'SsaoAlchemy',
+      defines: { SAMPLES: DEFAULT_AO_SAMPLES },
       vertexShader: VERTEX,
       fragmentShader: AO_FRAGMENT,
       uniforms: {
@@ -197,17 +204,24 @@ export class Ssao {
     });
   }
 
+  setSamples(samples: number): void {
+    if (this.aoMaterial.defines.SAMPLES === samples) return;
+    this.aoMaterial.defines.SAMPLES = samples;
+    this.aoMaterial.needsUpdate = true;
+  }
+
   setSize(width: number, height: number): void {
     const w = Math.max(1, Math.floor(width / 2));
     const h = Math.max(1, Math.floor(height / 2));
     this.aoTarget.setSize(w, h);
     this.blurTarget.setSize(w, h);
+    this.fullTarget.setSize(width, height);
   }
 
   /**
-   * computes ao from the world `depth` (before the viewmodel pass) at half
-   * resolution. the composite multiplies it in and skips viewmodel pixels, so
-   * the msaa scene target never needs an extra pass and resolve for it.
+   * computes ao from the world `depth` (before the viewmodel pass). the composite
+   * multiplies it in and skips viewmodel pixels, so the msaa scene target never
+   * needs an extra pass and resolve for it.
    */
   compute(renderer: WebGLRenderer, depth: DepthTexture, camera: PerspectiveCamera, fullWidth: number, fullHeight: number): Texture {
     const w = this.aoTarget.width;
@@ -236,14 +250,15 @@ export class Ssao {
     this.quad.render(renderer);
     blur.tAo.value = this.blurTarget.texture;
     (blur.direction.value as Vector2).set(0, 1 / h);
-    renderer.setRenderTarget(this.aoTarget);
+    renderer.setRenderTarget(this.fullTarget);
     this.quad.render(renderer);
-    return this.aoTarget.texture;
+    return this.fullTarget.texture;
   }
 
   dispose(): void {
     this.aoTarget.dispose();
     this.blurTarget.dispose();
+    this.fullTarget.dispose();
     this.aoMaterial.dispose();
     this.blurMaterial.dispose();
     this.quad.dispose();

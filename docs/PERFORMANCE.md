@@ -1,6 +1,6 @@
 # Performance
 
-The polish pass adds real-time lighting, bloom, AO, a viewmodel probe, particles
+The polish pass adds real-time lighting, bloom, AO, moving water, particles
 and higher detail weapons, so performance is a requirement, not an afterthought.
 This page lists the budgets, how each preset scales and the measured numbers.
 
@@ -24,10 +24,12 @@ five times over the triangle budget (72k and 206k before they were rebuilt and
 dressed). Distant trees and the land mesh are the largest group, the first place
 to cut if a GPU run misses the frame time budget.
 
-The viewmodel probe comes on top while the player moves: it draws one 32 px view of
-the world per frame. Falling over Cascade on Balanced the median frame has 176
-calls and 1.2M triangles, so a surf run is over the draw call limit too. A respawn
-captures all six sides in one frame, up to 434 calls.
+On maps with a light grid (`probes.bin`: Ochre Cut and Cascade) the viewmodel
+takes its light from that grid, so its reflection probe is captured once per map
+load instead of one side per frame and all six on a respawn. In flight over
+Cascade the most expensive frame went from 738 draw calls and 4.46M triangles to
+160 and 0.75M. Maps without a grid still pay for one 32 px view of the world per
+frame while the player moves.
 
 Every texture ships as KTX2 (ETC1S, UASTC for the Deagle's normal map), made
 by `tools/assets/ktx2-textures.ts`. They transcode to ASTC, BC7 or ETC2 on the
@@ -87,6 +89,11 @@ at `c6372de`). Runs differed by less than 0.3 s before and 0.6 s after:
 At 1.6 Mbps a map opened at once is playable after 13.3 s. The arms can follow
 the map by about 15 s when Play is pressed before anything else has arrived.
 
+The light, water and post pass did not change this. On the same link in a headed
+browser on 27 December 2026, timed from opening the page with Play pressed at
+once until the loading screen has faded out, Prismline took 15.1 to 15.7 s (15.1 s
+at `62494bb`) and Cascade, about 14 MB of map files, 82 s (82 s at `62494bb`).
+
 ## Scaling
 
 - **Auto starts on Balanced**, or Low on software GL, phone GPUs and old Intel
@@ -115,7 +122,7 @@ the map by about 15 s when Play is pressed before anything else has arrived.
 - Per preset (`src/render/quality.ts`, table in `docs/RENDERING.md`):
   - anti-aliasing: FXAA on Low and Balanced, 4x MSAA on High (FXAA on Retina),
     8x on Ultra (4x on Retina);
-  - AO on High and Ultra;
+  - AO on High (12 samples) and Ultra (20);
   - bloom off, then 4 mips, then 6;
   - one sun shadow cascade: off, 1024, 2048, 4096;
   - particle density 0.4, 0.75 and 1;
@@ -123,9 +130,64 @@ the map by about 15 s when Play is pressed before anything else has arrived.
   - generated normal maps: none, 512, 1024, 2048;
   - anisotropic filtering 2x, 4x, 8x, 16x;
   - pixel ratio cap 1, 1.25 and 2;
-  - the viewmodel probe is off on Low.
+  - water: two scrolling wave layers and sky reflections on Low, depth colour and
+    foam from Balanced, a third layer of fine waves from High;
+  - the moving viewmodel probe of maps without a light grid is off on Low.
 
 ## Measured
+
+### RTX 5080, 1920x1080, headed Chromium, D3D11, adaptive off
+
+27 December 2026, `tools/qa/gpu-bench.mjs` on the built `dist`, WebGL2 through
+`ANGLE (NVIDIA GeForce RTX 5080, Direct3D11)`. Every value is the median of three
+runs. An idle local language model kept about 12 GB of the card's memory. The
+Ochre Cut scene fires the AWP at four bots; the Cascade flight surfs through the
+air at speed. No run logged a console or page error.
+
+With vsync on a 60 Hz display (5 s windows), as a player sees it:
+
+| scene | fps | p50 | p95 | p99 | GPU p50 / p95 |
+|---|---|---|---|---|---|
+| Menu, Warden | 60.0 | 16.6 ms | 17.1 ms | 17.1 ms | 0.04 / 0.06 ms |
+| Menu, Drifter | 60.0 | 16.6 ms | 17.1 ms | 17.1 ms | 0.04 / 0.06 ms |
+| Ochre Cut combat, High | 60.0 | 16.6 ms | 17.1 ms | 17.1 ms | 0.91 / 4.83 ms |
+| Cascade spawn, High | 60.0 | 16.6 ms | 17.1 ms | 17.1 ms | 0.88 / 4.84 ms |
+| Cascade flight, High | 60.0 | 16.6 ms | 17.1 ms | 17.1 ms | 0.83 / 4.94 ms |
+| Ochre Cut combat, Balanced | 60.0 | 16.6 ms | 17.1 ms | 17.1 ms | 0.45 / 4.43 ms |
+| Cascade spawn, Balanced | 60.0 | 16.6 ms | 17.1 ms | 17.1 ms | 0.43 / 4.19 ms |
+| Cascade flight, Balanced | 60.0 | 16.6 ms | 17.1 ms | 17.1 ms | 0.45 / 4.33 ms |
+
+Of the 24 runs one had one frame over 17.7 ms (Cascade flight, High, 59.8 fps).
+The higher GPU times here than without vsync are probably the card clocking down
+between frames: in one run of each High scene the median was about 4 ms too.
+
+Without vsync (8 s windows), which shows the headroom; most of these frames are
+never presented:
+
+| scene | fps | p50 / p95 / p99 | GPU p50 / p95 | draw calls, median / max | triangles, median / max |
+|---|---|---|---|---|---|
+| Ochre Cut combat, High | 833 | 1.2 / 1.6 / 1.8 ms | 0.93 / 1.49 ms | 155 / 170 | 649k / 684k |
+| before | 862 | 1.1 / 1.5 / 1.8 ms | 0.89 / 1.52 ms | 153 / 709 | 650k / 3.62M |
+| Cascade spawn, High | 662 | 1.5 / 1.8 / 2.0 ms | 1.07 / 1.51 ms | 167 / 167 | 803k / 803k |
+| before | 675 | 1.4 / 1.8 / 2.1 ms | 1.04 / 1.54 ms | 167 / 297 | 803k / 1.52M |
+| Cascade flight, High | 725 | 1.3 / 1.7 / 2.0 ms | 1.05 / 1.47 ms | 159 / 160 | 746k / 746k |
+| before | 666 | 1.4 / 2.0 / 2.3 ms | 1.06 / 1.96 ms | 160 / 738 | 746k / 4.46M |
+| Ochre Cut combat, Balanced | 869 | 1.1 / 1.5 / 1.8 ms | 0.66 / 1.06 ms | 147 / 166 | 635k / 654k |
+| before | 882 | 1.1 / 1.5 / 1.8 ms | 0.62 / 1.11 ms | 146 / 702 | 635k / 3.61M |
+| Cascade spawn, Balanced | 671 | 1.4 / 1.8 / 2.1 ms | 0.75 / 1.18 ms | 160 / 160 | 771k / 771k |
+| before | 692 | 1.4 / 1.8 / 2.0 ms | 0.74 / 1.19 ms | 159 / 288 | 771k / 1.47M |
+| Cascade flight, Balanced | 733 | 1.3 / 1.7 / 2.0 ms | 0.77 / 1.22 ms | 152 / 153 | 746k / 746k |
+| before | 695 | 1.4 / 1.9 / 2.2 ms | 0.80 / 1.78 ms | 152 / 724 | 746k / 4.46M |
+
+"Before" is `62494bb`. The pass costs up to 4% of the frame rate where the camera
+stands still; flight is 5 to 9% faster, most likely because the per-frame probe
+is gone. The menu draws 9 calls and 27k (Warden) or 23k (Drifter) triangles. It is
+capped at about 118 fps, and with vsync off Chromium waits for its own 60 Hz tick
+after each skipped frame, so it reads 54 fps there; that figure says nothing
+about its cost.
+
+These are numbers of a fast desktop card. They do not show that a laptop holds
+60 fps.
 
 ### M5 GPU, 2560x1440, headed Chromium, vsync off, adaptive off
 
@@ -142,7 +204,7 @@ before this branch.
 Values are median fps / 1% low fps (the mean of the slowest 1% of frames).
 The Ochre Cut and Emberdrift rows were measured before those maps were rebuilt
 with photo textures, architecture and distant scenery (26 December 2026). The
-rebuilt maps have not been measured on a GPU yet.
+rebuilt maps have not been measured on the M5 yet.
 Balanced was the default. A second run while other agents were rendering on
 the same machine came in 10 to 50% lower across the board (v2 included), so
 treat these as best case on an idle M5.
@@ -195,10 +257,14 @@ covers the rest. Run `tools/shots/fps.mjs` on a real laptop to confirm.
 
 ```bash
 export PLAYWRIGHT_MODULE=<playwright index.mjs> CHROME=<chrome for testing>
+# frame times, GPU time, draw calls and triangles, needs a build with the hooks and combat
+VITE_DEV_TOOLS=true VITE_ENABLE_COMBAT=true npm run build
+node tools/qa/gpu-bench.mjs http://127.0.0.1:<port> --runs 3 --out bench.json
+node tools/qa/gpu-bench.mjs http://127.0.0.1:<port> --runs 3 --seconds 5 --vsync --out vsync.json
 # M5, per preset (dev server on the lan ip, chromium can't reach 127.0.0.1 here)
 node tools/shots/perf.mjs http://<lan-ip>:<port> out.json "shot=aim_ochrecut&weapon=deagle&perf=8&adaptive=0&quality=medium=ochre_balanced"
 # worst-case proxy
 SOFTWARE=1 CPU_THROTTLE=4 WIDTH=1280 HEIGHT=720 SECONDS=8 node tools/shots/fps.mjs http://<lan-ip>:<port> out.json "shot=aim_ochrecut&weapon=deagle&adaptive=0&quality=low=ochre_low"
 ```
 
-Results from this pass are in `tools/perf/results-polish-*.json`.
+The M5 and software GL results are in `tools/perf/results-polish-*.json`.

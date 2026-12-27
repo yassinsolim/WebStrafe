@@ -33,6 +33,8 @@ uniform float firstPass;
 varying vec2 vUv;
 
 vec3 prefilter(vec3 c) {
+  // one broken pixel must not spread over the screen
+  c = clamp(c, 0.0, 60000.0);
   float bright = max(c.r, max(c.g, c.b));
   float soft = clamp(bright - threshold + knee, 0.0, 2.0 * knee);
   soft = soft * soft / (4.0 * knee + 1e-4);

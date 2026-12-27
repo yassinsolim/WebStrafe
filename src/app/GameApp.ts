@@ -52,6 +52,7 @@ import { EFFECTS_LAYER } from '../render/layers';
 import { holdBackgroundDownloads } from '../assets/download';
 import { configureTextureTranscoder, preloadTextureTranscoder } from '../assets/gltfLoader';
 import { ViewmodelProbe } from '../render/ViewmodelProbe';
+import { ProbeLight } from '../world/probeLight';
 import type { LoadoutSelection } from '../cosmetics/types';
 import { HUD } from '../ui/HUD';
 import { LoadingScreen } from '../ui/LoadingScreen';
@@ -169,6 +170,7 @@ export class GameApp {
   private readonly renderer: WebGLRenderer;
   private readonly pipeline: RenderPipeline;
   private readonly viewmodelProbe: ViewmodelProbe;
+  private readonly eyeLight = new ProbeLight();
   private quality: QualityPreset;
   /** auto's high pick couldn't hold its frame rate this session, auto means balanced now */
   private autoFallback: QualityLevel | null = null;
@@ -1115,6 +1117,7 @@ export class GameApp {
           hemiSky: env.hemiSky,
           hemiGround: env.hemiGround,
           hemiIntensity: env.hemiIntensity,
+          bounce: null,
         });
         try {
           this.mapEnvironment.setQuality(fallback);
@@ -1151,6 +1154,9 @@ export class GameApp {
     // sky, fog, grade, lights and lightmaps from meta.environment (or the old defaults)
     this.mapEnvironment.apply(map);
     this.viewmodelProbe.reset();
+    this.eyeLight.reset();
+    this.remotePlayers.lightField = map.probes ?? null;
+    this.playerCharacter?.setLightField(map.probes ?? null);
     this.pipeline.setGrade(this.mapEnvironment.getGrade(), this.mapEnvironment.getResolved().sunDirection);
 
     this.collisionWorld.setCollisionFromRoot(map.collisionRoot);
@@ -2138,9 +2144,10 @@ export class GameApp {
   }
 
   /**
-   * the gun and arms take the world's light: a probe of the world around the
-   * eye (the sky capture on low), sun direction and color, and a sun ray from
-   * the eye so standing in a shadow darkens them
+   * the gun and arms take the world's light: the baked light grid at the eye with
+   * one capture of the spawn to reflect, on maps without a grid a live probe of the
+   * world (the sky capture on low), sun direction and color, and a sun ray from the
+   * eye so a shadow darkens them
    */
   private syncViewmodelLighting(dt: number): void {
     const env = this.mapEnvironment.getResolved();
@@ -2154,13 +2161,16 @@ export class GameApp {
     this.viewmodelSunVisibility += (target - this.viewmodelSunVisibility) * (1 - Math.exp(-dt / 0.12));
     const hemi = this.mapEnvironment.getHemisphereLight();
     let environment = this.mapEnvironment.getEnvironmentTexture();
-    if (this.loadedMap && this.quality.viewmodelProbe) {
+    const field = this.loadedMap?.probes;
+    if (this.loadedMap && (field || this.quality.viewmodelProbe)) {
       // only refresh while the viewmodel is on screen, and never with a muzzle flash in the capture
       if (this.playing && this.debugCameraMode === 'firstPerson' && !this.muzzleLight?.isLit()) {
-        this.viewmodelProbe.update(this.worldScene, this.worldCamera.position, dt);
+        if (field) this.viewmodelProbe.captureOnce(this.worldScene, this.worldCamera.position);
+        else this.viewmodelProbe.update(this.worldScene, this.worldCamera.position, dt);
       }
       environment = this.viewmodelProbe.getTexture() ?? environment;
     }
+    const captured = this.viewmodelProbe.getLight();
     this.viewmodelRenderer.syncWorldLighting({
       environment,
       environmentIntensity: env.envIntensity,
@@ -2171,6 +2181,7 @@ export class GameApp {
       hemiSky: hemi.color,
       hemiGround: hemi.groundColor,
       hemiIntensity: hemi.visible ? hemi.intensity : 0,
+      bounce: field && captured ? { light: this.eyeLight.follow(field, this.worldCamera.position, dt), captured } : null,
     });
   }
 

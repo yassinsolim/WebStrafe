@@ -104,6 +104,8 @@ export interface MapEnvironmentConfig {
     bloomThreshold?: number;
     /** light shafts around the sun, 0 (default) = off */
     shafts?: number;
+    /** warm light and cool shadows from the film lut, 0 (default) = off, 1 = full */
+    look?: number;
   };
   /** distance haze that glows towards the sun, on top of `fog` */
   haze?: {

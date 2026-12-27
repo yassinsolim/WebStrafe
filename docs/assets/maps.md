@@ -143,7 +143,7 @@ can not move a jump or change a collision hull.
   Materials named `water_lake`, `water_fall` and `lava_fall` get the shaders in
   `src/render/waterMaterials.ts`; `vista*` materials are unlit and only take haze.
 - **Grade.** `meta.environment.grade` (exposure, contrast, saturation,
-  temperature, tint, vignette, bloom, bloomThreshold, shafts) drives the composite
+  temperature, tint, vignette, bloom, bloomThreshold, shafts, look) drives the composite
   pass in `src/render/RenderPipeline.ts`; missing fields use the house look.
 - **Previews.** The docs renders swap every material for an emission shader
   that computes albedo x baked light, then the three.js ACES filmic curve with

@@ -12,6 +12,8 @@ import {
   Vector3,
 } from 'three';
 import type { PlayerModel } from '../network/types';
+import { BounceUniforms } from '../render/bounceLight';
+import type { SH9Sample } from '../world/sh9Probes';
 import { applyKnifeIdlePose, applyMenuIdlePose, buildArmRig, type ArmRig } from '../multiplayer/playerRig';
 import { ArmorMaterial } from './armorMaterial';
 import { ARMOR_SLOTS, type BodyId, type CharacterToneMap } from './catalog';
@@ -110,9 +112,10 @@ export class ArmorCharacter {
   private readonly bindWorld = new Map<string, Matrix4>();
   private readonly lod = new LOD();
   private readonly meshes: SkinnedMesh[] = [];
-  private readonly material = new ArmorMaterial();
-  private readonly farMaterial = new ArmorMaterial(true);
-  private readonly skinMaterial = new SkinMaterial();
+  private readonly bounce = new BounceUniforms();
+  private readonly material = new ArmorMaterial(false, this.bounce);
+  private readonly farMaterial = new ArmorMaterial(true, this.bounce);
+  private readonly skinMaterial = new SkinMaterial(this.bounce);
   /** the skin worn, null for the kit */
   private skin: SkinAsset | null = null;
   private bodyKey = '';
@@ -268,6 +271,10 @@ export class ArmorCharacter {
   setVelocity(velocity: Vector3 | readonly [number, number, number]): void {
     if (velocity instanceof Vector3) this.velocity.copy(velocity);
     else this.velocity.set(velocity[0], velocity[1], velocity[2]);
+  }
+
+  setLight(light: SH9Sample | null): void {
+    this.bounce.set(light);
   }
 
   update(dt: number, nowSec: number): void {

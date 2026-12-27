@@ -33,7 +33,8 @@ import { NormalFromAlbedo } from '../render/NormalFromAlbedo';
 import { QUALITY_PRESETS, type QualityPreset } from '../render/quality';
 import { AerialHaze, type HazeSettings } from '../render/aerialHaze';
 import { createPanoramaUniforms, createSkyMaterial } from '../render/skyMaterial';
-import { buildWaterMaterial, createWaterUniforms } from '../render/waterMaterials';
+import { buildWaterMaterial, createWaterUniforms, smoothNormals } from '../render/waterMaterials';
+import { renderShoreMap, type ShoreMap } from '../render/shoreMap';
 import { buildTerrainMaterial, type TerrainTextures } from '../render/terrainMaterial';
 import { buildBakedMaterial, buildFullBakeMaterial } from '../render/worldMaterials';
 import { SH9ProbeField } from './sh9Probes';
@@ -399,6 +400,8 @@ export class MapEnvironment {
   private readonly haze = new AerialHaze();
   private readonly panorama = createPanoramaUniforms();
   private readonly water = createWaterUniforms();
+  private readonly waterMaterials: ShaderMaterial[] = [];
+  private shore: ShoreMap | null = null;
   private cloudSpeed = 0;
   private elapsed = 0;
   private resolved: ResolvedEnvironment = resolveEnvironment();
@@ -458,9 +461,19 @@ export class MapEnvironment {
     const env = resolveEnvironment(map?.meta.environment);
     this.applyResolved(env, map?.sky ?? null);
     this.applyWorldMaterials();
+    this.waterMaterials.length = 0;
+    this.shore?.target.dispose();
+    this.shore = null;
     if (map) {
+      this.shore = renderShoreMap(this.renderer, map.sceneRoot);
       this.applySceneryMaterials(map.sceneRoot, map.terrain ?? null);
       this.sharpenTextures(map.sceneRoot);
+    }
+    this.water.shallows.value = this.shore?.target.texture ?? null;
+    if (this.shore) {
+      this.water.shoreRegion.value.copy(this.shore.region);
+      this.water.level.value = this.shore.level;
+      this.water.bed.value = this.shore.bed;
     }
   }
 
@@ -471,6 +484,11 @@ export class MapEnvironment {
     if (this.skyMaterial.defines.CLOUD_OCTAVES !== octaves) {
       this.skyMaterial.defines.CLOUD_OCTAVES = octaves;
       this.skyMaterial.needsUpdate = true;
+    }
+    for (const material of this.waterMaterials) {
+      if (material.defines.WATER_DETAIL === preset.waterDetail) continue;
+      material.defines.WATER_DETAIL = preset.waterDetail;
+      material.needsUpdate = true;
     }
     this.syncShadows();
     if (previous.normalMapSize !== preset.normalMapSize) {
@@ -517,6 +535,9 @@ export class MapEnvironment {
     (this.envSky.material as Material).dispose();
     this.envTarget?.dispose();
     this.envTarget = null;
+    this.shore?.target.dispose();
+    this.shore = null;
+    this.water.ripples.value?.dispose();
     this.normals.dispose();
   }
 
@@ -675,8 +696,9 @@ export class MapEnvironment {
     root.traverse((child) => {
       if (!(child instanceof Mesh) || !(child.material instanceof MeshStandardMaterial)) return;
       const source = child.material;
+      if (source.name === 'water_fall') smoothNormals(child.geometry);
       const scenery = built.get(source)
-        ?? buildWaterMaterial(source.name, this.water, this.panorama, this.haze)
+        ?? this.buildWater(source.name)
         ?? (source.name.startsWith('vista') ? buildVistaMaterial(source, this.haze) : null)
         ?? (source.name === 'terrain' && terrain ? buildTerrainMaterial(source, terrain, this.haze) : null);
       if (!scenery) return;
@@ -685,6 +707,12 @@ export class MapEnvironment {
       child.receiveShadow = false;
       source.dispose();
     });
+  }
+
+  private buildWater(name: string): ShaderMaterial | null {
+    const material = buildWaterMaterial(name, this.water, this.panorama, this.haze, this.preset.waterDetail);
+    if (material && 'WATER_DETAIL' in material.defines) this.waterMaterials.push(material);
+    return material;
   }
 
   private sharpenTextures(root: Object3D): void {

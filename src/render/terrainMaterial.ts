@@ -54,7 +54,10 @@ const DETAIL = /* glsl */ `
   float detail = mix(mix(scree, grass, green), rock, steep);
   // seen flat from far away the scan turns into streaks, cliffs face the viewer and keep it
   float contrast = mix(2.2, mix(0.4, 1.5, steep), away) * (1.0 - snow * 0.6);
-  diffuseColor.rgb = lit * wsLitScale * max(0.15, 1.0 + (detail - 0.5) * contrast);
+  diffuseColor.rgb = lit * wsLitScale;
+  // the texture has no steps left near black, woods and gullies keep the light of the sky
+  diffuseColor.rgb += vec3(0.022, 0.031, 0.033) * exp(-dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) * 18.0);
+  diffuseColor.rgb *= max(0.15, 1.0 + (detail - 0.5) * contrast);
 }
 `;
 

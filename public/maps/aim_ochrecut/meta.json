@@ -170,7 +170,8 @@
     "envIntensity": 1.0,
     "grade": {
       "bloomThreshold": 2.5,
-      "shafts": 0.04
+      "shafts": 0.04,
+      "look": 1.0
     },
     "terrain": {
       "map": "/maps/aim_ochrecut/terrain.ktx2",

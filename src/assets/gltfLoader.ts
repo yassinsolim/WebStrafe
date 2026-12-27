@@ -3,6 +3,7 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { backgroundDownload, download, type BackgroundKind } from './download';
+import { repairShadingFrames } from './shadingFrames';
 
 /** a texture takes well under a second to transcode; past this the worker is dead */
 const TRANSCODE_TIMEOUT_MS = 20_000;
@@ -126,7 +127,9 @@ export function sharedGltfLoader(): GLTFLoader {
 
 /** downloads a glb behind whatever the player waits for (see download.ts) and parses it */
 export async function loadGlb(url: string, kind?: BackgroundKind): Promise<GLTF> {
-  return sharedGltfLoader().parseAsync(await backgroundDownload(url, kind), LoaderUtils.extractUrlBase(url));
+  const gltf = await sharedGltfLoader().parseAsync(await backgroundDownload(url, kind), LoaderUtils.extractUrlBase(url));
+  repairShadingFrames(gltf.scene);
+  return gltf;
 }
 
 /** a plain image texture (webp, png), downloaded the same way */

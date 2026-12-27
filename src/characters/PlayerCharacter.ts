@@ -7,6 +7,7 @@ import { LocalAvatar } from './LocalAvatar';
 import { encodeLook, looksEqual, type CharacterLook } from './look';
 import { hasStoredLook, loadLook } from './lookStore';
 import { parseDevLook } from './devCharacters';
+import type { SH9ProbeField } from '../world/sh9Probes';
 
 export interface PlayerCharacterOptions {
   container: HTMLElement;
@@ -91,6 +92,10 @@ export class PlayerCharacter {
   /** the avatar swings the knife too (seen from the third person camera) */
   triggerAttack(kind: AttackKind): void {
     this.avatar.triggerAttack(kind);
+  }
+
+  setLightField(field: SH9ProbeField | null): void {
+    this.avatar.lightField = field;
   }
 
   dispose(): void {

@@ -1,4 +1,4 @@
-import { Color, Matrix3, Vector3 } from 'three';
+import { ClampToEdgeWrapping, Color, Data3DTexture, DataUtils, HalfFloatType, LinearFilter, Matrix3, RGBAFormat, Vector3 } from 'three';
 
 /**
  * per-map color grade, applied to the hdr scene before and after tone mapping.
@@ -23,6 +23,8 @@ export interface ColorGrade {
   bloomThreshold: number;
   /** light shafts around the sun, 0 = off. part of bloom, so off with it */
   shafts: number;
+  /** strength of the split toned film look in the lut, 0 = off. see {@link filmLook} */
+  look: number;
 }
 
 export const DEFAULT_GRADE: Readonly<ColorGrade> = {
@@ -35,6 +37,7 @@ export const DEFAULT_GRADE: Readonly<ColorGrade> = {
   bloom: 0.06,
   bloomThreshold: 0.9,
   shafts: 0,
+  look: 0,
 };
 
 const MID_GREY = 0.18;
@@ -77,6 +80,7 @@ export function resolveGrade(raw: unknown, exposure = 1): ColorGrade {
     bloom: finite(src.bloom, DEFAULT_GRADE.bloom, 0, 1),
     bloomThreshold: finite(src.bloomThreshold, DEFAULT_GRADE.bloomThreshold, 0, 16),
     shafts: finite(src.shafts, DEFAULT_GRADE.shafts, 0, 1),
+    look: finite(src.look, DEFAULT_GRADE.look, 0, 1),
   };
 }
 
@@ -125,6 +129,68 @@ function agx(input: Rgb): Rgb {
   return multiply(AGX_OUTSET, c).map((v) => Math.pow(Math.max(0, v), 2.2)) as Rgb;
 }
 
+const smoothstep = (low: number, high: number, v: number): number => {
+  const t = Math.min(1, Math.max(0, (v - low) / (high - low)));
+  return t * t * (3 - 2 * t);
+};
+const encodeSrgb = (v: number): number => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+const decodeSrgb = (v: number): number => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
+
+/** added to the srgb encoded shadows and highlights where each of them peaks */
+const SHADOW_TONE: Rgb = [-0.02, -0.003, 0.022];
+const HIGHLIGHT_TONE: Rgb = [0.018, 0.005, -0.022];
+
+/**
+ * the look in the lut, srgb encoded in and out: slate shadows against warm
+ * highlights, and the last bit of neon taken out of saturated colours. black,
+ * white and mid grey stay what they are.
+ */
+export function filmLook(encoded: Rgb): Rgb {
+  const luma = luminance(encoded);
+  // both peak at 1, a quarter from the dark and the bright end
+  const shadow = 9.4815 * luma * (1 - luma) ** 3;
+  const highlight = 9.4815 * luma ** 3 * (1 - luma);
+  const chroma = Math.max(...encoded) - Math.min(...encoded);
+  const keep = 1 - 0.14 * smoothstep(0.45, 1, chroma);
+  return encoded.map((v, i) => clamp01(luma + (v - luma) * keep + SHADOW_TONE[i] * shadow + HIGHLIGHT_TONE[i] * highlight)) as Rgb;
+}
+
+export const LOOK_LUT_SIZE = 32;
+
+/** {@link filmLook} as a 3d lookup table, half floats so dark gradients keep their steps */
+export function createLookLut(size = LOOK_LUT_SIZE): Data3DTexture {
+  const data = new Uint16Array(size ** 3 * 4);
+  const step = 1 / (size - 1);
+  let at = 0;
+  for (let b = 0; b < size; b += 1) {
+    for (let g = 0; g < size; g += 1) {
+      for (let r = 0; r < size; r += 1) {
+        for (const v of [...filmLook([r * step, g * step, b * step]), 1]) data[at++] = DataUtils.toHalfFloat(v);
+      }
+    }
+  }
+  const texture = new Data3DTexture(data, size, size, size);
+  texture.name = 'FilmLookLut';
+  texture.format = RGBAFormat;
+  texture.type = HalfFloatType;
+  texture.minFilter = LinearFilter;
+  texture.magFilter = LinearFilter;
+  texture.wrapS = texture.wrapT = texture.wrapR = ClampToEdgeWrapping;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** the srgb encoded colour the look turns into `wanted`. its slope stays near 1, so stepping by the error settles */
+function inverseLook(wanted: Rgb, strength: number): Rgb {
+  let c = wanted;
+  for (let i = 0; i < 24; i += 1) {
+    const seen = filmLook(c);
+    c = c.map((v, k) => clamp01(v + wanted[k] - (v + (seen[k] - v) * strength))) as Rgb;
+  }
+  return c;
+}
+
 /** cpu mirror of the composite shader (without vignette and dither), linear in and out */
 export function gradeLinear(input: [number, number, number], grade: ColorGrade): [number, number, number] {
   const wb = whiteBalanceGains(grade.temperature, grade.tint);
@@ -136,7 +202,11 @@ export function gradeLinear(input: [number, number, number], grade: ColorGrade):
   c = c.map((v) => MID_GREY * Math.pow(Math.max(v, 1e-6) / MID_GREY, grade.contrast)) as [number, number, number];
   const luma = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
   c = c.map((v) => Math.max(0, luma + (v - luma) * grade.saturation)) as [number, number, number];
-  return agx(c).map((v) => Math.min(1, Math.max(0, v))) as Rgb;
+  const display = agx(c).map(clamp01) as Rgb;
+  if (grade.look === 0) return display;
+  const encoded = display.map(encodeSrgb) as Rgb;
+  const looked = filmLook(encoded);
+  return encoded.map((v, i) => decodeSrgb(v + (looked[i] - v) * grade.look)) as Rgb;
 }
 
 function inverseAgx(display: Rgb): Rgb {
@@ -164,12 +234,9 @@ function inverseAgx(display: Rgb): Rgb {
  * in meta.json still show up as authored. the stages are undone in reverse order.
  */
 export function inverseGrade(display: Color, grade: ColorGrade, out = new Color()): Color {
-  const target: [number, number, number] = [
-    Math.min(0.985, Math.max(0, display.r)),
-    Math.min(0.985, Math.max(0, display.g)),
-    Math.min(0.985, Math.max(0, display.b)),
-  ];
-  let c = inverseAgx(target);
+  const target: Rgb = [display.r, display.g, display.b];
+  const graded = grade.look > 0 ? inverseLook(target.map((v) => encodeSrgb(clamp01(v))) as Rgb, grade.look).map(decodeSrgb) : target;
+  let c = inverseAgx(graded.map((v) => Math.min(0.985, Math.max(0, v))) as Rgb);
   const luma = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
   const sat = Math.max(1e-3, grade.saturation);
   c = c.map((v) => Math.max(0, luma + (v - luma) / sat)) as [number, number, number];
@@ -181,12 +248,14 @@ export function inverseGrade(display: Color, grade: ColorGrade, out = new Color(
 
 const glslMat = (m: readonly number[]) => `mat3(${m.map((v) => v.toFixed(15)).join(', ')})`;
 
-/** glsl for the composite: exposure, white balance, contrast, saturation, agx tone map */
+/** glsl for the composite: exposure, white balance, contrast, saturation, agx tone map, then the look on srgb encoded colour */
 export const GRADE_GLSL = /* glsl */ `
 uniform float gradeExposure;
 uniform vec3 gradeWhiteBalance;
 uniform float gradeContrast;
 uniform float gradeSaturation;
+uniform float gradeLook;
+uniform sampler3D tLook;
 
 vec3 agxToneMap(vec3 color) {
   const mat3 inset = ${glslMat(AGX_INSET)};
@@ -208,5 +277,11 @@ vec3 gradeColor(vec3 color) {
   float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
   color = max(vec3(luma) + (color - vec3(luma)) * gradeSaturation, vec3(0.0));
   return clamp(agxToneMap(color), 0.0, 1.0);
+}
+
+vec3 applyLook(vec3 encoded) {
+  if (gradeLook <= 0.0) return encoded;
+  vec3 at = encoded * ${((LOOK_LUT_SIZE - 1) / LOOK_LUT_SIZE).toFixed(6)} + ${(0.5 / LOOK_LUT_SIZE).toFixed(6)};
+  return mix(encoded, texture(tLook, at).rgb, gradeLook);
 }
 `;

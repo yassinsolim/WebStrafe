@@ -7,6 +7,7 @@ import { CharacterLibrary } from './library';
 import type { CharacterLook } from './look';
 import { BODIES, SKINS, type BodyId, type CharacterToneMap } from './catalog';
 import { loadSkin, loadSkinDetail } from './skins';
+import type { SH9Sample } from '../world/sh9Probes';
 
 export interface CharacterOptions {
   /**
@@ -30,6 +31,8 @@ export interface CharacterHandle {
   setLook(look: CharacterLook, team?: PlayerModel): void;
   /** idle breathing and cloth sway */
   update(dt: number, nowSec: number): void;
+  /** the map's baked light where it stands, null for the open sky and the full sun */
+  setLight(light: SH9Sample | null): void;
   dispose(): void;
 }
 
@@ -152,6 +155,9 @@ class PlaceholderCharacter implements CharacterHandle {
     if (this.options.pose === 'menu') applyMenuIdlePose(this.rig, nowSec);
     else applyKnifeIdlePose(this.rig, Math.sin(nowSec * 1.4));
   }
+
+  /** only stands in for a moment, the scene's own lights will do */
+  setLight(): void {}
 
   dispose(): void {
     this.root.removeFromParent();

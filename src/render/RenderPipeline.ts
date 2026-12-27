@@ -12,6 +12,7 @@ import {
   Vector2,
   Vector3,
   WebGLRenderTarget,
+  type Data3DTexture,
   type Camera,
   type Material,
   type Object3D,
@@ -21,7 +22,7 @@ import {
 } from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { Bloom, type SunShafts } from './Bloom';
-import { DEFAULT_GRADE, GRADE_GLSL, whiteBalanceGains, type ColorGrade } from './grade';
+import { createLookLut, DEFAULT_GRADE, GRADE_GLSL, whiteBalanceGains, type ColorGrade } from './grade';
 import { QUALITY_PRESETS, type QualityPreset } from './quality';
 import { Ssao } from './Ssao';
 
@@ -52,7 +53,9 @@ vec3 lit(vec2 uv) {
   // after the viewmodel pass the depth buffer only holds the gun and arms
   // (it was cleared to far), so anything nearer than far keeps its own light
   float isOverlay = aoOverlay > 0.5 && texture2D(tDepth, uv).x < 0.99999 ? 1.0 : 0.0;
-  c *= mix(texture2D(tAo, uv).r, 1.0, isOverlay);
+  // ao belongs to sky light, a face in full sun hardly loses any
+  float open = smoothstep(0.6, 2.5, dot(c, vec3(0.2126, 0.7152, 0.0722))) * 0.6;
+  c *= mix(texture2D(tAo, uv).r, 1.0, max(isOverlay, open));
 #endif
 #ifdef USE_BLOOM
   // the chain sums every mip, strength already folds in 1 / mip count
@@ -104,7 +107,7 @@ void main() {
   vec3 color = gradeColor(fxaa > 0.5 ? antialiased(vUv) : lit(vUv));
   vec2 v = vUv - 0.5;
   color *= 1.0 - vignette * smoothstep(0.18, 0.9, dot(v, v) * 2.2);
-  color = toSrgb(clamp(color, 0.0, 1.0));
+  color = applyLook(toSrgb(clamp(color, 0.0, 1.0)));
   // blue-ish noise dither so dark gradients (sky, fog) don't band
   float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   color += (n - 0.5) / 255.0;
@@ -134,6 +137,21 @@ function withoutUserData<T>(owners: (Object3D | Material)[], copy: () => T): T {
     owners.forEach((owner, i) => {
       owner.userData = kept[i];
     });
+  }
+}
+
+/** a copy to compile with. it shares the uniforms, three would clone every texture in them */
+function compileCopy(source: Material): Material {
+  const uniforms = source instanceof ShaderMaterial ? source.uniforms : null;
+  if (uniforms) (source as ShaderMaterial).uniforms = {};
+  try {
+    const copy = withoutUserData([source], () => source.clone());
+    if (uniforms) (copy as ShaderMaterial).uniforms = uniforms;
+    copy.onBeforeCompile = source.onBeforeCompile;
+    copy.customProgramCacheKey = source.customProgramCacheKey.bind(source);
+    return copy;
+  } finally {
+    if (uniforms) (source as ShaderMaterial).uniforms = uniforms;
   }
 }
 
@@ -167,6 +185,7 @@ export class RenderPipeline {
   private readonly ssao = new Ssao();
   private readonly composite: ShaderMaterial;
   private readonly quad: FullScreenQuad;
+  private look: Data3DTexture | null = null;
   private readonly warmedMaterials = new Set<Material>();
   private warmupGeneration = 0;
   private preset: QualityPreset = QUALITY_PRESETS.high;
@@ -196,6 +215,8 @@ export class RenderPipeline {
         gradeWhiteBalance: { value: new Vector3(1, 1, 1) },
         gradeContrast: { value: 1 },
         gradeSaturation: { value: 1 },
+        gradeLook: { value: 0 },
+        tLook: { value: null },
       },
       depthTest: false,
       depthWrite: false,
@@ -224,9 +245,7 @@ export class RenderPipeline {
       const copy = (source: Material): Material => {
         let material = copies.get(source);
         if (!material) {
-          material = withoutUserData([source], () => source.clone());
-          material.onBeforeCompile = source.onBeforeCompile;
-          material.customProgramCacheKey = source.customProgramCacheKey.bind(source);
+          material = compileCopy(source);
           copies.set(source, material);
         }
         return material;
@@ -268,6 +287,7 @@ export class RenderPipeline {
     const rebuild = !this.sceneTarget || preset.msaa !== this.preset.msaa || preset.ao !== this.preset.ao;
     this.preset = preset;
     if (preset.bloom) this.bloom.setLevelCount(preset.bloomLevels);
+    this.ssao.setSamples(preset.aoSamples);
     this.setCompositeFeatures(preset);
     if (rebuild) this.rebuildTarget();
   }
@@ -284,6 +304,7 @@ export class RenderPipeline {
   /** `sunDirection` points from the world to the sun, it places the light shafts */
   setGrade(grade: ColorGrade, sunDirection?: Vector3): void {
     this.grade = { ...grade };
+    if (grade.look > 0) this.look ??= createLookLut();
     if (sunDirection) this.sunDirection.copy(sunDirection);
   }
 
@@ -352,6 +373,8 @@ export class RenderPipeline {
     u.gradeWhiteBalance.value = whiteBalanceGains(this.grade.temperature, this.grade.tint, this.wb);
     u.gradeContrast.value = this.grade.contrast;
     u.gradeSaturation.value = this.grade.saturation;
+    u.gradeLook.value = this.grade.look;
+    u.tLook.value = this.look;
     renderer.setRenderTarget(null);
     this.quad.render(renderer);
   }
@@ -363,6 +386,7 @@ export class RenderPipeline {
     this.sceneTarget = null;
     this.bloom.dispose();
     this.ssao.dispose();
+    this.look?.dispose();
     this.composite.dispose();
     this.quad.dispose();
   }

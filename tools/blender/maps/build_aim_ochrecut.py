@@ -62,7 +62,7 @@ ENV = {
     "fog": {"color": "#bccada", "near": 180.0, "far": 10000.0},
     "haze": {"sunColor": "#ffe2b8", "sunStrength": 0.5},
     "exposure": 1.0,
-    "grade": {"bloomThreshold": 2.5, "shafts": 0.04},
+    "grade": {"bloomThreshold": 2.5, "shafts": 0.04, "look": 1.0},
 }
 
 TEAL = "#1f7f86"

@@ -63,7 +63,7 @@ ENV = {
     "haze": {"sunColor": "#ffdcae", "sunStrength": 0.5},
     "exposure": 1.0,
     # pale stone in the sun sits around 1.5, only the sun, flashes and glints may bloom
-    "grade": {"bloomThreshold": 2.5, "shafts": 0.05},
+    "grade": {"bloomThreshold": 2.5, "shafts": 0.05, "look": 1.0},
 }
 
 # per stage: (name, tint) of the dark ramp slate, warm at the top, cooler by the lake

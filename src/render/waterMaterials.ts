@@ -1,5 +1,7 @@
-import { Color, ShaderMaterial, Vector3 } from 'three';
+import { Color, ShaderMaterial, Vector3, Vector4, type BufferGeometry, type Texture } from 'three';
 import { AERIAL_GLSL, type AerialHaze } from './aerialHaze';
+import { RIPPLE_MAX_SLOPE, createRippleTexture } from './rippleTexture';
+import { DEEP_WATER_M } from './shoreMap';
 import { PANORAMA_GLSL, type PanoramaUniforms } from './skyMaterial';
 
 export interface WaterUniforms {
@@ -9,6 +11,15 @@ export interface WaterUniforms {
   sunDir: { value: Vector3 };
   /** light an open white surface gets from the sky, linear */
   skyLight: { value: Color };
+  /** made with the first water material, most maps have none */
+  ripples: { value: Texture | null };
+  /** see shoreMap.ts. without one everything counts as deep */
+  shallows: { value: Texture | null };
+  shoreRegion: { value: Vector4 };
+  /** height of the lake, metres */
+  level: { value: number };
+  /** depth of its lowest ground, metres */
+  bed: { value: number };
 }
 
 export function createWaterUniforms(): WaterUniforms {
@@ -17,6 +28,11 @@ export function createWaterUniforms(): WaterUniforms {
     sunColor: { value: new Color() },
     sunDir: { value: new Vector3(0, 1, 0) },
     skyLight: { value: new Color() },
+    ripples: { value: null },
+    shallows: { value: null },
+    shoreRegion: { value: new Vector4() },
+    level: { value: -1e5 },
+    bed: { value: 1 },
   };
 }
 
@@ -43,44 +59,93 @@ void main() {
 }
 `;
 
+// shared by the lake and the flat part of the rivers
+const SURFACE_GLSL = /* glsl */ `
+uniform sampler2D ripples;
+
+// slope in xy, height in z. the layer is turned by the unit vector \`turn\`
+vec3 rippleLayer(vec2 p, vec2 turn, float tile, vec2 scroll) {
+  vec2 q = vec2(turn.x * p.x + turn.y * p.y, turn.x * p.y - turn.y * p.x);
+  vec3 r = texture2D(ripples, q / tile + scroll * time).rgb * 2.0 - 1.0;
+  r.xy *= ${RIPPLE_MAX_SLOPE.toFixed(2)};
+  return vec3(turn.x * r.x - turn.y * r.y, turn.y * r.x + turn.x * r.y, r.z);
+}
+
+// schlick for a surface of small waves, they hide each other at grazing angles
+float waterFresnel(float facing, float sigma) {
+  return 0.02 + 0.98 * pow(1.0 - facing, 5.0 * exp(-2.69 * sigma)) / (1.0 + 22.7 * pow(sigma, 1.5));
+}
+
+// ggx highlight of the sun, wider where a pixel covers more waves
+vec3 sunGlint(vec3 n, vec3 view, float sigma) {
+  vec3 h = normalize(sunDir - view);
+  float a2 = pow(0.045 + sigma, 2.0);
+  float nh = max(dot(n, h), 0.0);
+  float d = nh * nh * (a2 - 1.0) + 1.0;
+  float f = 0.02 + 0.98 * pow(1.0 - max(dot(h, -view), 0.0), 5.0);
+  float facing = max(max(dot(n, -view), dot(n, sunDir)), 0.1);
+  return sunColor * min(a2 / (3.14159 * d * d) * f / (4.0 * facing), 6.0) * step(0.0, sunDir.y);
+}
+`;
+
 const LAKE_FRAGMENT = /* glsl */ `
 uniform float time;
 uniform vec3 sunColor;
 uniform vec3 sunDir;
 uniform vec3 skyLight;
+#if WATER_DETAIL > 0
+uniform sampler2D shallows;
+uniform vec4 shoreRegion;
+uniform float bed;
+#endif
 varying vec3 vWorld;
 ${PANORAMA_GLSL}
 ${AERIAL_GLSL}
-${NOISE_GLSL}
-
-float waves(vec2 p) {
-  return wNoise(p * 0.11 + vec2(time * 0.05, time * 0.03)) * 1.0
-    + wNoise(p * 0.31 - vec2(time * 0.11, -time * 0.07)) * 0.42
-    + wNoise(mat2(0.8, 0.6, -0.6, 0.8) * p * 0.9 + time * 0.23) * 0.16;
-}
+${SURFACE_GLSL}
 
 void main() {
   vec3 ray = vWorld - cameraPosition;
   float dist = length(ray);
   vec3 view = ray / dist;
-  // waves smaller than a pixel would sparkle, so they flatten out with distance
-  float detail = 1.0 / (1.0 + dist * 0.0022);
-  const float e = 0.6;
-  float c = waves(vWorld.xz);
-  vec2 slope = vec2(waves(vWorld.xz + vec2(e, 0.0)) - c, waves(vWorld.xz + vec2(0.0, e)) - c) / e;
-  vec3 n = normalize(vec3(-slope.x * 0.55 * detail, 1.0, -slope.y * 0.55 * detail));
-  float facing = clamp(dot(-view, n), 0.0, 1.0);
-  float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+  vec3 swell = rippleLayer(vWorld.xz, vec2(1.0, 0.0), 211.0, vec2(-0.0061, 0.0014));
+  vec3 chop = rippleLayer(vWorld.xz, vec2(0.826, 0.563), 47.0, vec2(0.017, 0.0072));
+  vec2 slope = swell.xy * 0.42 + chop.xy * 0.46;
+#if WATER_DETAIL > 1
+  slope += rippleLayer(vWorld.xz, vec2(0.454, -0.891), 11.0, vec2(-0.053, 0.021)).xy * 0.42;
+#endif
+  vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
+  // the mips flatten far waves, what they lose comes back as roughness
+  float sigma = mix(0.035, 0.14, smoothstep(30.0, 1500.0, dist));
+  float fresnel = waterFresnel(clamp(dot(-view, n), 0.0, 1.0), sigma);
   vec3 mirror = reflect(view, n);
-  mirror.y = abs(mirror.y);
-  vec3 sky = min(panoramaSky(normalize(mirror)), panoramaGain * 4.0);
+  // only the wave faces turned to the eye are seen from low down, they mirror higher sky
+  mirror.y = abs(mirror.y) + sigma * 0.5;
+  mirror = normalize(mirror);
+  vec3 sky = min(panoramaSky(mirror), panoramaGain * 4.0);
   // the shore stands in front of the lowest part of the mirrored sky
   vec3 shore = skyLight * vec3(0.10, 0.13, 0.10) + sunColor * vec3(0.012, 0.013, 0.007);
-  sky = mix(shore, sky, smoothstep(0.05, 0.3, mirror.y + (c - 0.8) * 0.05));
-  vec3 deep = (skyLight + sunColor * max(sunDir.y, 0.0) * 0.35) * vec3(0.018, 0.085, 0.095);
-  vec3 color = mix(deep, sky, fresnel);
-  float glint = max(dot(normalize(mirror), sunDir), 0.0);
-  color += sunColor * (pow(glint, 420.0) * 9.0 + pow(glint, 40.0) * 0.12);
+  sky = mix(shore, sky, smoothstep(0.03, 0.26, mirror.y + swell.z * 0.03));
+
+  vec3 light = skyLight + sunColor * max(sunDir.y, 0.0) * 0.3183;
+  vec3 body = vec3(0.016, 0.078, 0.092);
+#if WATER_DETAIL > 0
+  vec2 at = (vWorld.xz - shoreRegion.xy) * shoreRegion.zw;
+  vec2 rim = smoothstep(0.5, 0.42, abs(at - 0.5));
+  float down = mix(1.0, clamp(1.0 - texture2D(shallows, at).r, 0.0, 1.0), rim.x * rim.y);
+  float depth = down * bed;
+  // the ground ends flat not far under the water, that is where the open sea starts
+  float seen = mix(depth, ${DEEP_WATER_M.toFixed(1)}, smoothstep(0.35, 1.0, down));
+  // red goes first on the way down and back up, so sand turns turquoise and then blue
+  body = mix(body, vec3(0.30, 0.28, 0.22), exp(-seen * vec3(0.62, 0.21, 0.17)));
+#endif
+  vec3 color = mix(body * light, sky, fresnel) + sunGlint(n, view, sigma);
+#if WATER_DETAIL > 0
+  float wash = 1.0 - smoothstep(0.0, 2.2, depth);
+  // lines of foam run up the shore and break apart
+  float line = 0.5 + 0.5 * sin(depth * 4.2 + time * 0.8 + swell.z * 5.0);
+  float foam = wash * smoothstep(0.45, 0.95, chop.z * 0.35 + wash * 0.62 + line * 0.32);
+  color = mix(color, light * 0.72, foam * 0.75);
+#endif
   gl_FragColor = vec4(wsAerial(color, ray), 1.0);
 }
 `;
@@ -88,8 +153,10 @@ void main() {
 const FALL_VERTEX = /* glsl */ `
 varying vec3 vWorld;
 varying vec2 vFlow;
+varying float vUp;
 void main() {
   vFlow = uv;
+  vUp = abs(normalize(mat3(modelMatrix) * normal).y);
   vec4 world = modelMatrix * vec4(position, 1.0);
   vWorld = world.xyz;
   gl_Position = projectionMatrix * viewMatrix * world;
@@ -102,16 +169,19 @@ uniform float time;
 uniform vec3 sunColor;
 uniform vec3 sunDir;
 uniform vec3 skyLight;
+uniform float level;
 varying vec3 vWorld;
 varying vec2 vFlow;
+varying float vUp;
+${PANORAMA_GLSL}
 ${AERIAL_GLSL}
 ${NOISE_GLSL}
+${SURFACE_GLSL}
 
 void main() {
-  vec3 across = dFdx(vWorld);
-  vec3 along = dFdy(vWorld);
+  vec3 ray = vWorld - cameraPosition;
   // 1 on a vertical curtain, 0 on a flat stream
-  float falling = 1.0 - abs(normalize(cross(across, along)).y);
+  float falling = 1.0 - vUp;
   float rapid = smoothstep(0.005, 0.08, falling) * 0.2;
   float s = vFlow.y * 40.0 + time * 4.0;
   float wide = wNoise(vec2(vFlow.x * 7.0, s * 0.07));
@@ -120,11 +190,25 @@ void main() {
   float foam = wide * 0.45 + fine * 0.38 + spray * 0.17;
   float edge = min(vFlow.x, 1.0 - vFlow.x) * 2.0;
   float body = smoothstep(0.0, 0.34, edge - (fine - 0.5) * 0.3);
-  float white = mix(smoothstep(0.52 - rapid, 0.86 - rapid, foam + (1.0 - smoothstep(0.0, 0.4, edge)) * 0.22), smoothstep(0.2, 0.7, foam), falling);
-  vec3 albedo = mix(vec3(0.09, 0.18, 0.17), vec3(0.86, 0.91, 0.93), white);
+  // white along the banks and where it plunges into the lake
+  float churn = (1.0 - smoothstep(0.0, 0.4, edge)) * 0.22 + (1.0 - smoothstep(0.0, 7.0, vWorld.y - level)) * 0.4;
+  float white = mix(smoothstep(0.52 - rapid, 0.86 - rapid, foam + churn), smoothstep(0.2, 0.7, foam + churn * 0.5), falling);
+  vec3 albedo = mix(vec3(0.05, 0.13, 0.135), vec3(0.86, 0.91, 0.93), white);
   vec3 light = skyLight + sunColor * mix(max(sunDir.y, 0.0), 0.45, falling) * 0.3183;
+  vec3 color = albedo * light;
+#if WATER_DETAIL > 0
+  float still = (1.0 - white) * (1.0 - smoothstep(0.02, 0.25, falling));
+  vec3 view = normalize(ray);
+  vec2 slope = rippleLayer(vWorld.xz, vec2(1.0, 0.0), 31.0, vec2(-0.05, 0.02)).xy * 0.5
+    + rippleLayer(vWorld.xz, vec2(0.6, 0.8), 13.0, vec2(0.07, 0.03)).xy * 0.5;
+  vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
+  vec3 mirror = reflect(view, n);
+  mirror.y = abs(mirror.y);
+  vec3 sky = min(panoramaSky(mirror), panoramaGain * 4.0);
+  color = mix(color, sky, waterFresnel(clamp(dot(-view, n), 0.0, 1.0), 0.09) * still) + sunGlint(n, view, 0.09) * still;
+#endif
   float alpha = body * mix(mix(0.82, 0.98, white), 0.35 + 0.65 * white, falling);
-  gl_FragColor = vec4(wsAerial(albedo * light, vWorld - cameraPosition), alpha);
+  gl_FragColor = vec4(wsAerial(color, ray), alpha);
 }
 `;
 
@@ -152,33 +236,52 @@ void main() {
 `;
 
 /**
- * `water_lake` mirrors the sky panorama, `water_fall` (falls and rivers) scrolls
- * procedural foam and `lava_fall` a glowing crust. none needs a texture of its own.
- * null for other names.
+ * `water_lake` mirrors the sky panorama and shows its bed near the shore, `water_fall`
+ * (falls and rivers) scrolls foam and `lava_fall` a glowing crust. `detail` is the
+ * preset's `waterDetail` and becomes the define WATER_DETAIL. null for other names.
  */
-export function buildWaterMaterial(name: string, water: WaterUniforms, panorama: PanoramaUniforms, haze: AerialHaze): ShaderMaterial | null {
-  if (name === 'water_lake') {
-    return new ShaderMaterial({
-      name,
-      vertexShader: LAKE_VERTEX,
-      fragmentShader: LAKE_FRAGMENT,
-      uniforms: { ...water, ...panorama, ...haze.uniforms },
-      toneMapped: false,
-    });
+export function buildWaterMaterial(name: string, water: WaterUniforms, panorama: PanoramaUniforms, haze: AerialHaze, detail: number): ShaderMaterial | null {
+  if (name !== 'water_lake' && name !== 'water_fall' && name !== 'lava_fall') return null;
+  const uniforms = { ...water, ...panorama, ...haze.uniforms };
+  if (name === 'lava_fall') {
+    return new ShaderMaterial({ ...FALL_STATE, name, vertexShader: FALL_VERTEX, fragmentShader: LAVA_FRAGMENT, uniforms });
   }
-  if (name === 'water_fall' || name === 'lava_fall') {
-    return new ShaderMaterial({
-      name,
-      vertexShader: FALL_VERTEX,
-      fragmentShader: name === 'lava_fall' ? LAVA_FRAGMENT : FALL_FRAGMENT,
-      uniforms: { ...water, ...haze.uniforms },
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -4,
-      toneMapped: false,
-    });
-  }
-  return null;
+  water.ripples.value ??= createRippleTexture();
+  const defines = { WATER_DETAIL: detail };
+  return name === 'water_lake'
+    ? new ShaderMaterial({ name, vertexShader: LAKE_VERTEX, fragmentShader: LAKE_FRAGMENT, uniforms, defines, toneMapped: false })
+    : new ShaderMaterial({ ...FALL_STATE, name, vertexShader: FALL_VERTEX, fragmentShader: FALL_FRAGMENT, uniforms, defines });
 }
+
+/**
+ * the map's meshes are faceted, a river would change from smooth to white water in
+ * steps along its segments. vertices at the same place get the mean of their normals.
+ */
+export function smoothNormals(geometry: BufferGeometry): void {
+  const position = geometry.getAttribute('position');
+  const normal = geometry.getAttribute('normal');
+  const places = new Map<string, { sum: Vector3; at: number[] }>();
+  const one = new Vector3();
+  for (let i = 0; i < position.count; i += 1) {
+    const key = `${position.getX(i)},${position.getY(i)},${position.getZ(i)}`;
+    let place = places.get(key);
+    if (!place) places.set(key, place = { sum: new Vector3(), at: [] });
+    place.sum.add(one.fromBufferAttribute(normal, i));
+    place.at.push(i);
+  }
+  for (const { sum, at } of places.values()) {
+    if (sum.lengthSq() < 1e-6) continue;
+    sum.normalize();
+    for (const i of at) normal.setXYZ(i, sum.x, sum.y, sum.z);
+  }
+  normal.needsUpdate = true;
+}
+
+const FALL_STATE = {
+  transparent: true,
+  depthWrite: false,
+  polygonOffset: true,
+  polygonOffsetFactor: -1,
+  polygonOffsetUnits: -4,
+  toneMapped: false,
+};

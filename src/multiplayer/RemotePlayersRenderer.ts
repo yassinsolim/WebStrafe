@@ -35,6 +35,9 @@ import {
 } from './playerRig';
 import { remoteKnifeKey, setRemoteKatana, setRemoteKnife } from './remoteKnife';
 import { BodyMotionState } from './thirdPersonMotion';
+import { CHEST_M } from '../characters/LocalAvatar';
+import { ProbeLight } from '../world/probeLight';
+import type { SH9ProbeField } from '../world/sh9Probes';
 
 interface RemotePlayerActor {
   id: string;
@@ -68,6 +71,8 @@ interface RemotePlayerActor {
   lastShown: Vector3;
   /** which knife pick the weapon hand holds (see remoteKnife.ts) */
   knifeKey: string;
+  /** the map's baked light where it stands */
+  light: ProbeLight;
 }
 
 /** how fast a leftover extrapolation error fades, 1/s */
@@ -82,12 +87,15 @@ export const REMOTE_POSITION_SMOOTHING_RATE = 14;
 
 const gltfLoader = new GLTFLoader();
 const tmpVelocity = new Vector3();
+const tmpChest = new Vector3();
 
 export class RemotePlayersRenderer {
   public readonly root = new Group();
 
   /** set to compile a body's shaders before it first shows in a running game */
   public warm: ((body: BodyId) => Promise<void> | undefined) | null = null;
+  /** the map's baked light, null on maps without */
+  public lightField: SH9ProbeField | null = null;
 
   private library: CharacterLibrary | null = null;
   /** bodies that can be worn without a stall */
@@ -213,6 +221,8 @@ export class RemotePlayersRenderer {
       if (actor.character) {
         (actor.character as { setVelocity?: (v: Vector3) => void }).setVelocity?.(actor.shownVelocity);
         actor.character.update(dt, nowSec);
+        tmpChest.set(actor.displayPosition.x, actor.displayPosition.y + CHEST_M, actor.displayPosition.z);
+        actor.character.setLight(this.lightField && actor.light.follow(this.lightField, tmpChest, dt));
       }
     }
   }
@@ -380,6 +390,7 @@ export class RemotePlayersRenderer {
       shownVelocity: new Vector3(),
       lastShown: displayPosition.clone(),
       knifeKey: remoteKnifeKey(undefined),
+      light: new ProbeLight(),
     };
 
     this.redress(actor, model, cosmetics);

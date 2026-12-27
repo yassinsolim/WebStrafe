@@ -396,7 +396,8 @@
     "envIntensity": 1.0,
     "grade": {
       "bloomThreshold": 2.5,
-      "shafts": 0.05
+      "shafts": 0.05,
+      "look": 1.0
     },
     "terrain": {
       "map": "/maps/surf_cascade/terrain.ktx2",

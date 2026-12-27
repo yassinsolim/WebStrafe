@@ -11,14 +11,21 @@ export interface QualityPreset {
   bloom: boolean;
   /** screen space ambient occlusion on the world pass */
   ao: boolean;
+  /** depth samples per pixel when `ao` is on, more is smoother */
+  aoSamples: number;
   /** player shadows from the real-time sun, 0 = off */
   shadowMapSize: number;
   /** generated normal maps and gloss on lightmapped world materials */
   detailedMaterials: boolean;
   /** sky reflections on world and weapon materials */
   reflections: boolean;
-  /** light the viewmodel from a small cube capture at the eye instead of the sky alone */
+  /**
+   * on maps without a baked light grid, light the viewmodel from a small cube
+   * capture at the eye instead of the sky alone
+   */
   viewmodelProbe: boolean;
+  /** 0 plain ripples and sky, 1 adds shores, foam and depth colour, 2 fine ripples and a finer shore */
+  waterDetail: 0 | 1 | 2;
   /** caps the device pixel ratio before render scale and adaptive resolution */
   maxPixelRatio: number;
   /** scales particle counts for impacts and muzzle effects */
@@ -41,10 +48,12 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     fxaa: true,
     bloom: false,
     ao: false,
+    aoSamples: 8,
     shadowMapSize: 0,
     detailedMaterials: false,
     reflections: false,
     viewmodelProbe: false,
+    waterDetail: 0,
     maxPixelRatio: 1,
     effectDensity: 0.4,
     bloomLevels: 0,
@@ -59,10 +68,12 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     fxaa: true,
     bloom: true,
     ao: false,
+    aoSamples: 8,
     shadowMapSize: 1024,
     detailedMaterials: true,
     reflections: true,
     viewmodelProbe: true,
+    waterDetail: 1,
     maxPixelRatio: 1.25,
     effectDensity: 0.75,
     bloomLevels: 4,
@@ -77,10 +88,12 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     fxaa: false,
     bloom: true,
     ao: true,
+    aoSamples: 12,
     shadowMapSize: 2048,
     detailedMaterials: true,
     reflections: true,
     viewmodelProbe: true,
+    waterDetail: 2,
     maxPixelRatio: 2,
     effectDensity: 1,
     bloomLevels: 6,
@@ -95,10 +108,12 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     fxaa: false,
     bloom: true,
     ao: true,
+    aoSamples: 20,
     shadowMapSize: 4096,
     detailedMaterials: true,
     reflections: true,
     viewmodelProbe: true,
+    waterDetail: 2,
     maxPixelRatio: 2,
     effectDensity: 1,
     bloomLevels: 6,
