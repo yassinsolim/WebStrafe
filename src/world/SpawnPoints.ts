@@ -7,14 +7,20 @@ export interface SpawnThreat {
   alive?: boolean;
 }
 
-/** every authored spawn as a resolved spawn, in meta order (spawns[0] is where runs start) */
+type MetaSpawn = NonNullable<MapMeta['spawns']>[number];
+
+/** authored spawns whose position is three finite numbers, in meta order */
+function usableSpawns(meta: MapMeta): MetaSpawn[] {
+  return (meta.spawns ?? []).filter((spawn: MetaSpawn | null) =>
+    Array.isArray(spawn?.position) && spawn.position.length === 3 && spawn.position.every(Number.isFinite));
+}
+
+/** every usable authored spawn as a resolved spawn, in meta order (the first is where runs start) */
 export function listMetaSpawns(meta: MapMeta): ResolvedSpawn[] {
-  return (meta.spawns ?? [])
-    .filter((spawn) => Array.isArray(spawn.position) && spawn.position.length === 3 && spawn.position.every(Number.isFinite))
-    .map((spawn) => ({
-      position: new Vector3(spawn.position[0], spawn.position[1], spawn.position[2]),
-      yawDeg: typeof spawn.yawDeg === 'number' && Number.isFinite(spawn.yawDeg) ? spawn.yawDeg : 0,
-    }));
+  return usableSpawns(meta).map((spawn) => ({
+    position: new Vector3(spawn.position[0], spawn.position[1], spawn.position[2]),
+    yawDeg: typeof spawn.yawDeg === 'number' && Number.isFinite(spawn.yawDeg) ? spawn.yawDeg : 0,
+  }));
 }
 
 /**
@@ -23,14 +29,13 @@ export function listMetaSpawns(meta: MapMeta): ResolvedSpawn[] {
  * the player. maps without sides stage bots around spawns[0] like before.
  */
 export function resolveBotAnchor(meta: MapMeta): ResolvedSpawn | null {
-  const spawns = meta.spawns ?? [];
+  const spawns = usableSpawns(meta);
   if (spawns.length === 0) {
     return null;
   }
   const home = spawns[0].side;
   const index = home === undefined ? -1 : spawns.findIndex((spawn) => spawn.side !== undefined && spawn.side !== home);
-  const list = listMetaSpawns(meta);
-  return list[index >= 0 ? index : 0] ?? null;
+  return listMetaSpawns(meta)[index >= 0 ? index : 0];
 }
 
 function toVector(p: readonly [number, number, number] | Vector3): Vector3 {

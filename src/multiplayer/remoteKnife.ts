@@ -1,7 +1,7 @@
-import { Group, Mesh, Vector3, type Object3D } from 'three';
+import { Group, Mesh, type Object3D, Scene, Vector3 } from 'three';
 import { sharedGltfLoader } from '../assets/gltfLoader';
 import { getKnife, type KnifeId } from '../combat/knives';
-import { buildProceduralKnife, KNIFE_NODES } from '../cosmetics/ProceduralKnife';
+import { buildProceduralKnife, disposeProceduralKnife, KNIFE_NODES } from '../cosmetics/ProceduralKnife';
 import { applyKnifeFinish } from '../cosmetics/finishes/applyFinish';
 import type { KnifeCosmetic } from '../network/cosmetics';
 import { gripKindFor } from '../viewmodel/knifeGrips';
@@ -10,7 +10,14 @@ import { attachKnifeModel } from './playerRig';
 /** knife remote players hold when they haven't picked one */
 export const DEFAULT_REMOTE_KNIFE: KnifeId = 'bayonet';
 const CACHE_LIMIT = 12;
-const templates = new Map<string, Group>();
+
+interface KnifeTemplate {
+  root: Group;
+  /** what players hold (or held, until the next check) */
+  clones: WeakRef<Object3D>[];
+}
+
+const templates = new Map<string, KnifeTemplate>();
 
 export function remoteKnifeKey(cosmetic: KnifeCosmetic | undefined): string {
   if (!cosmetic) return `${DEFAULT_REMOTE_KNIFE}|vanilla`;
@@ -21,9 +28,9 @@ export function remoteKnifeKey(cosmetic: KnifeCosmetic | undefined): string {
 /**
  * a hand-ready knife template for a player's pick: grip socket at the origin,
  * blade along the hand bone's pointing axis (the same hold attachKnifeModel expects).
- * templates are cached per pick; attachKnifeModel clones them.
+ * templates are cached per pick; setRemoteKnife clones them.
  */
-export function remoteKnifeTemplate(cosmetic: KnifeCosmetic | undefined): Group {
+function remoteKnifeTemplate(cosmetic: KnifeCosmetic | undefined): KnifeTemplate {
   const key = remoteKnifeKey(cosmetic);
   const cached = templates.get(key);
   if (cached) return cached;
@@ -50,28 +57,52 @@ export function remoteKnifeTemplate(cosmetic: KnifeCosmetic | undefined): Group 
   // how the fist holds it (ring knives upside down, push daggers with the bar across the palm), playerRig seats it
   holder.userData.grip = gripKindFor(def);
   holder.add(wrapper);
-  if (templates.size >= CACHE_LIMIT) {
-    const oldest = templates.keys().next().value;
-    if (oldest !== undefined) templates.delete(oldest);
+  freeUnusedTemplates();
+  const template: KnifeTemplate = { root: holder, clones: [] };
+  templates.set(key, template);
+  return template;
+}
+
+/** past the limit, the oldest templates go unless a player still holds a clone (clones share the geometry and materials) */
+function freeUnusedTemplates(): void {
+  for (const [key, template] of templates) {
+    if (templates.size < CACHE_LIMIT) return;
+    dropUnworn(template);
+    if (template.clones.length > 0) continue;
+    templates.delete(key);
+    disposeProceduralKnife(template.root);
   }
-  templates.set(key, holder);
-  return holder;
+}
+
+function dropUnworn(template: KnifeTemplate): void {
+  template.clones = template.clones.filter((ref) => {
+    let top = ref.deref();
+    while (top?.parent) top = top.parent;
+    return top instanceof Scene;
+  });
 }
 
 /** swaps the knife on a remote player's weapon hand for their current pick */
 export function setRemoteKnife(handBone: Object3D, cosmetic: KnifeCosmetic | undefined): void {
   const old = handBone.getObjectByName('RemoteKnifeModel');
   old?.removeFromParent();
-  attachKnifeModel(handBone as Parameters<typeof attachKnifeModel>[0], remoteKnifeTemplate(cosmetic));
+  const template = remoteKnifeTemplate(cosmetic);
+  attachKnifeModel(handBone as Parameters<typeof attachKnifeModel>[0], template.root);
+  const worn = handBone.getObjectByName('RemoteKnifeModel');
+  dropUnworn(template);
+  if (worn) template.clones.push(new WeakRef(worn));
 }
 
 const KATANA_URL = '/viewmodels/v2/katana.glb';
 let katanaTemplate: Group | null = null;
 let katanaLoading = false;
+/** callers ask on every snapshot, a missing file must not be fetched that often */
+const KATANA_RETRY_MS = 10_000;
+let katanaRetryAt = 0;
 
 /** the viewmodel katana (grip socket at its origin, knife frame), loaded once; null until it arrives */
 export function remoteKatanaTemplate(): Group | null {
-  if (!katanaTemplate && !katanaLoading) {
+  if (!katanaTemplate && !katanaLoading && performance.now() >= katanaRetryAt) {
     katanaLoading = true;
     sharedGltfLoader().loadAsync(KATANA_URL).then((gltf) => {
       const wrapper = new Group();
@@ -91,6 +122,7 @@ export function remoteKatanaTemplate(): Group | null {
       katanaTemplate = holder;
     }).catch(() => {
       katanaLoading = false;
+      katanaRetryAt = performance.now() + KATANA_RETRY_MS;
     });
   }
   return katanaTemplate;

@@ -43,7 +43,12 @@ const slug = info.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/
 const outDir = path.resolve(outArg ?? path.join(homedir(), 'Assets/webstrafe/sketchfab', slug));
 mkdirSync(outDir, { recursive: true });
 const file = path.join(outDir, links.glb ? `${slug}.glb` : `${slug}.zip`);
-const data = Buffer.from(await (await fetch(pick.url)).arrayBuffer());
+const archive = await fetch(pick.url);
+if (!archive.ok) {
+  console.error(`archive download failed: ${archive.status} ${archive.statusText}`);
+  process.exit(1);
+}
+const data = Buffer.from(await archive.arrayBuffer());
 writeFileSync(file, data);
 writeFileSync(path.join(outDir, 'license.json'), `${JSON.stringify({
   uid,

@@ -398,8 +398,9 @@ export class CombatArena {
 
     // Anti-teleport: reject implausible origins but still count the shot as
     // fired (so the animation/ammo stay consistent) — it just can't hit.
+    // written as !(<=) so a NaN from a malformed peer fails too
     const originVec = new Vector3(origin[0], origin[1], origin[2]);
-    if (this.originDeviation(shooter, originVec, lag?.shooterTimeMs) > MAX_ORIGIN_DEVIATION) {
+    if (!(this.originDeviation(shooter, originVec, lag?.shooterTimeMs) <= MAX_ORIGIN_DEVIATION)) {
       return { fired: true };
     }
 
@@ -477,9 +478,11 @@ export class CombatArena {
 
     const originVec = new Vector3(origin[0], origin[1], origin[2]);
     const dirVec = new Vector3(dir[0], dir[1], dir[2]);
+    const dirLengthSq = dirVec.lengthSq();
     if (
-      dirVec.lengthSq() < 1e-8
-      || this.originDeviation(shooter, originVec, options.shooterTimeMs) > MAX_MELEE_ORIGIN_DEVIATION
+      !Number.isFinite(dirLengthSq)
+      || dirLengthSq < 1e-8
+      || !(this.originDeviation(shooter, originVec, options.shooterTimeMs) <= MAX_MELEE_ORIGIN_DEVIATION)
     ) {
       shooter.knife.commit(kind, attackAt, false, stats.timing);
       return { fired: true, melee: kind };
