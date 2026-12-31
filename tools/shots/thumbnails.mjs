@@ -43,7 +43,7 @@ const quality = process.env.QUALITY ?? 'high';
 const browser = await chromium.launch({
   headless: false,
   executablePath: process.env.CHROME || undefined,
-  args: ['--use-angle=metal', '--ignore-gpu-blocklist'],
+  args: [process.platform === 'darwin' ? '--use-angle=metal' : '--use-angle=default', '--ignore-gpu-blocklist'],
 });
 const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
 let failed = 0;

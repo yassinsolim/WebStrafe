@@ -13,7 +13,7 @@ if (!base) {
   process.exit(2);
 }
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
-const browser = await chromium.launch({ headless: false, executablePath: process.env.CHROME || undefined, args: ['--use-angle=metal'] });
+const browser = await chromium.launch({ headless: false, executablePath: process.env.CHROME || undefined, args: [process.platform === 'darwin' ? '--use-angle=metal' : '--use-angle=default'] });
 const page = await (await browser.newContext({ viewport: { width: 640, height: 360 } })).newPage();
 await page.goto(`${base}/?shot=aim_ochrecut&weapon=knife&hud=0`, { timeout: 90000 });
 await page.waitForFunction(() => window.__viewmodel?.getKnifeObjects()[0]?.userData.source === 'glb', null, { timeout: 120000 });
@@ -36,6 +36,7 @@ const results = await page.evaluate(async (only) => {
   for (const knife of knives) {
     vm.setKnife(knife);
     for (let i = 0; i < 100 && vm.getKnifeObjects()[0]?.userData.source !== 'glb'; i++) await new Promise((r) => setTimeout(r, 50));
+    if (vm.getKnifeObjects()[0]?.userData.source !== 'glb') throw new Error(`${knife}: the knife model did not load`);
     const grip = vm.knife.grip;
     if (!grip.openerThumb) continue;
     const start = [...grip.openerThumb];
@@ -85,6 +86,9 @@ const results = await page.evaluate(async (only) => {
 }, only ?? null);
 await browser.close();
 for (const [knife, r] of Object.entries(results)) {
-  if (r.none) console.log(`${knife.padEnd(10)} no thumb pose rests on the opener (${r.press} press frames)`);
+  if (r.none) {
+    console.log(`${knife.padEnd(10)} no thumb pose rests on the opener (${r.press} press frames)`);
+    process.exitCode = 1;
+  }
   else console.log(`${knife.padEnd(10)} "opener": ${JSON.stringify(r.opener)}, "openerVia": ${JSON.stringify(r.via)}  worst margin ${r.marginMm} mm over ${r.path} path frames`);
 }
