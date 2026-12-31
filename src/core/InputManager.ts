@@ -33,9 +33,13 @@ export interface InputActions {
 
 const JUMP_KEYS = new Set(['Space']);
 const CROUCH_KEYS = new Set(['ControlLeft', 'KeyC']);
-// ctrl is crouch, so ctrl + these would bookmark (D), save (S) or select all (A)
-// mid-strafe. on windows/linux a page can't block ctrl+W, that one still closes the tab.
-const CTRL_GUARDED_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyC', 'Space']);
+// ctrl is crouch, so ctrl + any bound key would otherwise reload (R), print (P),
+// bookmark (D), save (S) or select all (A) mid-run. on windows/linux a page can't
+// block ctrl+W, T or N, those still reach the browser outside fullscreen.
+const CTRL_GUARDED_KEYS = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyC', 'Space',
+  'KeyR', 'KeyY', 'KeyT', 'KeyP', 'KeyH', 'KeyG', 'KeyN', 'KeyV',
+]);
 const MAX_MOUSE_DELTA_PER_EVENT = 512;
 
 export class InputManager {
@@ -271,28 +275,20 @@ export class InputManager {
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     const keyIdentity = event.code || `key:${event.key}`;
     const firstPress = !event.repeat && !this.keysDown.has(keyIdentity);
-    if (firstPress && JUMP_KEYS.has(event.code)) {
-      this.jumpQueued = true;
-    }
-    if (firstPress && event.code === 'KeyY') {
-      this.inspectQueued = true;
-    }
-    if (firstPress && event.code === 'KeyR') {
-      this.resetQueued = true;
-    }
-    if (firstPress && !isEditableGameplayTarget(event.target)) {
+    // letters typed into a menu field are text. while the pointer is locked the
+    // game has the keyboard, even if a menu slider or checkbox kept the focus
+    const typing = isEditableGameplayTarget(event.target)
+      && document.pointerLockElement !== this.domElement;
+    if (firstPress && !typing) {
+      if (JUMP_KEYS.has(event.code)) this.jumpQueued = true;
+      if (event.code === 'KeyY') this.inspectQueued = true;
+      if (event.code === 'KeyR') this.resetQueued = true;
       if (event.code === 'KeyT') this.restartRunQueued = true;
       if (event.code === 'KeyP') this.togglePvpQueued = true;
       if (event.code === 'KeyH') this.toggleGhostQueued = true;
-    }
-    if (firstPress && event.code === 'KeyG') {
-      this.toggleGridQueued = true;
-    }
-    if (firstPress && event.code === 'KeyV' && this.debugKeys) {
-      this.toggleDebugCameraQueued = true;
-    }
-    if (firstPress && event.code === 'KeyN') {
-      this.toggleSurfNormalQueued = true;
+      if (event.code === 'KeyG') this.toggleGridQueued = true;
+      if (event.code === 'KeyV' && this.debugKeys) this.toggleDebugCameraQueued = true;
+      if (event.code === 'KeyN') this.toggleSurfNormalQueued = true;
     }
     if (event.ctrlKey && CTRL_GUARDED_KEYS.has(event.code) && this.isGameplayInputActive(event.target)) {
       event.preventDefault();
