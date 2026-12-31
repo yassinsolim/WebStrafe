@@ -58,11 +58,6 @@
   border-bottom-color: var(--ws-ember);
 }
 
-.set-nav-btn:focus-visible {
-  outline: 2px solid var(--ws-prism);
-  outline-offset: 1px;
-}
-
 .set-pages {
   position: relative;
   flex: 1;
@@ -701,6 +696,12 @@
   height: 100%;
   opacity: 0;
   cursor: pointer;
+}
+
+/* the input is invisible, so its swatch carries the focus ring */
+.set-color-custom:has(.set-color:focus-visible) {
+  outline: 2px solid var(--ws-prism);
+  outline-offset: 3px;
 }
 
 .set-hex {

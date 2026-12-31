@@ -392,11 +392,11 @@ export class ViewmodelRenderer {
     const lookY = step > 0 ? (lookDelta.y / step) * LOOK_RATE_TO_FRAME : 0;
     springStep(this.swayX, clamp(-lookX * 0.00022 * ms * profile.sway, 0.03), profile.swayHalflife, step);
     springStep(this.swayY, clamp(lookY * 0.00022 * ms * profile.sway, 0.03), profile.swayHalflife, step);
-    springStep(this.swayRotY, clamp(-lookX * 0.0002 * ms * profile.rotationSway, 0.06), profile.swayHalflife, step);
+    springStep(this.swayRotY, clamp(lookX * 0.0002 * ms * profile.rotationSway, 0.06), profile.swayHalflife, step);
     springStep(this.swayRotX, clamp(lookY * 0.0002 * ms * profile.rotationSway, 0.06), profile.swayHalflife, step);
 
     const lowerY = -0.02 * moveAmt * profile.lower;
-    const lowerPitch = 0.06 * moveAmt * profile.lower;
+    const lowerPitch = -0.06 * moveAmt * profile.lower;
 
     // a hard landing kicks the spring downward; it dips over a few frames and settles
     const touchedDown = grounded === undefined ? velocity.y > -1 : grounded && !this.wasGrounded;
@@ -431,7 +431,7 @@ export class ViewmodelRenderer {
       }
       const kick = softLimit(total);
       kickZ = kick * recoil.back;
-      kickPitch = -kick * recoil.pitch;
+      kickPitch = kick * recoil.pitch;
       kickRoll = kick * recoil.roll;
     }
 

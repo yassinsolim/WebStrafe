@@ -5,6 +5,8 @@
 .main-menu button { cursor: pointer; }
 .main-menu button:disabled { cursor: default; opacity: 0.35; }
 .main-menu button:focus-visible, .main-menu a:focus-visible { outline: 2px solid var(--ws-prism); outline-offset: 3px; }
+/* these fill a scrolling strip or list, which would cut an outer ring off */
+.main-menu .menu-map-card:focus-visible, .main-menu .set-nav-btn:focus-visible { outline-offset: -2px; }
 .menu-bg { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(115deg, #111513 15%, #252c26 55%, #171c19 78%); }
 .menu-bg::after { content: ''; position: absolute; inset: 0; opacity: 0.2; background: repeating-linear-gradient(125deg, transparent 0 119px, #89917f26 120px, transparent 121px 240px); }
 .menu-shell { position: relative; z-index: 1; display: grid; grid-template-columns: 176px minmax(0, 1fr); grid-template-rows: 84px minmax(0, 1fr) 84px; grid-template-areas: 'top top' 'nav main' 'foot foot'; width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 0 32px; }
@@ -192,6 +194,7 @@
   .menu-name-input { font-size: 14px !important; }
   .menu-nav { flex-direction: row; padding: 0; gap: 18px; border-right: 0; border-bottom: 1px solid var(--ws-line); overflow-x: auto; scrollbar-width: none; }
   .menu-tab { flex: none; min-height: 46px; padding: 0; font-size: 14px !important; border-bottom: 2px solid transparent; }
+  .main-menu .menu-tab:focus-visible { outline-offset: -2px; }
   .menu-tab-index { display: none; }
   .menu-tab.is-active { background: transparent; border-bottom-color: var(--ws-ember); }
   .menu-tab[data-section='settings'], .menu-tab[data-section='credits'] { margin: 0; font-size: 14px !important; }
