@@ -18,12 +18,15 @@ export interface AdaptiveResolutionOptions {
   windowMs?: number;
 }
 
+/** how much of the peak rate each window keeps: 144 Hz fades to 60 Hz in about 80 windows */
+const PEAK_KEEP = 0.99;
+
 export class AdaptiveResolution {
   private scale = 1;
   private windowSum = 0;
   private windowFrames = 0;
   private goodWindows = 0;
-  /** best window rate so far, about the display refresh rate */
+  /** best recent window rate, about the display refresh rate; fades so a slower display (or battery saver) is learned */
   private peakFps = 0;
   /** windows since the last climb, -1 when there hasn't been one */
   private sinceRaise = -1;
@@ -62,6 +65,7 @@ export class AdaptiveResolution {
     this.goodWindows = 0;
     this.sinceRaise = -1;
     this.wait = this.raiseAfter;
+    this.peakFps = 0;
   }
 
   /** feed one frame time; returns true when the scale changed */
@@ -74,7 +78,7 @@ export class AdaptiveResolution {
     const fps = (1000 * this.windowFrames) / this.windowSum;
     this.windowSum = 0;
     this.windowFrames = 0;
-    this.peakFps = Math.max(this.peakFps, fps);
+    this.peakFps = Math.max(this.peakFps * PEAK_KEEP, fps);
     if (this.sinceRaise >= 0) this.sinceRaise += 1;
     if (fps < this.lowFps && this.scale > this.minScale) {
       // the last climb didn't hold: wait twice as long before the next

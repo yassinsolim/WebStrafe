@@ -131,6 +131,44 @@ describe('InputManager crouch', () => {
     expect(menuCtrlD.defaultPrevented).toBe(false);
     input.dispose();
   });
+
+  it.each(['KeyR', 'KeyP', 'KeyH', 'KeyG', 'KeyY'])('keeps ctrl + %s from reaching the browser while crouched', (code) => {
+    const { input } = setupInput();
+    const event = Object.assign(inputEvent('keydown', code, code), { ctrlKey: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    input.dispose();
+  });
+});
+
+describe('InputManager typing in a menu field', () => {
+  function type(code: string, target: EventTarget): void {
+    window.dispatchEvent(Object.defineProperty(inputEvent('keydown', code, code), 'target', { value: target }));
+    window.dispatchEvent(inputEvent('keyup', code, code));
+  }
+  const KEYS = ['Space', 'KeyY', 'KeyR', 'KeyT', 'KeyP', 'KeyH', 'KeyG', 'KeyN'];
+
+  it('queues no game or debug action for the letters of a name', () => {
+    const { input, documentTarget } = setupInput();
+    const field = Object.assign(new EventTarget(), { tagName: 'INPUT' });
+    documentTarget.pointerLockElement = null;
+    documentTarget.activeElement = field;
+    const idle = input.consumeActions();
+    for (const code of KEYS) type(code, field);
+    expect(input.consumeActions()).toEqual(idle);
+    expect(input.sampleMoveInput().jumpPressed).toBe(false);
+    input.dispose();
+  });
+
+  it('still plays when a settings slider kept the focus under pointer lock', () => {
+    const { input, documentTarget } = setupInput();
+    const slider = Object.assign(new EventTarget(), { tagName: 'INPUT' });
+    documentTarget.activeElement = slider;
+    for (const code of KEYS) type(code, slider);
+    expect(input.consumeActions()).toMatchObject({ resetPressed: true, restartRunPressed: true, inspectPressed: true });
+    expect(input.sampleMoveInput().jumpPressed).toBe(true);
+    input.dispose();
+  });
 });
 
 describe('InputManager pointer-lock look input', () => {

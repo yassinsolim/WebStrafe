@@ -31,6 +31,29 @@ def reset_scene():
     return scene
 
 
+def enable_gpu(with_cpu=True):
+    """points cycles at the first gpu backend this machine really has (metal on macs,
+    optix/cuda/hip/oneapi elsewhere), or at the cpu when there is none. returns whether
+    a gpu is used. a backend the build doesn't know raises TypeError; one it knows but
+    has no card for just lists no devices"""
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    cycles = bpy.context.scene.cycles
+    for backend in ("METAL", "OPTIX", "CUDA", "HIP", "ONEAPI"):
+        try:
+            prefs.compute_device_type = backend
+        except TypeError:
+            continue
+        prefs.get_devices()
+        if any(d.type == backend for d in prefs.devices):
+            for d in prefs.devices:
+                d.use = d.type == backend or (with_cpu and d.type == "CPU")
+            cycles.device = "GPU"
+            return True
+    cycles.device = "CPU"
+    print("[blender] no gpu for cycles, using the cpu (slower)")
+    return False
+
+
 def principled(name, color, roughness=0.5, metallic=0.0, emission=None, emission_strength=0.0, alpha=1.0):
     """plain pbr material that the gltf exporter maps 1:1 to MeshStandardMaterial"""
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)

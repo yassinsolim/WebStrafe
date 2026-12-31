@@ -356,6 +356,8 @@ export class ArmorCharacter {
     this.material.dispose();
     this.farMaterial.dispose();
     this.skinMaterial.dispose();
+    // the bone texture
+    this.skeleton.dispose();
     this.root.removeFromParent();
   }
 

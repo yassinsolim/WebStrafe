@@ -107,6 +107,42 @@ export function pinchView(start: OrbitView, startGapPx: number, gapPx: number): 
   return zoomView(start, startGapPx / gapPx);
 }
 
+export type StageKeyAction =
+  | { kind: 'orbit'; dx: number; dy: number }
+  | { kind: 'zoom'; factor: number }
+  | { kind: 'reset' };
+
+const KEY_ORBIT_PX = 36;
+const KEY_ZOOM = 1.15;
+
+/** what a key does on the stage, null for keys and browser shortcuts (ctrl +, alt left) it leaves alone */
+export function stageKeyAction(
+  event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey'>,
+): StageKeyAction | null {
+  if (event.ctrlKey || event.metaKey || event.altKey) return null;
+  switch (event.key) {
+    case 'ArrowLeft':
+      return { kind: 'orbit', dx: -KEY_ORBIT_PX, dy: 0 };
+    case 'ArrowRight':
+      return { kind: 'orbit', dx: KEY_ORBIT_PX, dy: 0 };
+    case 'ArrowUp':
+      return { kind: 'orbit', dx: 0, dy: -KEY_ORBIT_PX };
+    case 'ArrowDown':
+      return { kind: 'orbit', dx: 0, dy: KEY_ORBIT_PX };
+    case '+':
+    case '=':
+      return { kind: 'zoom', factor: 1 / KEY_ZOOM };
+    case '-':
+    case '_':
+      return { kind: 'zoom', factor: KEY_ZOOM };
+    case 'Home':
+    case '0':
+      return { kind: 'reset' };
+    default:
+      return null;
+  }
+}
+
 /** framerate independent ease of `current` towards `goal`, `rate` per second */
 export function damp(current: number, goal: number, rate: number, dt: number): number {
   return current + (goal - current) * (1 - Math.exp(-rate * Math.max(0, dt)));

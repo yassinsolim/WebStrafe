@@ -12,6 +12,7 @@
  * all bench traffic goes to `webstrafe_bench_<random>` so it never lands in a real lobby.
  * both clients run in this process, so one-way latency uses a single clock.
  */
+import { readFileSync } from 'node:fs';
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
 
 const url = process.env.VITE_SUPABASE_URL;
@@ -169,7 +170,8 @@ function report(ep: Endpoint, expected: Record<string, number>): Record<string, 
 }
 
 async function presenceMode(): Promise<void> {
-  const maps = ['surf_prismline', 'bhop_emberdrift', 'aim_ochrecut', 'movement_test_scene'];
+  const manifest = JSON.parse(readFileSync(new URL('../../public/maps/manifest.json', import.meta.url), 'utf8')) as { maps: { id: string }[] };
+  const maps = manifest.maps.map((entry) => entry.id);
   const client = makeClient();
   for (const map of maps) {
     const channel = client.channel(`webstrafe_room_v1_${map}`);

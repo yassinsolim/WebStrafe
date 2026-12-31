@@ -46,6 +46,7 @@ const browser = await chromium.launch({
   headless: software,
   executablePath: process.env.CHROME || undefined,
   args: software ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] : gpuArgs,
+  args: [process.platform === 'darwin' ? '--use-angle=metal' : '--use-angle=default', '--ignore-gpu-blocklist'],
 });
 const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
 let failed = 0;

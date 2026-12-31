@@ -526,13 +526,7 @@ export class CombatHud {
     this.lastKillFeedSig = sig;
     // keyed update: lines already on screen stay attached so their entry
     // animation doesn't replay; new kills are always the newest, so they append
-    const seen = new Map<number, number>();
-    const keyed = entries.map((entry) => {
-      const n = seen.get(entry.createdAtMs) ?? 0;
-      seen.set(entry.createdAtMs, n + 1);
-      return { entry, key: `${entry.createdAtMs}:${n}` };
-    });
-    const wanted = new Set(keyed.map((item) => item.key));
+    const wanted = new Set(entries.map((entry) => String(entry.id)));
     const existing = new Map<string, HTMLDivElement>();
     for (const child of Array.from(this.killFeedEl.children) as HTMLDivElement[]) {
       const key = child.dataset.key ?? '';
@@ -542,7 +536,8 @@ export class CombatHud {
         child.remove();
       }
     }
-    for (const { entry, key } of keyed) {
+    for (const entry of entries) {
+      const key = String(entry.id);
       const view = killfeedLineView(entry, nowMs, KILLFEED_TTL_MS, KILLFEED_FADE_MS);
       let line = existing.get(key);
       if (!line) {

@@ -172,6 +172,30 @@ The old values reached 90% of 9.5 m/s in 0.086 s and stopped in 0.453 s.
   and a normal jump now lands at 7.67 m/s, so every jump dips. CS2 has a land
   dip too (`weapon_land_dip_amt`), so this may be fine as is.
 
+## Ramps, walls and frame rate
+
+- **Only slopes from 40° to 82° are surf** (`surf_min_angle_deg`,
+  `surf_max_angle_deg`). Touching a wall used to count too, which held you in the
+  air against it and swallowed jumps next to one.
+- **Surf grace is 20 ticks of memory, not a surface.** After real ramp
+  contact it keeps the `surf` mode and carries the ramp speed onto a floor
+  without friction. It never allows a jump in mid-air, never delays a held
+  jump on the floor and never pulls you towards a ramp you have left.
+- **Collisions clip and nothing adds speed back.** `slideMove` clips the velocity
+  against each plane it hits, and against the corner when there are two. The old
+  edge rescue (`sv_surf_edge_slip`) restored speed after a hit, which could add
+  energy or pin you where a ramp meets a wall. A map that still sets that cvar
+  gets it rejected like any unknown name.
+- **The mouse turn is spread over the ticks of a frame.** `tick` takes
+  `lookFraction`, how much of the frame's turn had happened by that tick. With
+  the whole turn on the first tick, a 2 s zigzag strafe from 10 m/s ended at
+  11.02 m/s at 30 fps and 13.28 m/s at 240 fps. Now both end at 13.3 m/s.
+- **The camera is drawn between the last two ticks.** `getRenderFeet` and
+  `getRenderEyeHeight` interpolate, so a frame rate that isn't a multiple of
+  128 doesn't judder. The view angle isn't delayed. The eye is drawn up to one
+  tick behind the simulation (4.7 cm at 6 m/s), and shots and knife swings start
+  from the drawn eye so they go where the crosshair is.
+
 ## Tests
 
 - `src/movement/__tests__/Cs2Values.test.ts` pins every changed value: the
@@ -183,6 +207,9 @@ The old values reached 90% of 9.5 m/s in 0.086 s and stopped in 0.453 s.
   rule.
 - `src/world/__tests__/BuiltMaps.test.ts` runs the bhop course and every surf
   stage at knife speed with each map's shipped cvars.
+- `src/movement/__tests__/SurfContact.test.ts` covers walls, ramp ends and jumps
+  around ramps, `FrameRate.test.ts` the strafe gain and the drawn camera from 30
+  to 240 fps.
 
 ## Sources
 

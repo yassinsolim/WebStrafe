@@ -3,6 +3,8 @@
 //   PLAYWRIGHT_MODULE=... CHROME=... [BYPASS_FILE=...] node tools/qa/surf-fps.mjs <base> map1 map2 ...
 import { readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const base = process.argv[2];
 const maps = process.argv.slice(3);
@@ -69,11 +71,11 @@ for (const map of maps) {
     const m = await measure(4000);
     samples.push({ view: v.name, fps: +m.fps.toFixed(1), p95FrameMs: +m.p95.toFixed(1) });
   }
-  await page.screenshot({ path: `/tmp/surf-fps-${map}.png` });
+  await page.screenshot({ path: join(tmpdir(), `surf-fps-${map}.png`) });
   const fps = samples.map((s) => s.fps);
   report.maps.push({ map, minFps: Math.min(...fps), meanFps: +(fps.reduce((a, b) => a + b, 0) / fps.length).toFixed(1), samples });
   console.log(JSON.stringify(report.maps.at(-1)));
 }
 report.errors = errors;
-writeFileSync(process.env.REPORT ?? '/tmp/surf-fps.json', JSON.stringify(report, null, 2));
+writeFileSync(process.env.REPORT ?? join(tmpdir(), 'surf-fps.json'), JSON.stringify(report, null, 2));
 await browser.close();

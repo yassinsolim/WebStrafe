@@ -84,12 +84,14 @@ export class CharacterPreview {
   private loadToken = 0;
   private knifePick: KnifeLoadoutSelection = defaultKnifeSelection();
   private knifeKey = '';
+  private knifeHand: Object3D | null = null;
   private knifeToken = 0;
   private knife: Object3D | null = null;
   private clock: number | null = null;
   private rafHandle: number | null = null;
   private startTime = 0;
   private lastFrame = 0;
+  private frameSlot = 0;
   private baseYaw = 0;
   private running = false;
   private readonly resizeObserver: ResizeObserver;
@@ -232,6 +234,8 @@ export class CharacterPreview {
     const token = ++this.loadToken;
     if (this.character) {
       this.character.setLook(this.look, this.team);
+      // the fallback body comes with a new rig, the knife has to follow
+      void this.syncKnife();
       return;
     }
     this.container.classList.add('is-loading');
@@ -258,8 +262,9 @@ export class CharacterPreview {
     const hand = this.character?.rig?.rightWeaponHand;
     const pick = this.knifePick;
     const key = `${pick.knifeId}|${pick.finishId}|${pick.wear}|${pick.seed}`;
-    if (!hand || key === this.knifeKey) return;
+    if (!hand || (key === this.knifeKey && hand === this.knifeHand)) return;
     this.knifeKey = key;
+    this.knifeHand = hand;
     const token = ++this.knifeToken;
     const model = (await loadKnifeModel(pick.knifeId)) ?? buildProceduralKnife(getKnife(pick.knifeId));
     if (token !== this.knifeToken || this.character?.rig?.rightWeaponHand !== hand) {
@@ -292,6 +297,7 @@ export class CharacterPreview {
     this.running = true;
     this.startTime = performance.now();
     this.lastFrame = this.startTime;
+    this.frameSlot = this.startTime;
     const loop = () => {
       if (!this.running) {
         return;
@@ -299,9 +305,14 @@ export class CharacterPreview {
       const now = performance.now();
       if (document.hidden || (this.clock === null && now - this.lastFrame < MIN_FRAME_MS)) {
         if (document.hidden) this.lastFrame = now;
+      const sinceSlot = now - this.frameSlot;
+      if (document.hidden || (this.clock === null && sinceSlot < PREVIEW_FRAME_MS - 0.5)) {
+        if (document.hidden) this.lastFrame = this.frameSlot = now;
         this.rafHandle = requestAnimationFrame(loop);
         return;
       }
+      // step by whole slots so the cap averages 60 fps on any refresh rate, resync after a gap
+      this.frameSlot = sinceSlot < PREVIEW_FRAME_MS * 2 ? this.frameSlot + PREVIEW_FRAME_MS : now;
       const dt = Math.min(0.05, (now - this.lastFrame) / 1000);
       this.lastFrame = now;
       this.pivot.rotation.y = this.baseYaw;
@@ -330,6 +341,8 @@ export class CharacterPreview {
 
   dispose(): void {
     this.stop();
+    // a character still loading must not attach to a dead stage
+    this.loadToken += 1;
     this.resizeObserver.disconnect();
     if (this.knife) disposeHeldKnife(this.knife);
     this.knife = null;

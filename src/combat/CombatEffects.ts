@@ -230,6 +230,18 @@ const BLOOD_MIST: BurstStyle = { gravity: -3, drag: 3, stretch: 0 };
 
 const BORE_AXIS = new Vector3(0, 0, -1);
 
+function flashMaterial(color: Color, map: DataTexture): SpriteMaterial {
+  return new SpriteMaterial({
+    color,
+    map,
+    transparent: true,
+    opacity: 1,
+    blending: AdditiveBlending,
+    depthWrite: false,
+    depthTest: true,
+  });
+}
+
 /** Weapon-authored world feedback with deterministic expiry and disposal. */
 export class CombatEffects {
   private readonly active: ActiveEffect[] = [];
@@ -276,6 +288,26 @@ export class CombatEffects {
   public setQuality(preset: QualityPreset): void {
     this.density = preset.effectDensity;
     this.decals?.setMaxDecals(preset.maxDecals);
+  }
+
+  /**
+   * one of everything a shot draws, for the loading screen's shader compile. effect
+   * materials live as long as their shot, so without a compiled copy that stays
+   * around, every lone shot links its programs again. never drawn, nothing to dispose.
+   */
+  public createWarmUpObjects(): { world: Object3D[]; overlay: Object3D[] } {
+    const origin = new Vector3();
+    const color = new Color();
+    return {
+      world: [
+        new TracerRibbon({ core: color, glow: color, width: 1, minPixels: 1, resolution: this.resolution }),
+        new ParticleBurst(origin, [], SPARKS),
+        new ParticleBurst(origin, [], DEBRIS),
+        new Sprite(flashMaterial(color, this.flashTexture)),
+        ...(this.decals ? [this.decals.createMesh()] : []),
+      ],
+      overlay: [new Sprite(flashMaterial(color, this.flashTexture))],
+    };
   }
 
   /** drawing buffer size, so tracer widths are right in pixels */
@@ -520,6 +552,13 @@ export class CombatEffects {
   private spawnMuzzle(request: ShotEffectRequest, direction: Vector3, profile: ShotEffectProfile): void {
     const flash = this.muzzles.take();
     const remote = request.remote === true;
+    const coreMaterial = flashMaterial(hdr(profile.flashColor, profile.flashIntensity), this.flashTexture);
+    coreMaterial.rotation = this.random() * Math.PI * 2;
+    const core = new Sprite(coreMaterial);
+    this.puffTexture ??= createPuffTexture();
+    const glowMaterial = flashMaterial(hdr(profile.flashColor, profile.flashIntensity * 0.22), this.puffTexture);
+    const glow = new Sprite(glowMaterial);
+    group.add(glow, core);
     // Local muzzle feedback belongs to the first-person layer. A world-space
     // flash is otherwise overwritten by the later clearDepth + viewmodel pass.
     // Remote flashes continue to live at their physical world muzzle.
@@ -791,6 +830,10 @@ export class CombatEffects {
     // next to the crosshair, capped so a long miss never becomes a billboard
     const scale = Math.min(0.42, Math.max(profile.impactScale, distance * 0.018));
     const flash = this.takePop(profile.impactColor, 5);
+    const scale = Math.min(0.42, Math.max(profile.impactScale, distance * 0.0045));
+    const material = flashMaterial(hdr(profile.impactColor, 5), this.flashTexture);
+    material.rotation = this.random() * Math.PI * 2;
+    const flash = new Sprite(material);
     flash.position.copy(request.to).addScaledVector(normal, 0.03);
     flash.scale.setScalar(scale);
     flash.userData.effectType = 'impact';
@@ -829,6 +872,9 @@ export class CombatEffects {
     incoming.multiplyScalar(1 / distance);
 
     const spark = this.takePop(profile.impactColor, 4);
+    const material = flashMaterial(hdr(profile.impactColor, 4), this.flashTexture);
+    material.rotation = this.random() * Math.PI * 2;
+    const spark = new Sprite(material);
     const backstep = Math.min(0.32, Math.max(0.12, distance * 0.025));
     spark.position.copy(request.to).addScaledVector(incoming, -backstep);
     const scale = request.weaponId === 'awp' ? 0.09 : 0.085;

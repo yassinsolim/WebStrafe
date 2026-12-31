@@ -196,7 +196,8 @@ try {
   await sleep(400);
   const board = await qa(A, (q) => q.scoreboardText());
   await A.page.keyboard.up('Tab');
-  check('scoreboard shows the players and kills', !!board && ids.every((id) => true) && /[1-9]/.test(board), { text: board?.slice(0, 200) });
+  const names = await Promise.all(clients.map(async (c) => (await state(c)).name));
+  check('scoreboard shows the players and kills', !!board && names.every((name) => name && board.includes(name)) && /[1-9]/.test(board), { names, text: board?.slice(0, 200) });
 
   // host handoff: hide the host's tab behind a new tab
   const hosts = await Promise.all(clients.map(async (c) => (await state(c)).hosting));

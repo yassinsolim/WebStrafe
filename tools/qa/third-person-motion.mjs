@@ -16,7 +16,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright')
 const browser = await chromium.launch({
   headless: true,
   executablePath: process.env.CHROME || undefined,
-  args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', ...(process.env.LOCAL_IP ? [`--host-resolver-rules=MAP localhost ${process.env.LOCAL_IP}`] : [])],
+  args: [process.platform === 'darwin' ? '--use-angle=metal' : '--use-angle=default', '--enable-gpu', '--ignore-gpu-blocklist', ...(process.env.LOCAL_IP ? [`--host-resolver-rules=MAP localhost ${process.env.LOCAL_IP}`] : [])],
 });
 const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
 await context.route(/supabase\.(co|in)/, (route) => route.abort());
@@ -138,3 +138,4 @@ if (!video && frames.length) {
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...inputs, '-filter_complex', filter, path.join(output, 'sheet.png')]);
 }
 console.log(JSON.stringify({ frames: frames.length, errors }, null, 1));
+if (errors.length) process.exitCode = 1;

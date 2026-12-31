@@ -8,6 +8,7 @@ import {
   InstancedMesh,
   LoadingManager,
   Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
   Vector3,
@@ -303,7 +304,8 @@ export class MapLoader {
       else alignNormals(child);
 
       const source = child.material;
-      if (source instanceof MeshStandardMaterial) {
+      // unlit gltf materials (KHR_materials_unlit) load as MeshBasicMaterial, keep their texture and colour
+      if (source instanceof MeshStandardMaterial || source instanceof MeshBasicMaterial) {
         source.side = DoubleSide;
         source.needsUpdate = true;
       } else {

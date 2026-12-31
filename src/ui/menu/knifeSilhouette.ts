@@ -26,8 +26,11 @@ export function knifeSilhouette(def: KnifeDef): KnifeSilhouette {
   let maxY = Math.max(...points.map((p) => -p.y + s.bladeHeight * 0.5));
   const handleH = handleHeight(s.handle, s.bladeHeight);
   const handle = handlePath(s.handle, s.handleLength, handleH);
-  minY = Math.min(minY, -handleH / 2 - (s.handle === 'ring' ? handleH * 0.9 : 0));
-  maxY = Math.max(maxY, handleH / 2 + (s.handle === 'tee' ? handleH * 0.7 : 0));
+  // how far the ring and the push grip reach past the plain handle, see handlePath
+  const handleTop = s.handle === 'ring' ? 0.9 : s.handle === 'tee' ? 0.7 : 0.5;
+  const handleBottom = s.handle === 'ring' ? 0.9 : s.handle === 'tee' ? 1.4 : 0.5;
+  minY = Math.min(minY, -handleH * handleTop);
+  maxY = Math.max(maxY, handleH * handleBottom);
 
   let guard: string | null = null;
   if (s.guard !== 'none') {
@@ -37,7 +40,9 @@ export function knifeSilhouette(def: KnifeDef): KnifeSilhouette {
     maxY = Math.max(maxY, gh / 2);
   }
 
-  const minX = -s.handleLength - (s.handle === 'ring' ? handleH : 0);
+  const handleReach =
+    s.handle === 'ring' ? s.handleLength + handleH * 1.17 : s.handle === 'tee' ? s.handleLength * 0.55 : s.handleLength;
+  const minX = -handleReach;
   const maxX = bladeX + s.bladeLength;
   const viewBox = [minX - PAD, minY - PAD, maxX - minX + PAD * 2, maxY - minY + PAD * 2].map(fmt).join(' ');
   return { viewBox, blade, handle, guard };

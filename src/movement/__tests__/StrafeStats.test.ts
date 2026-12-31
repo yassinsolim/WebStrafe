@@ -197,7 +197,6 @@ describe('strafe stats', () => {
       'pitchRad',
       'position',
       'surfContactGraceTicks',
-      'surfContactNormal',
       'velocity',
       'viewEase',
       'yawRad',

@@ -20,15 +20,11 @@ import {
   Vector3,
   WebGLRenderTarget,
   WebGLRenderer,
-  type Camera,
-  type Texture,
 } from 'three';
 import { InputManager } from '../core/InputManager';
 import { FixedInputActionBuffer } from '../core/FixedInputActionBuffer';
 import { selectWeaponFromInput } from '../core/GameplayWeaponInput';
 import { MovementController } from '../movement/MovementController';
-import { runMovementAcceptanceDiagnostics } from '../movement/MovementAcceptanceDiagnostics';
-import { logMovementAcceptance } from '../movement/MovementTestScene';
 import type { MovementDebugState } from '../movement/types';
 import { KnifeAudio, type KnifeSoundProfile } from '../audio/KnifeAudio';
 import { FoleyPlayer } from '../audio/Foley';
@@ -41,7 +37,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import type { FirearmId as GunId } from '../combat/FirearmTiming';
 import { ViewmodelSystem, type ViewAction } from '../viewmodel/ViewmodelSystem';
 import { parseShotRequest, type ShotRequest } from './shotMode';
-import { runGripCheck } from '../viewmodel/gripCheckRun';
+import { devToolsEnabled } from './devTools';
 import { FramePerf } from './FramePerf';
 import { AdaptiveResolution } from './AdaptiveResolution';
 import { SpeedFeel } from './SpeedFeel';
@@ -60,7 +56,6 @@ import { LoadingScreen } from '../ui/LoadingScreen';
 import { MainMenu } from '../ui/MainMenu';
 import { cloneSettings, defaultSettings, loadSettings, saveSettings, type GameSettings } from '../ui/SettingsStore';
 import { LeaderboardService, sanitizeLeaderboardName } from '../network/LeaderboardService';
-import { MultiplayerClient } from '../network/MultiplayerClient';
 import { createMultiplayer } from '../network/createMultiplayer';
 import { OfflineMultiplayer } from '../network/OfflineMultiplayer';
 import type { MultiplayerTransport } from '../network/MultiplayerTransport';
@@ -109,6 +104,7 @@ import { loadSelectedMapId, saveSelectedMapId } from '../world/MapSelectionStore
 import { groundResolvedSpawn, type ResolvedSpawn } from '../world/SpawnResolver';
 import { resolveRunGoal, type GoalPad } from '../world/RunGoal';
 import { MapEnvironment } from '../world/MapEnvironment';
+import { disposeLoadedMap } from '../world/disposeMap';
 import { MapTriggers } from '../world/MapTriggers';
 import { SurfaceProbe } from '../world/SurfaceProbe';
 import { listMetaSpawns, pickSpawnAwayFrom, resolveBotAnchor } from '../world/SpawnPoints';
@@ -118,7 +114,6 @@ import { getAudioEngine } from '../audio/AudioEngine';
 import { MovementAudioTracker } from '../audio/MovementAudio';
 import type { DeathEvent, HitEvent, ShotEvent } from '../network/MultiplayerTransport';
 import { GameHud } from '../ui/hud/GameHud';
-import { runHudDemo } from '../ui/hud/hudDemo';
 import { damageDirection } from '../ui/hud/hudMath';
 import { mapTypeFromId, showsRunTimer } from '../ui/menu/menuInfo';
 import { PlayerCharacter } from '../characters/PlayerCharacter';
@@ -186,7 +181,8 @@ export class GameApp {
   private readonly mapLoader = new MapLoader();
   private readonly hud: HUD;
   private readonly leaderboard = new LeaderboardService();
-  private multiplayer: MultiplayerTransport = new MultiplayerClient();
+  // the real transport is picked in init(); until then nothing may connect
+  private multiplayer: MultiplayerTransport = new OfflineMultiplayer();
   private readonly remotePlayers = new RemotePlayersRenderer();
   private readonly knifeAudio = new KnifeAudio();
   private readonly remoteKnifeAudio = new KnifeAudio();
@@ -276,12 +272,16 @@ export class GameApp {
   private selectedMapId = '';
   private loadedMap: LoadedMap | null = null;
   private loadedMapRoot: Group | null = null;
+  /** the newest map's shader compile; a replaced map is only disposed once it settles */
+  private shaderPrecompile: Promise<void> = Promise.resolve();
   private readonly mapEnvironment: MapEnvironment;
   private mapTriggers: MapTriggers | null = null;
   /** every authored spawn seated on the collision, spawns[0] first */
   private spawnPoints: ResolvedSpawn[] = [];
 
   private accumulator = 0;
+  /** how far this frame is between the last two ticks, 0..1 */
+  private renderAlpha = 1;
   private lastFrameTime = 0;
   private running = false;
   private playing = false;
@@ -302,6 +302,7 @@ export class GameApp {
   private readonly tmpForward = new Vector3();
   private readonly tmpDesiredCameraPos = new Vector3();
   private readonly tmpLookAt = new Vector3();
+  private readonly tmpPlayerFeet = new Vector3();
 
   // --- v2 ui + audio state ---
   private readonly audio = getAudioEngine();
@@ -458,12 +459,7 @@ export class GameApp {
       },
       canResume: (mapId) => this.loadedMap?.entry.id === mapId && !this.runComplete && this.finishedRunTimeMs === null,
       onMapSelected: (mapId) => {
-        this.selectedMapId = mapId;
-        this.persistSelectedMapId(mapId);
-        this.remotePlayers.applySnapshot([], null);
-        this.backstabTargets = [];
-        void this.refreshLeaderboard(mapId);
-        this.syncBoardsPanel(mapId);
+        this.selectMap(mapId);
         this.syncMultiplayerIdentity();
         void this.prefetchSelectedMap();
       },
@@ -635,12 +631,25 @@ export class GameApp {
     this.syncMultiplayerIdentity();
     void this.refreshLeaderboard(this.selectedMapId);
 
-    const acceptanceLog = runMovementAcceptanceDiagnostics();
-    logMovementAcceptance(acceptanceLog);
+    if (devToolsEnabled()) {
+      void this.logMovementAcceptance();
+    }
 
     this.running = true;
     this.lastFrameTime = performance.now();
     requestAnimationFrame(this.loop);
+  }
+
+  /**
+   * dev builds only: a quick movement self-test in the console.
+   * imported on demand so players neither download nor run it.
+   */
+  private async logMovementAcceptance(): Promise<void> {
+    const [{ runMovementAcceptanceDiagnostics }, { logMovementAcceptance }] = await Promise.all([
+      import('../movement/MovementAcceptanceDiagnostics'),
+      import('../movement/MovementTestScene'),
+    ]);
+    logMovementAcceptance(runMovementAcceptanceDiagnostics());
   }
 
   /** cone radius of the held gun for the crosshair, radians, refreshed every frame */
@@ -654,6 +663,10 @@ export class GameApp {
       clearTimeout(this.deathPresentationTimer);
       this.deathPresentationTimer = null;
     }
+    if (this.respawnFallbackTimer !== null) {
+      clearTimeout(this.respawnFallbackTimer);
+      this.respawnFallbackTimer = null;
+    }
     this.multiplayer.disconnect();
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('keydown', this.onGlobalKeyDown);
@@ -662,6 +675,14 @@ export class GameApp {
     this.input.dispose();
     this.surf.dispose();
     this.boardsPanel?.dispose();
+    this.playerCharacter?.dispose();
+    this.surfaceProbe?.dispose();
+    this.viewmodelProbe.dispose();
+    this.mapEnvironment.dispose();
+    if (this.loadedMap) {
+      disposeLoadedMap(this.loadedMap);
+      this.loadedMap = null;
+    }
     this.pipeline.dispose();
     this.renderer.dispose();
     this.combatEffects?.dispose();
@@ -834,7 +855,10 @@ export class GameApp {
         // cs2 run speed follows the held weapon, and the awp's scoped value while zoomed
         // (knife 250 u/s, deagle 230, awp 200 or 100). outside combat you hold the knife
         this.movement.setMaxSpeedCap(weaponMaxSpeed(this.weapon.getActive(), this.combatAim.isScoped()));
-        this.movement.tick(FIXED_TICK_DT, moveInput, this.collisionWorld);
+        // the tick ends `accumulator` seconds before this frame does, so that much of the
+        // frame's mouse turn is still to come
+        const lookFraction = Math.max(0, 1 - this.accumulator / frameDt);
+        this.movement.tick(FIXED_TICK_DT, moveInput, this.collisionWorld, lookFraction);
         this.updateMapTriggers();
         if (this.combatEnabled) {
           this.tickCombatAim(FIXED_TICK_DT);
@@ -869,6 +893,9 @@ export class GameApp {
     this.updateCameras(frameDt, look);
     this.airStreaks.update(this.worldCamera, this.movement.getVelocity(), this.airStreakAmount());
     const cameraPosition = this.movement.getCameraPosition();
+    this.renderAlpha = this.accumulator / FIXED_TICK_DT;
+    this.updateCameras(frameDt, look);
+    const cameraPosition = this.getDrawnEye();
     this.viewmodel.setBackstabReady(
       this.playing
       && this.combatEnabled
@@ -906,7 +933,7 @@ export class GameApp {
     this.playerCharacter?.update(
       frameDt,
       time / 1000,
-      this.movement.getFeetPosition(),
+      this.movement.getRenderFeet(this.renderAlpha, this.tmpPlayerFeet),
       this.movement.getYawRad(),
       this.playing && this.debugCameraMode === 'thirdPerson',
       this.movement.getPitchRad(),
@@ -948,6 +975,15 @@ export class GameApp {
 
     requestAnimationFrame(this.loop);
   };
+
+  private selectMap(mapId: string): void {
+    this.selectedMapId = mapId;
+    this.persistSelectedMapId(mapId);
+    this.remotePlayers.applySnapshot([], null);
+    this.backstabTargets = [];
+    void this.refreshLeaderboard(mapId);
+    this.syncBoardsPanel(mapId);
+  }
 
   private persistSelectedMapId(mapId: string): void {
     if (!this.mapSources.has(mapId)) {
@@ -1018,10 +1054,12 @@ export class GameApp {
     };
 
     try {
-      // first, so it takes the link before the viewmodel asks for it
-      const loading = source.kind === 'builtin'
-        ? this.mapLoader.loadManifestEntry(source.entry, reporter)
-        : this.mapLoader.loadCustomMap(source.record, reporter);
+      // the viewmodel waits for the map's own downloads; start it early so a
+      // slow link plays without hands for a moment rather than waiting for it
+      const loading =
+        source.kind === 'builtin'
+          ? this.mapLoader.loadManifestEntry(source.entry, reporter)
+          : this.mapLoader.loadCustomMap(source.record, reporter);
       const release = holdBackgroundDownloads('viewmodel');
       const equipped = this.viewmodel.loadEquipped().catch((error: unknown) => {
         // eslint-disable-next-line no-console
@@ -1030,7 +1068,10 @@ export class GameApp {
       this.knifeAudio.preload();
       const map = await loading;
       await this.online;
+
       if (loadToken !== this.currentLoadToken) {
+        // a newer load won: loadedMap has to keep naming the map that is on screen
+        disposeLoadedMap(map);
         return;
       }
 
@@ -1042,6 +1083,7 @@ export class GameApp {
       })]);
       clearTimeout(timer);
       if (loadToken !== this.currentLoadToken) {
+        disposeLoadedMap(map);
         return;
       }
 
@@ -1049,7 +1091,8 @@ export class GameApp {
       this.loadedMap = map;
       this.activateLoadedMap(map);
       // compile the map's shaders behind the loading screen, not in the first frames of play
-      await this.precompileShaders();
+      this.shaderPrecompile = this.precompileShaders();
+      await this.shaderPrecompile;
       if (loadToken !== this.currentLoadToken) {
         return;
       }
@@ -1099,7 +1142,11 @@ export class GameApp {
     }
   }
 
-  /** parallel shader compile where the browser supports it, a failure just means compiling on first draw */
+  /**
+   * everything play draws, compiled (in parallel where the browser can) and drawn
+   * once while the loading screen still covers the canvas. a failure just means
+   * compiling on first draw
+   */
   private async precompileShaders(): Promise<void> {
     this.pipeline.clearWarmup();
     const retain = (scene: Scene, camera: Camera) => this.pipeline.warmUp(scene, camera);
@@ -1123,20 +1170,17 @@ export class GameApp {
         });
         try {
           this.mapEnvironment.setQuality(fallback);
-          this.viewmodelRenderer.syncWorldLighting(lighting(null));
-          await this.remotePlayers.warmUp(this.renderer, this.worldScene, this.worldCamera, retain);
-          await this.pipeline.warmUp(this.worldScene, this.worldCamera);
-          await this.pipeline.warmUp(this.viewmodelRenderer.scene, this.viewmodelRenderer.camera);
+          await this.warmUpScenes(fallback);
           await this.pipeline.warmUpComposite(fallback);
         } finally {
           this.mapEnvironment.setQuality(this.quality);
-          this.viewmodelRenderer.syncWorldLighting(lighting(this.quality.reflections ? this.mapEnvironment.getEnvironmentTexture() : null));
         }
       }
-      await this.remotePlayers.warmUp(this.renderer, this.worldScene, this.worldCamera, retain);
-      await this.renderer.compileAsync(this.worldScene, this.worldCamera);
-      await this.renderer.compileAsync(this.viewmodelRenderer.scene, this.viewmodelRenderer.camera);
+      await this.warmUpScenes(this.quality);
       await this.pipeline.warmUpComposite(this.pipeline.getPreset());
+      // texture uploads, the shadow map and the ao and bloom passes only happen in a real draw
+      this.mapEnvironment.update(0, this.worldCamera);
+      this.pipeline.render(this.worldScene, this.worldCamera, this.viewmodelRenderer.scene, this.viewmodelRenderer.camera);
     } catch (error) {
       // eslint-disable-next-line no-console
       console.warn('[GameApp] shader precompile failed, compiling on first draw', error);
@@ -1145,9 +1189,32 @@ export class GameApp {
     }
   }
 
+  /** the world and viewmodel with everything play adds to them later: other players and shot effects */
+  private async warmUpScenes(preset: QualityPreset): Promise<void> {
+    const probes = this.remotePlayers.createWarmUpProbes();
+    const effects = this.combatEffects?.createWarmUpObjects();
+    try {
+      await this.pipeline.warmUp(this.worldScene, this.worldCamera, [...(probes?.objects ?? []), ...(effects?.world ?? [])]);
+    } finally {
+      probes?.dispose();
+    }
+    // which lights the viewmodel gets decides its shaders, and they depend on a probe of
+    // the world from the spawn. the frame loop overwrites this, so set it right before the compile
+    this.updateCameras(0, { x: 0, y: 0 });
+    this.syncViewmodelLighting(0, preset, true);
+    await this.pipeline.warmUp(this.viewmodelRenderer.scene, this.viewmodelRenderer.camera, effects?.overlay);
+  }
+
   private activateLoadedMap(map: LoadedMap): void {
+    const previous = this.loadedMap;
+    this.loadedMap = map;
     if (this.loadedMapRoot) {
       this.worldScene.remove(this.loadedMapRoot);
+    }
+    if (previous && previous !== map) {
+      // three polls the programs of materials it is still compiling, so a superseded
+      // precompile has to finish before the map it was compiling goes away
+      void this.shaderPrecompile.then(() => disposeLoadedMap(previous));
     }
 
     const root = new Group();
@@ -1210,6 +1277,7 @@ export class GameApp {
     this.multiplayer.setRoomContext(
       this.combatEnabled
         ? {
+            mapId: map.entry.id,
             collisionWorld: this.collisionWorld,
             spawn: { position: hostBotSpawn.position.clone(), yawDeg: hostBotSpawn.yawDeg },
             botCount: mapBots,
@@ -1490,6 +1558,7 @@ export class GameApp {
       this.viewmodelRenderer.clearPresentationTransient();
       this.viewmodel.cancelInspect();
       this.knifeAudio.stopAll();
+      this.gunAudio.stopReload();
       if (this.deathPresentationTimer !== null) {
         clearTimeout(this.deathPresentationTimer);
       }
@@ -1568,7 +1637,7 @@ export class GameApp {
     if (!this.combatEffects) {
       throw new Error('[Combat] local firearm effects were not initialized');
     }
-    const origin = this.movement.getCameraPosition();
+    const origin = this.getDrawnEye();
     // view angles + aim punch, without random spread; camera punch is visual only
     const forward = this.combatAim.shotDirection(this.movement.getYawRad(), this.movement.getPitchRad());
     const result = fireLocalWeapon(
@@ -1617,7 +1686,7 @@ export class GameApp {
     if (!this.localAlive) {
       return;
     }
-    const origin = this.movement.getCameraPosition();
+    const origin = this.getDrawnEye();
     const direction = this.movement.getForwardVector();
     const held = this.weapon.getActive();
     const swing = this.localKnife.tryAttack(kind, nowMs, {
@@ -1660,7 +1729,7 @@ export class GameApp {
     const cvars = this.movement.getCvars();
     this.combatAim.tick(dt, {
       velocity: this.movement.getVelocity(),
-      grounded: this.movement.getDebugState().grounded,
+      grounded: this.movement.isGrounded(),
       // cs measures move inaccuracy against the held weapon's own max speed
       maxSpeed: this.movement.getMaxSpeed(),
       jumpImpulse: cvars.sv_jump_impulse,
@@ -1855,7 +1924,7 @@ export class GameApp {
     const dot = text.lastIndexOf('.');
     const main = dot >= 0 ? text.slice(0, dot) : text;
     const ms = dot >= 0 ? text.slice(dot) : '';
-    const [mainEl, msEl] = Array.from(this.timerLabel.children);
+    const [mainEl, msEl] = this.timerLabel.children;
     if (mainEl && mainEl.textContent !== main) {
       mainEl.textContent = main;
     }
@@ -1870,10 +1939,9 @@ export class GameApp {
     }
 
     const feet = this.movement.getFeetPosition();
-    const debug = this.movement.getDebugState();
 
     if (this.goalPad) {
-      if (!debug.grounded) {
+      if (!this.movement.isGrounded()) {
         return;
       }
       const dy = Math.abs(feet.y - this.goalPad.y);
@@ -2084,10 +2152,15 @@ export class GameApp {
   private airStreakAmount(): number {
     if (this.debugCameraMode !== 'firstPerson' || this.combatAim.isScoped()) return 0;
     return this.speedFeel.getAmount();
+  /** the eye as last drawn, so shots leave from where the crosshair was seen */
+  private getDrawnEye(): Vector3 {
+    const eye = this.movement.getRenderFeet(this.renderAlpha, new Vector3());
+    eye.y += this.movement.getRenderEyeHeight(this.renderAlpha);
+    return eye;
   }
 
   private updateCameras(dt: number, look: { x: number; y: number }): void {
-    const cameraPos = this.movement.getCameraPosition();
+    const cameraPos = this.getDrawnEye();
 
     if (this.debugCameraMode === 'firstPerson') {
       this.freecamInitialized = false;
@@ -2114,7 +2187,8 @@ export class GameApp {
         .copy(cameraPos)
         .addScaledVector(this.tmpForward, -8.2)
         .add(new Vector3(0, 3.2, 0));
-      this.worldCamera.position.lerp(this.tmpDesiredCameraPos, 0.15);
+      // 0.15 per frame at 60 fps, the same follow speed at any frame rate
+      this.worldCamera.position.lerp(this.tmpDesiredCameraPos, 1 - 0.85 ** (dt * 60));
       this.tmpLookAt.copy(cameraPos).add(new Vector3(0, 1.1, 0));
       this.worldCamera.lookAt(this.tmpLookAt);
     } else {
@@ -2153,7 +2227,12 @@ export class GameApp {
    * world (the sky capture on low), sun direction and color, and a sun ray from the
    * eye so a shadow darkens them
    */
-  private syncViewmodelLighting(dt: number): void {
+  private syncViewmodelLighting(
+    dt: number,
+    preset = this.quality,
+    // only refresh the probe while the viewmodel is on screen
+    capture = this.playing && this.debugCameraMode === 'firstPerson',
+  ): void {
     const env = this.mapEnvironment.getResolved();
     const sun = this.mapEnvironment.getSunLight();
     let target = 1;
@@ -2171,6 +2250,9 @@ export class GameApp {
       if (this.playing && this.debugCameraMode === 'firstPerson' && !this.muzzleLight?.isLit()) {
         if (field) this.viewmodelProbe.captureOnce(this.worldScene, this.worldCamera.position);
         else this.viewmodelProbe.update(this.worldScene, this.worldCamera.position, dt);
+    if (this.loadedMap && preset.viewmodelProbe) {
+      if (capture) {
+        this.viewmodelProbe.update(this.worldScene, this.worldCamera.position, dt);
       }
       environment = this.viewmodelProbe.getTexture() ?? environment;
     }
@@ -2278,7 +2360,7 @@ export class GameApp {
 
   /** leaving the start zone faster than the cap gets clamped, like surf server timers do */
   private capPrespeed(): void {
-    const velocity = this.movement.getVelocity().clone();
+    const velocity = this.movement.getVelocity();
     const cap = this.movement.getCvars().sv_maxspeed * PRESPEED_CAP_FACTOR;
     const horizontal = Math.hypot(velocity.x, velocity.z);
     if (horizontal > cap) {
@@ -2646,6 +2728,11 @@ export class GameApp {
       this.showStatus(lockFailureMessage);
       return true;
     }
+    if (this.selectedMapId !== mapId) {
+      // another map was picked in the menu, but Esc resumes the loaded one: join its room, not the pick's
+      this.selectMap(mapId);
+      this.menu?.setMaps(this.getMapEntries(), mapId);
+    }
 
     if (this.combatEnabled) {
       this.startRunTimer();
@@ -2781,7 +2868,7 @@ export class GameApp {
       speed: debug.speed,
       grounded: debug.grounded,
       jumped,
-      strafeStats: this.readStrafeStats(),
+      strafeStats: this.movement.getStrafeStats(),
       pingMs: this.multiplayer.getPingMs?.() ?? null,
     });
     // timed maps use the tick timer hud from src/ui/surf instead
@@ -2856,6 +2943,7 @@ export class GameApp {
         health: this.lastLocalHealth,
         surf: this.surf.qaState(),
       }),
+      playMap: (mapId: string) => this.startPlaySession(mapId),
       togglePvp: () => this.surf.togglePvp(performance.now() + 60_000),
       hostArena: () => {
         const sim = (this.multiplayer as unknown as { hostSim?: { arena: { players: Map<string, Record<string, unknown>> } } }).hostSim;
@@ -3181,6 +3269,8 @@ export class GameApp {
     };
     (window as unknown as { __vmMask?: (w: number, h: number) => string }).__vmMask = (w, h) => maskBits(w, h).join('');
     if (shot.gripCheck) {
+      // imported on demand: capture tooling stays out of the player bundle
+      const { runGripCheck } = await import('../viewmodel/gripCheckRun');
       (window as unknown as { __gripReport?: unknown }).__gripReport = await runGripCheck(this.viewmodel, shot.gripStep);
       (window as unknown as { __shotReady?: boolean }).__shotReady = true;
       return;
@@ -3209,6 +3299,8 @@ export class GameApp {
     // let the map, lightmaps and a few frames settle before the capture
     await new Promise((resolve) => setTimeout(resolve, 1500));
     if (shot.hudDemo) {
+      // imported on demand: capture tooling stays out of the player bundle
+      const { runHudDemo } = await import('../ui/hud/hudDemo');
       runHudDemo({ variant: shot.hudDemo, gameHud: this.gameHud, combatHud: this.combatHud, killFeed: this.killFeed, localId: this.multiplayer.getLocalId(), localName: this.localPlayerName });
     }
     const info = this.renderer.info.render;
@@ -3389,7 +3481,7 @@ export class GameApp {
     if (!this.playing || !this.loadedMap || (this.combatEnabled && !this.localAlive)) {
       return;
     }
-    const origin = this.movement.getCameraPosition();
+    const origin = this.getDrawnEye();
     const forward = this.movement.getForwardVector();
     const held = this.weapon.getActive();
     const reach = meleeStats(isMeleeWeapon(held) ? held : 'knife').range[kind] + 0.35;
@@ -3443,7 +3535,11 @@ function loadPlayerName(): string {
 }
 
 function savePlayerName(name: string): void {
-  localStorage.setItem(PLAYER_NAME_STORAGE_KEY, name);
+  try {
+    localStorage.setItem(PLAYER_NAME_STORAGE_KEY, name);
+  } catch {
+    // storage blocked or full: the name still holds for this session
+  }
 }
 
 function formatRunTime(totalMs: number): string {

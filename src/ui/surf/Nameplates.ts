@@ -101,6 +101,8 @@ export class Nameplates {
     this.lastUpdateMs = now;
     const { shown } = this;
     shown.length = 0;
+    // the camera moved this frame and three only refreshes its matrices when it draws
+    camera.updateMatrixWorld();
     const seen = new Set<string>();
     for (const p of players) {
       const meta = info(p.id);

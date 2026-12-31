@@ -44,8 +44,9 @@ function fromEnv(env: ConfigEnv): SupabaseConfig | null {
   return {
     supabaseUrl: env.VITE_SUPABASE_URL,
     supabaseKey: env.VITE_SUPABASE_KEY,
-    leaderboardTable: env.VITE_SUPABASE_LEADERBOARD_TABLE ?? DEFAULT_LEADERBOARD_TABLE,
-    lobbyChannelPrefix: env.VITE_SUPABASE_LOBBY_PREFIX ?? DEFAULT_LOBBY_PREFIX,
+    // `||`, not `??`: a variable left blank in .env or the host's settings is ''
+    leaderboardTable: env.VITE_SUPABASE_LEADERBOARD_TABLE || DEFAULT_LEADERBOARD_TABLE,
+    lobbyChannelPrefix: env.VITE_SUPABASE_LOBBY_PREFIX || DEFAULT_LOBBY_PREFIX,
   };
 }
 
@@ -62,8 +63,8 @@ async function fetchConfig(fetchImpl: typeof fetch): Promise<SupabaseConfig | nu
     return {
       supabaseUrl: raw.supabaseUrl,
       supabaseKey: raw.supabaseKey,
-      leaderboardTable: raw.leaderboardTable ?? DEFAULT_LEADERBOARD_TABLE,
-      lobbyChannelPrefix: raw.lobbyChannelPrefix ?? DEFAULT_LOBBY_PREFIX,
+      leaderboardTable: raw.leaderboardTable || DEFAULT_LEADERBOARD_TABLE,
+      lobbyChannelPrefix: raw.lobbyChannelPrefix || DEFAULT_LOBBY_PREFIX,
     };
   } catch {
     return null;

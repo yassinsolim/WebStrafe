@@ -67,11 +67,19 @@ export function buildBlade(opts: BladeOptions): BladeResult {
   const swedgeDepth = opts.swedgeDepth ?? 0.62;
   const fuller = opts.fuller;
 
+  // the grind has to stop where the next band starts, or the bands fold back
+  // over each other: at the fuller, and at the middle when both edges are ground
+  const grindTop = Math.min(
+    0.98,
+    opts.grindHeight,
+    fuller ? fuller.low : 1,
+    doubleFrom === undefined ? 1 : fuller ? 1 - fuller.high : 0.5,
+  );
   const stations: Station[] = edge.map((e, i) => {
     const s = spine[i];
     const h = Math.hypot(s[0] - e[0], s[1] - e[1]);
     const vb = h > 1e-6 ? Math.min(0.3, Math.max(0.04, EDGE_BEVEL / h)) : 0.3;
-    const vg = Math.max(vb + 0.05, Math.min(0.98, opts.grindHeight));
+    const vg = Math.max(vb + 0.05, grindTop);
     return { u: i / (nu - 1), e, s, h, vb, vg };
   });
 

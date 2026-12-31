@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   loadSelectedMapId,
   resolveSelectedMapId,
   saveSelectedMapId,
 } from '../MapSelectionStore';
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('MapSelectionStore', () => {
   it('restores an available normal map selection', () => {
@@ -59,5 +61,15 @@ describe('MapSelectionStore', () => {
       },
     };
     expect(saveSelectedMapId('movement_test_scene', blockedStorage)).toBe(false);
+  });
+
+  it('falls back when the browser refuses localStorage itself', () => {
+    vi.stubGlobal('localStorage', undefined);
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get: () => { throw new DOMException('denied', 'SecurityError'); },
+    });
+    expect(loadSelectedMapId(['surf_lumen'], 'surf_lumen')).toBe('surf_lumen');
+    expect(saveSelectedMapId('surf_lumen')).toBe(false);
   });
 });

@@ -1,9 +1,6 @@
 import {
   Bone,
   BoxGeometry,
-  type Camera,
-  type Scene,
-  type WebGLRenderer,
   Euler,
   Group,
   MathUtils,
@@ -12,6 +9,9 @@ import {
   Object3D,
   Quaternion,
   Vector3,
+  type Camera,
+  type Scene,
+  type WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { AttackKind, MultiplayerSnapshotPlayer, PlayerModel } from '../network/types';
@@ -41,6 +41,7 @@ import { BodyMotionState } from './thirdPersonMotion';
 import { CHEST_M } from '../characters/LocalAvatar';
 import { ProbeLight } from '../world/probeLight';
 import type { SH9ProbeField } from '../world/sh9Probes';
+import { BodyMotionState, MAX_SHOWN_SPEED } from './thirdPersonMotion';
 
 interface RemotePlayerActor {
   id: string;
@@ -84,7 +85,6 @@ interface RemotePlayerActor {
 const CORRECTION_DECAY_RATE = 10;
 /** errors bigger than this are resets, snap instead of gliding */
 const MAX_CORRECTION_M = 3;
-
 
 const MODEL_YAW_OFFSET = Math.PI;
 /** only used for rows without timestamps (older servers/peers) */
@@ -180,6 +180,28 @@ export class RemotePlayersRenderer {
     }
   }
 
+  /**
+   * a dressed character per prepared body holding a knife, for the loading
+   * screen's shader compile, so the first player who shows up doesn't cost a
+   * visible stall. null until load() finished.
+   */
+  public createWarmUpProbes(): { objects: Object3D[]; dispose(): void } | null {
+    const library = this.library;
+    if (!this.loaded || !library) return null;
+    const bodies = ['kit', ...this.prepared] as const;
+    const probes = bodies.map((skin) => {
+      const probe = createCharacterSync(library, { ...defaultLook('terrorist'), skin, tag: 'WARM' }, 'terrorist', { pose: 'none', lod: 0 });
+      if (probe.rig) attachKnifeModel(probe.rig.rightWeaponHand, this.knifeTemplate);
+      return probe;
+    });
+    return {
+      objects: probes.map((probe) => probe.root),
+      dispose: () => {
+        for (const probe of probes) probe.dispose();
+      },
+    };
+  }
+
   public update(dt: number, localNowMs = performance.now()): void {
     const smoothing = 1 - Math.exp(-dt * REMOTE_POSITION_SMOOTHING_RATE);
     const nowSec = localNowMs * 0.001;
@@ -218,7 +240,7 @@ export class RemotePlayersRenderer {
       if (dt > 0) {
         tmpVelocity.subVectors(actor.displayPosition, actor.lastShown).divideScalar(dt);
         // a teleport or respawn is not motion
-        if (tmpVelocity.lengthSq() > 40 * 40) tmpVelocity.set(0, 0, 0);
+        if (tmpVelocity.length() > MAX_SHOWN_SPEED) tmpVelocity.set(0, 0, 0);
         actor.shownVelocity.lerp(tmpVelocity, 1 - Math.exp(-dt * 8));
       }
       actor.lastShown.copy(actor.displayPosition);

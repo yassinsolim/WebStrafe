@@ -19,6 +19,7 @@
     "verify:combat-runtime": "node tools/verify-combat-runtime.mjs",
     "convert-map": "tsx tools/convert-map.ts",
     "bench:net": "tsx tools/netbench/bench.ts",
+    "bench:physics": "tsx tools/perf/physics.ts",
     "assets:optimize": "tsx tools/assets/optimize-glb.ts"
   },
   "dependencies": {

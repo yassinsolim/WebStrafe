@@ -42,9 +42,17 @@ const tag = opt('tag', 'run');
 /** wss://host/ws of an already running server: skips the local server and proxy */
 const target = opt('target', '');
 
+const selected = only ? only.split(',') : [];
+const unknown = selected.filter((name) => !(name in PROFILES));
+if (unknown.length > 0) {
+  throw new Error(`--only ${unknown.join(',')}: no such profile, use ${Object.keys(PROFILES).join(', ')}`);
+}
+if (!(secs > 0 && secs < Infinity)) throw new Error(`--secs needs a positive number, got ${opt('secs', '')}`);
+if (!Number.isFinite(skew)) throw new Error(`--skew needs a number, got ${opt('skew', '')}`);
+
 function runWorker(cfg: WorkerConfig): Promise<Record<string, unknown>> {
   return new Promise((resolve) => {
-    const child = spawn('npx', ['tsx', path.join(HERE, 'client-worker.ts')], {
+    const child = spawn(process.execPath, ['--import', 'tsx', path.join(HERE, 'client-worker.ts')], {
       cwd: ROOT,
       env: { ...process.env, BENCH_CFG: JSON.stringify(cfg), NODE_NO_WARNINGS: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -53,7 +61,9 @@ function runWorker(cfg: WorkerConfig): Promise<Record<string, unknown>> {
     let err = '';
     child.stdout?.on('data', (d) => { out += d; });
     child.stderr?.on('data', (d) => { err += d; });
-    child.on('exit', () => {
+    child.on('error', (e) => resolve({ label: cfg.label, error: e.message }));
+    // close, not exit: the RESULT line can still be in the pipe when the process is gone
+    child.on('close', () => {
       const line = out.split('\n').find((l) => l.startsWith('RESULT '));
       resolve(line ? JSON.parse(line.slice(7)) : { label: cfg.label, error: err.slice(-800) || 'no result' });
     });
@@ -74,13 +84,18 @@ async function waitForHealth(port: number): Promise<void> {
 }
 
 async function startServer(port: number): Promise<ChildProcess> {
-  const child = spawn('npx', ['tsx', 'server/index.ts'], {
+  const child = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
     cwd: ROOT,
     env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', ENABLE_BOTS: 'false', NODE_ENV: 'development' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   child.stderr?.on('data', (d) => process.stderr.write(`[server] ${d}`));
-  await waitForHealth(port);
+  try {
+    await waitForHealth(port);
+  } catch (error) {
+    child.kill('SIGTERM');
+    throw error;
+  }
   return child;
 }
 
@@ -114,7 +129,7 @@ async function main(): Promise<void> {
     const server = await startServer(serverPort);
     try {
       for (const [name, profile] of Object.entries(PROFILES)) {
-        if (only && !only.split(',').includes(name)) continue;
+        if (selected.length > 0 && !selected.includes(name)) continue;
         const proxy = await startLatencyProxy(`ws://127.0.0.1:${serverPort}/ws`, profile, 7);
         const mapId = `bench_${name}`;
         const r = await runScenario(name, {
@@ -179,7 +194,10 @@ async function main(): Promise<void> {
     console.log(`| ${r.scenario} | ${o.presentation.errorP50m} / ${o.presentation.errorP95m} | ${o.presentation.speedErrP95} | ${o.presentation.frozenPct} / ${o.presentation.jumpPct} | ${o.snapshots.gapP99} | ${o.combat.hits}/${o.combat.shotsAccepted} (${o.combat.hitRatePct}%) | ${bw} |`);
   }
   console.log(`\nwrote ${path.relative(ROOT, file)}`);
-  process.exit(0);
+  const failures = results.flatMap((r) => [r.observer, ...(r.movers as unknown[])] as Array<Record<string, unknown>>)
+    .filter((worker) => worker.error);
+  for (const worker of failures) console.error(`[bench] ${worker.label} failed: ${worker.error}`);
+  process.exit(failures.length > 0 ? 1 : 0);
 }
 
 void main().catch((e) => {

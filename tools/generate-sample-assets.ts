@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
+import { readJsonFile } from './jsonFile';
 
 type Obj2GltfFn = (input: string, options?: { binary?: boolean }) => Promise<Buffer | ArrayBuffer>;
 
@@ -420,15 +421,6 @@ function prismBlade(
     `f ${indexStart + 2} ${indexStart + 4} ${indexStart + 3}`,
     `f ${indexStart + 3} ${indexStart + 4} ${indexStart}`,
   ].join('\n');
-}
-
-async function readJsonFile<T>(filePath: string): Promise<T> {
-  try {
-    const raw = await fs.readFile(filePath, 'utf8');
-    return JSON.parse(raw) as T;
-  } catch {
-    return {} as T;
-  }
 }
 
 void main().catch((error) => {

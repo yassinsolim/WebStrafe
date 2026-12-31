@@ -117,7 +117,7 @@ def kit_bone_weights(obj, spec, rig):
 
     n = len(obj.data.vertices)
     if spec == "cape":
-        co = B.to_three(B.get_co(obj))
+        co = B.get_co(obj)
         chain = ["spine_3", "cape_0", "cape_1", "cape_2", "cape_3"]
         ys = np.array([rig.p(b)[1] for b in chain])
         out = {b: np.zeros(n) for b in chain}

@@ -28,6 +28,8 @@ export class PlayerCharacter {
   private lookValue: CharacterLook;
   private team: PlayerModel;
   private screen: CustomizeScreen | null = null;
+  /** Done was pressed: the look stays even when it couldn't be stored */
+  private customized = false;
   private menu: MainMenu | null = null;
   private readonly avatar: LocalAvatar;
 
@@ -71,6 +73,8 @@ export class PlayerCharacter {
     if (team === this.team && !changed) return;
     this.team = team;
     this.apply(next, changed);
+    const next = this.customized || hasStoredLook() ? this.lookValue : loadLook(team);
+    this.apply(next, !looksEqual(next, this.lookValue));
   }
 
   /** qa and tooling: wear a look now (not saved) and share it like Done would */
@@ -82,8 +86,12 @@ export class PlayerCharacter {
     this.screen ??= new CustomizeScreen(this.options.container, {
       onClose: (look, saved) => {
         this.menu?.setVisible(true);
-        if (saved) this.apply(look, true);
-        else this.menu?.setCharacterLook(this.lookValue);
+        if (saved) {
+          this.customized = true;
+          this.apply(look, true);
+        } else {
+          this.menu?.setCharacterLook(this.lookValue);
+        }
       },
     });
     // the screen is opaque; hiding the menu also pauses its 3d stage

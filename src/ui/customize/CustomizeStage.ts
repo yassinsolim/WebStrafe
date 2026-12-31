@@ -25,6 +25,7 @@ import {
   pinchView,
   refitView,
   dampView,
+  stageKeyAction,
   stepSpin,
   viewCameraPosition,
   viewsSettled,
@@ -414,40 +415,13 @@ export class CustomizeStage {
   };
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
-    const step = 36;
-    let handled = true;
-    switch (event.key) {
-      case 'ArrowLeft':
-        this.goal = orbitByDrag(this.goal, -step, 0);
-        break;
-      case 'ArrowRight':
-        this.goal = orbitByDrag(this.goal, step, 0);
-        break;
-      case 'ArrowUp':
-        this.goal = orbitByDrag(this.goal, 0, -step);
-        break;
-      case 'ArrowDown':
-        this.goal = orbitByDrag(this.goal, 0, step);
-        break;
-      case '+':
-      case '=':
-        this.goal = zoomView(this.goal, 1 / 1.15);
-        break;
-      case '-':
-      case '_':
-        this.goal = zoomView(this.goal, 1.15);
-        break;
-      case 'Home':
-      case '0':
-        this.resetView();
-        break;
-      default:
-        handled = false;
-    }
-    if (handled) {
-      this.spin = 0;
-      event.preventDefault();
-    }
+    const action = stageKeyAction(event);
+    if (!action) return;
+    if (action.kind === 'orbit') this.goal = orbitByDrag(this.goal, action.dx, action.dy);
+    else if (action.kind === 'zoom') this.goal = zoomView(this.goal, action.factor);
+    else this.resetView();
+    this.spin = 0;
+    event.preventDefault();
   };
 }
 

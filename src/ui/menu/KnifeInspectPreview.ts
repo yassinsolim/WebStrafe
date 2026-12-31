@@ -11,9 +11,9 @@ import {
   Scene,
   SRGBColorSpace,
   Sphere,
-  type Texture,
   Vector3,
   WebGLRenderer,
+  type WebGLRenderTarget,
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { getKnife, type KnifeId } from '../../combat/knives';
@@ -40,7 +40,7 @@ export class KnifeInspectPreview {
   readonly canvas: HTMLCanvasElement;
   private renderer: WebGLRenderer | null = null;
   private failed = false;
-  private env: Texture | null = null;
+  private env: WebGLRenderTarget | null = null;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(28, 2, 0.01, 10);
   private readonly turntable = new Group();
@@ -161,10 +161,12 @@ export class KnifeInspectPreview {
       renderer.toneMapping = ACESFilmicToneMapping;
       renderer.setClearColor(0x000000, 0);
       const pmrem = new PMREMGenerator(renderer);
-      this.env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      const room = new RoomEnvironment();
+      this.env = pmrem.fromScene(room, 0.04);
+      room.dispose();
       pmrem.dispose();
-      this.scene.environment = this.env;
-      this.swatchScene.environment = this.env;
+      this.scene.environment = this.env.texture;
+      this.swatchScene.environment = this.env.texture;
       this.renderer = renderer;
     } catch {
       // no webgl: the picker still works with the css swatches
