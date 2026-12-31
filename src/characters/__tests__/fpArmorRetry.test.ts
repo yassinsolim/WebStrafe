@@ -7,7 +7,7 @@ const { loadAsync, loadCharacterLibrary } = vi.hoisted(() => ({ loadAsync: vi.fn
 vi.mock('../../assets/gltfLoader', () => ({ sharedGltfLoader: () => ({ loadAsync }) }));
 vi.mock('../CharacterFactory', () => ({ loadCharacterLibrary }));
 
-const wearing = { ...defaultLook(), skin: 'ronin' as const };
+const wearing = { ...defaultLook(), skin: 'drifter' as const };
 
 function armsRoot(): Group {
   const root = new Group();

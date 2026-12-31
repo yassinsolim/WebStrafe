@@ -1,5 +1,7 @@
 import {
+  AdditiveBlending,
   Color,
+  SpriteMaterial,
   Object3D,
   Scene,
   Sprite,
@@ -17,7 +19,7 @@ import { EffectPool } from './effects/EffectPool';
 import { createFlashSprite, MuzzleFlash } from './effects/MuzzleFlash';
 import { TracerRibbon } from './effects/TracerRibbon';
 import { ParticleBurst, type BurstStyle, type Particle } from './effects/ParticleBurst';
-import { createFlameTexture, createPopTexture, createPuffTexture } from './effects/textures';
+import { createFlashTexture, createFlameTexture, createPopTexture, createPuffTexture } from './effects/textures';
 
 export interface ShotEffectRequest {
   weaponId: GunId;
@@ -246,6 +248,8 @@ function flashMaterial(color: Color, map: DataTexture): SpriteMaterial {
 export class CombatEffects {
   private readonly active: ActiveEffect[] = [];
 
+  private readonly flashTexture: DataTexture = createFlashTexture();
+
   private readonly flameTexture: DataTexture = createFlameTexture();
   private readonly popTexture: DataTexture = createPopTexture();
   private readonly puffTexture: DataTexture = createPuffTexture();
@@ -296,17 +300,17 @@ export class CombatEffects {
    * around, every lone shot links its programs again. never drawn, nothing to dispose.
    */
   public createWarmUpObjects(): { world: Object3D[]; overlay: Object3D[] } {
-    const origin = new Vector3();
     const color = new Color();
     return {
       world: [
-        new TracerRibbon({ core: color, glow: color, width: 1, minPixels: 1, resolution: this.resolution }),
-        new ParticleBurst(origin, [], SPARKS),
-        new ParticleBurst(origin, [], DEBRIS),
+        new TracerRibbon(this.resolution),
+        new ParticleBurst(true),
+        new ParticleBurst(false),
         new Sprite(flashMaterial(color, this.flashTexture)),
+        new MuzzleFlash(this.flameTexture),
         ...(this.decals ? [this.decals.createMesh()] : []),
       ],
-      overlay: [new Sprite(flashMaterial(color, this.flashTexture))],
+      overlay: [new MuzzleFlash(this.flameTexture), new Sprite(flashMaterial(color, this.flashTexture))],
     };
   }
 
@@ -552,13 +556,6 @@ export class CombatEffects {
   private spawnMuzzle(request: ShotEffectRequest, direction: Vector3, profile: ShotEffectProfile): void {
     const flash = this.muzzles.take();
     const remote = request.remote === true;
-    const coreMaterial = flashMaterial(hdr(profile.flashColor, profile.flashIntensity), this.flashTexture);
-    coreMaterial.rotation = this.random() * Math.PI * 2;
-    const core = new Sprite(coreMaterial);
-    this.puffTexture ??= createPuffTexture();
-    const glowMaterial = flashMaterial(hdr(profile.flashColor, profile.flashIntensity * 0.22), this.puffTexture);
-    const glow = new Sprite(glowMaterial);
-    group.add(glow, core);
     // Local muzzle feedback belongs to the first-person layer. A world-space
     // flash is otherwise overwritten by the later clearDepth + viewmodel pass.
     // Remote flashes continue to live at their physical world muzzle.
@@ -830,10 +827,6 @@ export class CombatEffects {
     // next to the crosshair, capped so a long miss never becomes a billboard
     const scale = Math.min(0.42, Math.max(profile.impactScale, distance * 0.018));
     const flash = this.takePop(profile.impactColor, 5);
-    const scale = Math.min(0.42, Math.max(profile.impactScale, distance * 0.0045));
-    const material = flashMaterial(hdr(profile.impactColor, 5), this.flashTexture);
-    material.rotation = this.random() * Math.PI * 2;
-    const flash = new Sprite(material);
     flash.position.copy(request.to).addScaledVector(normal, 0.03);
     flash.scale.setScalar(scale);
     flash.userData.effectType = 'impact';
@@ -872,9 +865,6 @@ export class CombatEffects {
     incoming.multiplyScalar(1 / distance);
 
     const spark = this.takePop(profile.impactColor, 4);
-    const material = flashMaterial(hdr(profile.impactColor, 4), this.flashTexture);
-    material.rotation = this.random() * Math.PI * 2;
-    const spark = new Sprite(material);
     const backstep = Math.min(0.32, Math.max(0.12, distance * 0.025));
     spark.position.copy(request.to).addScaledVector(incoming, -backstep);
     const scale = request.weaponId === 'awp' ? 0.09 : 0.085;

@@ -100,16 +100,12 @@ export async function packageMap(mapId: string): Promise<void> {
     await instanceProps(scene, dressed, path.join(tmp, 'props.json'), path.join(root, 'tools/blender/maps/props'), JOIN_REACH[mapId]);
     scene = dressed;
   }
-  await optimizeGlb({
-    input: scene,
-    output: path.join(out, 'scene.glb'),
   // everything is built here first: a step that fails must not leave public/ half old, half new
   const packed = path.join(tmp, 'packed');
   await mkdir(packed, { recursive: true });
-  const scene = path.join(packed, 'scene.glb');
   await optimizeGlb({
-    input: path.join(tmp, 'scene.glb'),
-    output: scene,
+    input: scene,
+    output: path.join(packed, 'scene.glb'),
     textureSize: 1024,
     webp: true,
     simplifyRatio: null,
@@ -117,20 +113,23 @@ export async function packageMap(mapId: string): Promise<void> {
     compactNormals: true,
     sharedGrid: true,
   });
+  scene = path.join(packed, 'scene.glb');
   // node with the tsx loader instead of npx, which execFile cannot start on windows
   const ktx2 = (...args: string[]) =>
-    execFileSync(process.execPath, ['--import', 'tsx', path.join(root, 'tools/assets/ktx2-textures.ts'), ...args], { stdio: 'inherit' });
-  ktx2(path.join(out, 'scene.glb'), path.join(out, 'scene.glb'), '--quality', String(TEXTURE_QUALITY[mapId] ?? 8));
+    execFileSync(process.execPath, ['--import', 'tsx', path.join(root, 'tools/assets/ktx2-textures.ts'), ...args], { cwd: root, stdio: 'inherit' });
+  ktx2(scene, scene, '--quality', String(TEXTURE_QUALITY[mapId] ?? 8));
+  // srgb rgb (indirect light) and linear alpha (sun visibility) in one etc1s texture
+  ktx2(path.join(tmp, 'lightmap.png'), path.join(packed, 'lightmap.ktx2'));
   // blender versions write the same mesh with other bytes, the shipped file only changes with its shape
-  const collision = path.join(out, 'collision.glb');
+  const collision = path.join(packed, 'collision.glb');
   if (!(await exists(collision)) || !(await sameTriangles(path.join(tmp, 'collision.glb'), collision))) {
     await copyFile(path.join(tmp, 'collision.glb'), collision);
   }
+  await copyFile(path.join(tmp, 'meta.json'), path.join(packed, 'meta.json'));
   // the extra layers of finish_map in maplib.py
-  const { environment } = JSON.parse(await readFile(path.join(tmp, 'meta.json'), 'utf8')) as {
+  const { environment } = JSON.parse(await readFile(path.join(packed, 'meta.json'), 'utf8')) as {
     environment: { lightmaps?: { path: string; weather?: string }[]; terrain?: unknown; probes?: string };
   };
-  // srgb rgb (indirect light) and linear alpha (sun visibility) in one texture
   for (const { path: light, weather } of environment.lightmaps ?? []) {
     if (weather) {
       await sharp(path.join(tmp, 'weather.png')).webp({ quality: 85, effort: 6, smartSubsample: true }).toFile(path.join(out, path.basename(weather)));
@@ -138,32 +137,19 @@ export async function packageMap(mapId: string): Promise<void> {
     if (light.endsWith('.webp')) {
       await sharp(path.join(tmp, 'lightmap.png')).webp({ quality: 86, alphaQuality: 60, effort: 6, smartSubsample: true })
         .toFile(path.join(out, path.basename(light)));
-    } else {
-      ktx2(path.join(tmp, 'lightmap.png'), path.join(out, path.basename(light)));
     }
   }
   if (environment.terrain) {
     const grey = path.join(tmp, 'terrain_grey.png');
     await writeTerrain(path.join(tmp, 'terrain.png'), grey, path.join(out, 'terrain_hue.webp'));
-    ktx2(grey, path.join(out, 'terrain.ktx2'));
     await copyFile(path.join(root, 'tools/blender/maps/terrain/detail.webp'), path.join(out, 'terrain_detail.webp'));
   }
   if (environment.probes && await exists(path.join(tmp, 'probes.bin'))) {
     await copyFile(path.join(tmp, 'probes.bin'), path.join(out, 'probes.bin'));
   }
-  await copyFile(path.join(tmp, 'meta.json'), path.join(out, 'meta.json'));
-  // node itself, not npx: windows only has an npx.cmd, which execFile can't run
-  const ktx2 = (...args: string[]) => execFileSync(
-    process.execPath,
-    ['--import', 'tsx', path.join(root, 'tools/assets/ktx2-textures.ts'), ...args],
-    { cwd: root, stdio: 'inherit' },
-  );
-  ktx2(scene, scene);
-  // srgb rgb (indirect light) and linear alpha (sun visibility) in one etc1s texture
-  ktx2(path.join(tmp, 'lightmap.png'), path.join(packed, 'lightmap.ktx2'));
-  await copyFile(path.join(tmp, 'collision.glb'), path.join(packed, 'collision.glb'));
-  await copyFile(path.join(tmp, 'meta.json'), path.join(packed, 'meta.json'));
-  for (const file of ['scene.glb', 'collision.glb', 'lightmap.ktx2', 'meta.json']) {
+  await copyFile(path.join(packed, 'collision.glb'), path.join(out, 'collision.glb'));
+  await copyFile(path.join(packed, 'meta.json'), path.join(out, 'meta.json'));
+  for (const file of ['scene.glb', 'lightmap.ktx2']) {
     await copyFile(path.join(packed, file), path.join(out, file));
   }
 

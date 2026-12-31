@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { stackPlates, type PlateBox } from '../Nameplates';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PerspectiveCamera, Vector3 } from 'three';
+import { Nameplates, stackPlates, type PlateBox } from '../Nameplates';
 
 const box = (x: number, y: number): PlateBox => ({ x, y, width: 80, height: 16 });
 
@@ -27,9 +28,8 @@ describe('stackPlates', () => {
   it('jumps over a plate that sits right above the one it was pushed off', () => {
     // the third one starts on the second, whose own lift already moved it
     expect(overlaps([box(100, 200), box(100, 200), box(100, 184)])).toBe(false);
-import { PerspectiveCamera, Vector3 } from 'three';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Nameplates } from '../Nameplates';
+  });
+});
 
 class FakeElement {
   className = '';

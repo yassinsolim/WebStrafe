@@ -1,5 +1,3 @@
-import { BufferAttribute, type Mesh, MeshStandardMaterial, type Object3D, type SkinnedMesh, type Texture } from 'three';
-import { ArmorMaterial } from './armorMaterial';
 import { BufferAttribute, type Bone, type Mesh, MeshStandardMaterial, type Object3D, Skeleton, type SkinnedMesh, type Texture } from 'three';
 import { sharedGltfLoader } from '../assets/gltfLoader';
 import { ArmorMaterial } from './armorMaterial';

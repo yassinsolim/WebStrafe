@@ -456,7 +456,7 @@ describe('CombatEffects', () => {
   it('hands the loading screen every shader a shot can need', () => {
     const scene = new Scene();
     const muzzle = new Object3D();
-    const effects = new CombatEffects(scene, muzzle, { impactEffects: true, random: createSeededRandom(8), resolveSurface: () => 'metal' });
+    const effects = new CombatEffects(scene, muzzle, { impactEffects: true, random: createSeededRandom(8), resolveSurface: () => ({ kind: 'metal', point: new Vector3(), normal: new Vector3(0, 0, 1) }) });
     const shaders = (roots: Object3D[]): Set<string> => {
       const keys = new Set<string>();
       for (const root of roots) {

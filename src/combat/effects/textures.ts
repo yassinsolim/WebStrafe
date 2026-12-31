@@ -92,6 +92,25 @@ export function createPuffTexture(): DataTexture {
   });
 }
 
+/** muzzle flash: hot core and six uneven petals, white so the sprite color tints it */
+export function createFlashTexture(): DataTexture {
+  const petals = [1, 0.62, 0.9, 0.7, 0.95, 0.58];
+  return bake(64, (x, y) => {
+    const dx = x * 2 - 1;
+    const dy = y * 2 - 1;
+    const r = Math.hypot(dx, dy);
+    const angle = Math.atan2(dy, dx);
+    const sector = ((angle + Math.PI) / (Math.PI * 2)) * petals.length;
+    const i = Math.floor(sector) % petals.length;
+    const f = sector - Math.floor(sector);
+    const reach = petals[i] * (1 - Math.abs(f - 0.5) * 1.5);
+    const petal = Math.max(0, 1 - r / Math.max(0.05, reach)) ** 1.4;
+    const core = Math.max(0, 1 - r * 2.6) ** 1.2;
+    const a = Math.min(1, core + petal * 0.75);
+    return [1, 1, 1, a];
+  });
+}
+
 /**
  * bullet hole textures for multiply blending: rgb is what the surface is
  * multiplied by, so 0.5 (128) darkens, 1.0 (255 in the upper half) keeps it,

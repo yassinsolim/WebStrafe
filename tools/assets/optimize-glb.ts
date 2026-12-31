@@ -10,8 +10,6 @@
  * sockets, bones and moving parts by name.
  */
 import { NodeIO, type Document, type Node, type Primitive, type vec3 } from '@gltf-transform/core';
-import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions';
 import {
   compressTexture,

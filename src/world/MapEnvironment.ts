@@ -456,6 +456,7 @@ export class MapEnvironment {
     if (this.map && this.map !== map) {
       const { sky, terrain } = this.map;
       for (const texture of [sky, terrain?.lit, terrain?.hue, terrain?.detail]) texture?.dispose();
+    }
     if (map !== this.map) {
       // keyed by albedo, so nothing on the new map can reuse the old map's normal maps
       this.normals.clear();

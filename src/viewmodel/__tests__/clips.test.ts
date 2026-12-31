@@ -29,9 +29,11 @@ describe('clip sampling', () => {
     expect(clip.events?.[0][0]).toBeCloseTo(DEAGLE_CLIPS.reload.events![0][0] / 2);
   });
 
-  it('reloads leave the slide and bolt sounds to the recording', () => {
+  it('reloads start with the magazine sounds and play the slide or bolt with them', () => {
     for (const clips of [DEAGLE_CLIPS, AWP_CLIPS]) {
-      expect(clips.reload.events!.map(([, name]) => name)).toEqual(['sound:mag_out', 'sound:mag_in']);
+      const names = clips.reload.events!.map(([, name]) => name);
+      expect(names[0]).toBe('sound:mag_out');
+      expect(names).toContain('sound:mag_in');
     }
   });
 

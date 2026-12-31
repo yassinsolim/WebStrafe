@@ -892,7 +892,6 @@ export class GameApp {
     this.updateSpeedFeel(frameDt);
     this.updateCameras(frameDt, look);
     this.airStreaks.update(this.worldCamera, this.movement.getVelocity(), this.airStreakAmount());
-    const cameraPosition = this.movement.getCameraPosition();
     this.renderAlpha = this.accumulator / FIXED_TICK_DT;
     this.updateCameras(frameDt, look);
     const cameraPosition = this.getDrawnEye();
@@ -1149,25 +1148,10 @@ export class GameApp {
    */
   private async precompileShaders(): Promise<void> {
     this.pipeline.clearWarmup();
-    const retain = (scene: Scene, camera: Camera) => this.pipeline.warmUp(scene, camera);
-    const unstageEffects = this.combatEffects?.stageForCompile();
     try {
       const auto = (this.shot?.quality ?? this.settings.graphicsQuality) === 'auto';
       if (auto && this.quality.level !== 'low') {
         const fallback = resolveQuality('low', null, this.settings.graphics);
-        const env = this.mapEnvironment.getResolved();
-        const lighting = (environment: Texture | null) => ({
-          environment,
-          environmentIntensity: env.envIntensity,
-          sunDirection: env.sunDirection,
-          sunColor: env.sunColor,
-          sunIntensity: env.sunIntensity,
-          sunVisibility: 1,
-          hemiSky: env.hemiSky,
-          hemiGround: env.hemiGround,
-          hemiIntensity: env.hemiIntensity,
-          bounce: null,
-        });
         try {
           this.mapEnvironment.setQuality(fallback);
           await this.warmUpScenes(fallback);
@@ -1184,8 +1168,6 @@ export class GameApp {
     } catch (error) {
       // eslint-disable-next-line no-console
       console.warn('[GameApp] shader precompile failed, compiling on first draw', error);
-    } finally {
-      unstageEffects?.();
     }
   }
 
@@ -2152,6 +2134,8 @@ export class GameApp {
   private airStreakAmount(): number {
     if (this.debugCameraMode !== 'firstPerson' || this.combatAim.isScoped()) return 0;
     return this.speedFeel.getAmount();
+  }
+
   /** the eye as last drawn, so shots leave from where the crosshair was seen */
   private getDrawnEye(): Vector3 {
     const eye = this.movement.getRenderFeet(this.renderAlpha, new Vector3());
@@ -2245,14 +2229,11 @@ export class GameApp {
     const hemi = this.mapEnvironment.getHemisphereLight();
     let environment = this.mapEnvironment.getEnvironmentTexture();
     const field = this.loadedMap?.probes;
-    if (this.loadedMap && (field || this.quality.viewmodelProbe)) {
+    if (this.loadedMap && (field || preset.viewmodelProbe)) {
       // only refresh while the viewmodel is on screen, and never with a muzzle flash in the capture
-      if (this.playing && this.debugCameraMode === 'firstPerson' && !this.muzzleLight?.isLit()) {
+      if (capture && !this.muzzleLight?.isLit()) {
         if (field) this.viewmodelProbe.captureOnce(this.worldScene, this.worldCamera.position);
         else this.viewmodelProbe.update(this.worldScene, this.worldCamera.position, dt);
-    if (this.loadedMap && preset.viewmodelProbe) {
-      if (capture) {
-        this.viewmodelProbe.update(this.worldScene, this.worldCamera.position, dt);
       }
       environment = this.viewmodelProbe.getTexture() ?? environment;
     }
@@ -2901,11 +2882,6 @@ export class GameApp {
     });
   }
 
-  /** movement.getStrafeStats() once the movement side ships it */
-  private readStrafeStats(): unknown {
-    const source = this.movement as unknown as { getStrafeStats?: () => unknown };
-    return typeof source.getStrafeStats === 'function' ? source.getStrafeStats() : null;
-  }
 
   private onUiMapActivated(map: LoadedMap): void {
     const hasFinish = this.goalPad !== null || Number.isFinite(this.finishTargetY);

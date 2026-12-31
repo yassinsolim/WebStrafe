@@ -35,7 +35,7 @@ import { gripKindFor, type KnifeGripKind } from '../viewmodel/knifeGrips';
 const TAU = Math.PI * 2;
 const FRAME_PADDING = 1.18;
 /** skips refreshes of fast displays evenly: 60 to 118 fps, never under 60 */
-const MIN_FRAME_MS = 8.5;
+const PREVIEW_FRAME_MS = 1000 / 60;
 
 /** Slow normalized breathing cycle for the preview skeleton. */
 export function previewBreath(elapsedMs: number, periodMs = 4400): number {
@@ -303,8 +303,6 @@ export class CharacterPreview {
         return;
       }
       const now = performance.now();
-      if (document.hidden || (this.clock === null && now - this.lastFrame < MIN_FRAME_MS)) {
-        if (document.hidden) this.lastFrame = now;
       const sinceSlot = now - this.frameSlot;
       if (document.hidden || (this.clock === null && sinceSlot < PREVIEW_FRAME_MS - 0.5)) {
         if (document.hidden) this.lastFrame = this.frameSlot = now;

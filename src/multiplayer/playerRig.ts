@@ -779,11 +779,8 @@ export function modelRotation(bone: Object3D, out: Quaternion): Quaternion {
   return node.parent ? node.parent.getWorldQuaternion(out) : out.identity();
 }
 
-/** applies a world rotation `delta` to a bone on top of its current pose */
-export function rotateWorld(bone: Object3D, delta: Quaternion): void {
-  bone.parent!.updateWorldMatrix(true, false);
 /** applies a world rotation `delta` to a bone on top of its current pose (getWorldQuaternion updates the matrices it reads) */
-function rotateWorld(bone: Object3D, delta: Quaternion): void {
+export function rotateWorld(bone: Object3D, delta: Quaternion): void {
   bone.parent!.getWorldQuaternion(aimParent);
   aimWorld.copy(aimParent).multiply(bone.quaternion);
   aimWorld.premultiply(delta);

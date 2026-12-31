@@ -146,20 +146,6 @@ function withoutUserData<T>(owners: (Object3D | Material)[], copy: () => T): T {
   }
 }
 
-/** a copy to compile with. it shares the uniforms, three would clone every texture in them */
-function compileCopy(source: Material): Material {
-  const uniforms = source instanceof ShaderMaterial ? source.uniforms : null;
-  if (uniforms) (source as ShaderMaterial).uniforms = {};
-  try {
-    const copy = withoutUserData([source], () => source.clone());
-    if (uniforms) (copy as ShaderMaterial).uniforms = uniforms;
-    copy.onBeforeCompile = source.onBeforeCompile;
-    copy.customProgramCacheKey = source.customProgramCacheKey.bind(source);
-    return copy;
-  } finally {
-    if (uniforms) (source as ShaderMaterial).uniforms = uniforms;
-  }
-}
 
 /**
  * the sun's place on screen for its light shafts. they fade out while the sun
@@ -250,18 +236,6 @@ export class RenderPipeline {
   async warmUp(scene: Scene, camera: Camera, extras: readonly Object3D[] = []): Promise<void> {
     const generation = this.warmupGeneration;
     const copies = new Map<Material, Material>();
-    snapshot.traverse(node => {
-      if (!(node instanceof Mesh)) return;
-      const copy = (source: Material): Material => {
-        let material = copies.get(source);
-        if (!material) {
-          material = compileCopy(source);
-          copies.set(source, material);
-        }
-        return material;
-      };
-      node.material = Array.isArray(node.material) ? node.material.map(copy) : copy(node.material);
-    });
     const copy = (source: Material): Material => {
       let material = copies.get(source);
       if (!material) {

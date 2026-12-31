@@ -37,7 +37,6 @@ import {
 } from './playerRig';
 import { loadedRemoteFirearms, preloadRemoteFirearms, setRemoteFirearm } from './remoteFirearm';
 import { remoteKnifeKey, setRemoteKatana, setRemoteKnife } from './remoteKnife';
-import { BodyMotionState } from './thirdPersonMotion';
 import { CHEST_M } from '../characters/LocalAvatar';
 import { ProbeLight } from '../world/probeLight';
 import type { SH9ProbeField } from '../world/sh9Probes';

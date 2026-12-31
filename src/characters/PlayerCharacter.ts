@@ -29,6 +29,7 @@ export class PlayerCharacter {
   private team: PlayerModel;
   private screen: CustomizeScreen | null = null;
   /** Done was pressed: the look stays even when it couldn't be stored */
+  /** Done was pressed: the look stays even when it couldn't be stored */
   private customized = false;
   private menu: MainMenu | null = null;
   private readonly avatar: LocalAvatar;
@@ -58,23 +59,27 @@ export class PlayerCharacter {
   }
 
   /**
-   * the player picked a side: an uncustomized one takes its default look, and a
-   * saved operator of the other side is swapped for this side's
+   * the player picked a side: an uncustomized one takes its default look, a saved
+   * operator of the other side is swapped for this side's, and a look the player
+   * customized for this session keeps its picked colours
    */
   setTeam(team: PlayerModel): void {
     let next = this.lookValue;
-    if (!hasStoredLook()) {
-      next = loadLook(team);
-    } else if (operatorTeam(next.skin, team) !== team) {
-      next = withBody(next, defaultLook(team).skin);
+    if (this.customized || hasStoredLook()) {
+      if (operatorTeam(next.skin, team) !== team) {
+        next = withBody(next, defaultLook(team).skin);
+        if (this.customized) {
+          next = { ...next, primary: this.lookValue.primary, secondary: this.lookValue.secondary, accent: this.lookValue.accent, finish: this.lookValue.finish };
+        }
+      }
       saveLook(next);
+    } else {
+      next = loadLook(team);
     }
     const changed = !looksEqual(next, this.lookValue);
     if (team === this.team && !changed) return;
     this.team = team;
     this.apply(next, changed);
-    const next = this.customized || hasStoredLook() ? this.lookValue : loadLook(team);
-    this.apply(next, !looksEqual(next, this.lookValue));
   }
 
   /** qa and tooling: wear a look now (not saved) and share it like Done would */

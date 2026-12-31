@@ -219,7 +219,6 @@ export class MainMenu {
     this.teamGrid = document.createElement('div');
     this.teamGrid.className = 'menu-team-grid';
     characterSection.append(this.teamGrid);
-    for (const team of ['terrorist', 'counterterrorist'] as const) this.addTeamCard(team);
     if (this.callbacks.onCustomize) {
       const customize = document.createElement('button');
       customize.type = 'button';
@@ -537,26 +536,7 @@ export class MainMenu {
       card.append(tag, text);
       card.addEventListener('click', () => this.applyTeam(team, true));
       this.teamGrid.appendChild(card);
-  private addTeamCard(team: TeamId): void {
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = 'menu-team-card';
-    card.dataset.team = team;
-    const tag = document.createElement('span');
-    tag.className = 'menu-team-tag';
-    tag.textContent = team === 'terrorist' ? 'T' : 'CT';
-    const text = document.createElement('span');
-    text.className = 'menu-team-text';
-    const label = document.createElement('span');
-    label.className = 'menu-team-label';
-    label.textContent = TEAM_LABEL[team];
-    const sub = document.createElement('span');
-    sub.className = 'menu-team-sub';
-    text.append(label, sub);
-    card.append(tag, text);
-    card.addEventListener('click', () => this.applyTeam(team, true));
-    this.teamCards.set(team, { card, sub });
-    this.teamGrid.appendChild(card);
+    }
   }
 
   private refreshTeamCards(): void {
