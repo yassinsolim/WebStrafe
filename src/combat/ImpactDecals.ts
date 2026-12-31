@@ -183,36 +183,42 @@ export class ImpactDecals {
     this.nextSlot = this.nextSlot % next;
   }
 
+  /** a decal quad as it is drawn, not placed anywhere */
+  public createMesh(): Mesh<PlaneGeometry, ShaderMaterial> {
+    const material = new ShaderMaterial({
+      name: 'ImpactDecal',
+      vertexShader: VERTEX,
+      fragmentShader: FRAGMENT,
+      uniforms: {
+        map: { value: null },
+        strength: { value: 1 },
+        fogColor: { value: new Color() },
+        fogNear: { value: 1 },
+        fogFar: { value: 1000 },
+        fogDensity: { value: 0 },
+      },
+      fog: true,
+      transparent: true,
+      depthWrite: false,
+      blending: CustomBlending,
+      blendSrc: DstColorFactor,
+      blendDst: ZeroFactor,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
+    const mesh = new Mesh(this.geometry, material);
+    mesh.name = 'ImpactDecal';
+    mesh.userData.effectType = 'decal';
+    mesh.renderOrder = 1;
+    mesh.matrixAutoUpdate = true;
+    return mesh;
+  }
+
   private acquire(): DecalSlot {
     if (this.slots.length < this.maxDecals) {
-      const material = new ShaderMaterial({
-        name: 'ImpactDecal',
-        vertexShader: VERTEX,
-        fragmentShader: FRAGMENT,
-        uniforms: {
-          map: { value: null },
-          strength: { value: 1 },
-          fogColor: { value: new Color() },
-          fogNear: { value: 1 },
-          fogFar: { value: 1000 },
-          fogDensity: { value: 0 },
-        },
-        fog: true,
-        transparent: true,
-        depthWrite: false,
-        blending: CustomBlending,
-        blendSrc: DstColorFactor,
-        blendDst: ZeroFactor,
-        polygonOffset: true,
-        polygonOffsetFactor: -4,
-        polygonOffsetUnits: -4,
-      });
-      const mesh = new Mesh(this.geometry, material);
-      mesh.name = 'ImpactDecal';
-      mesh.userData.effectType = 'decal';
-      mesh.renderOrder = 1;
-      mesh.matrixAutoUpdate = true;
-      const slot: DecalSlot = { mesh, material, bornMs: 0, active: false };
+      const mesh = this.createMesh();
+      const slot: DecalSlot = { mesh, material: mesh.material, bornMs: 0, active: false };
       this.slots.push(slot);
       return slot;
     }

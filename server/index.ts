@@ -144,7 +144,11 @@ function parseWeaponId(value: unknown): WeaponId | null {
 }
 
 const server = http.createServer(async (req, res) => {
-  const requestUrl = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+  const requestUrl = parseRequestUrl(req);
+  if (!requestUrl) {
+    respondJson(res, 400, { error: 'Malformed request' });
+    return;
+  }
   const ip = getClientIp(req);
 
   try {
@@ -177,8 +181,8 @@ const wss = new WebSocketServer({
 });
 
 server.on('upgrade', (req, socket, head) => {
-  const requestUrl = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
-  if (requestUrl.pathname !== '/ws') {
+  const requestUrl = parseRequestUrl(req);
+  if (requestUrl?.pathname !== '/ws') {
     socket.destroy();
     return;
   }
@@ -269,21 +273,29 @@ wss.on('connection', (ws, req) => {
           return;
         }
 
+        // the client re-sends its join on every resume and profile change; in the
+        // same map that only updates the profile, never the life or the weapon
+        const rejoin = client.joined && client.mapId === mapId;
         client.joined = true;
-        client.hasState = false;
-        client.combatReady = false;
-        client.hasEnteredCombat = false;
-        client.combatPausedAtMs = Date.now();
-        client.lastCombatAtMs = Date.now();
-        client.mapId = mapId;
         client.name = name;
         client.model = model;
+        if (!rejoin) {
+          client.hasState = false;
+          client.combatReady = false;
+          client.hasEnteredCombat = false;
+          client.combatPausedAtMs = Date.now();
+          client.lastCombatAtMs = Date.now();
+          client.mapId = mapId;
+        }
         clearTimeout(joinTimeout);
 
         // the join carries the current cosmetics; peers hear on the next relay
-        client.cosmetics = encodeCosmetics(decodeCosmetics(payload.c));
-        // peers in the map know nothing of this player yet, so only a pick is news
-        client.cosmeticsDirty = client.cosmetics !== undefined;
+        const cosmetics = encodeCosmetics(decodeCosmetics(payload.c));
+        // peers in a new map know nothing of this player yet, so only a pick is news
+        client.cosmeticsDirty = rejoin
+          ? client.cosmeticsDirty || JSON.stringify(cosmetics ?? null) !== JSON.stringify(client.cosmetics ?? null)
+          : cosmetics !== undefined;
+        client.cosmetics = cosmetics;
         sendWs(ws, {
           type: 'joined',
           id: client.id,
@@ -291,9 +303,11 @@ wss.on('connection', (ws, req) => {
         });
         // everyone already in the map, once
         sendWs(ws, { type: 'cosmetics', players: cosmeticsRoster(mapId, client.id) });
-        arena.addPlayer(client.id, mapId, 'knife');
-        arena.setPvp(client.id, client.pvp);
-        botManager.resetTargeting(mapId);
+        if (!rejoin) {
+          arena.addPlayer(client.id, mapId, 'knife');
+          arena.setPvp(client.id, client.pvp);
+          botManager.resetTargeting(mapId);
+        }
         break;
       }
       case 'pvp': {
@@ -344,13 +358,24 @@ wss.on('connection', (ws, req) => {
               if (respawn) {
                 broadcastToMap(client.mapId, { type: 'respawn', ...respawn });
               }
-            } else if (!client.hasEnteredCombat) {
-              arena.protectSpawn(client.id, now);
+            } else {
+              if (!client.hasEnteredCombat) arena.protectSpawn(client.id, now);
+              // resuming shows full health on the client; a short pause doesn't heal
+              sendWs(ws, {
+                type: 'health',
+                playerId: client.id,
+                health: arena.getHealth(client.id) ?? 100,
+                alive: true,
+              });
             }
             client.hasEnteredCombat = true;
             client.combatPausedAtMs = null;
           } else {
             client.combatPausedAtMs = now;
+            // no more states while paused: publish a pose at rest so peers don't
+            // extrapolate the last strafe
+            client.velocity = [0, 0, 0];
+            client.sampleT = Math.max(client.sampleT, now);
           }
         }
         break;
@@ -373,7 +398,7 @@ wss.on('connection', (ws, req) => {
 
         const position = parseVector3(payload.position, 200000);
         const velocity = parseVector3(payload.velocity, 5000);
-        const yaw = parseNumber(payload.yaw, -Math.PI * 2, Math.PI * 2);
+        const yaw = parseYaw(payload.yaw);
         const pitch = parseNumber(payload.pitch, -Math.PI, Math.PI);
         if (!position || !velocity || yaw === null || pitch === null) {
           return;
@@ -474,6 +499,7 @@ wss.on('connection', (ws, req) => {
         const outcome = arena.handleFire(client.id, origin, dir, now, undefined, observedAtMs, {
           targetTimes,
           shooterTimeMs,
+          clientAmmo: parseNumber(payload.ammo, 0, 1000) ?? undefined,
         });
         if (outcome.fired) {
           client.lastCombatAtMs = now;
@@ -575,7 +601,8 @@ function snapshotTick(): void {
     if (client.ws.readyState !== WebSocket.OPEN) {
       continue;
     }
-    if (!client.joined) {
+    // no pose for this map yet: the zeroes would draw them at the origin
+    if (!client.joined || !client.hasState) {
       continue;
     }
     if (now - client.lastMessageAt > PLAYER_STALE_TIMEOUT_MS) {
@@ -1072,6 +1099,21 @@ function parseNumber(value: unknown, min: number, max: number): number | null {
     return null;
   }
   return value;
+}
+
+/** Any finite angle, wrapped to [-PI, PI]: the client's yaw keeps counting past a full turn. */
+function parseYaw(value: unknown): number | null {
+  const yaw = parseNumber(value, -Number.MAX_VALUE, Number.MAX_VALUE);
+  return yaw === null ? null : Math.atan2(Math.sin(yaw), Math.cos(yaw));
+}
+
+/** null when the request line or Host header doesn't make a URL (`GET //`, `Host: a b`) */
+function parseRequestUrl(req: http.IncomingMessage): URL | null {
+  try {
+    return new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+  } catch {
+    return null;
+  }
 }
 
 function parseVector3(value: unknown, absLimit: number): [number, number, number] | null {

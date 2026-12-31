@@ -42,6 +42,8 @@ export class Nameplates {
     width: number,
     height: number,
   ): void {
+    // the camera moved this frame and three only refreshes its matrices when it draws
+    camera.updateMatrixWorld();
     const seen = new Set<string>();
     for (const p of players) {
       const meta = info(p.id);

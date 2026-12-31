@@ -29,6 +29,8 @@ export interface FireView {
 
 /** Per-map context the elected host needs to run the bot/combat simulation. */
 export interface RoomContext {
+  /** the map the collision world holds; the client only hosts a room for this map */
+  mapId: string;
   collisionWorld: CollisionWorld;
   spawn: HostSpawn;
   botCount: number;

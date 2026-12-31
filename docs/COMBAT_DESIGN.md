@@ -212,8 +212,8 @@ presentation and audio path.
   separate restrained bob, sway, recoil, and reload profiles. Switching to the
   knife clears firearm impulses before restoring the unchanged knife profile.
 - Firearm and hit-confirmation sounds are generated with project-owned Web Audio.
-  Reload cues align to authored magazine release/drop, insertion, seating, and
-  slide/bolt phases and are cancelled on weapon switches. Context creation/resume
+  The Deagle and AWP reloads are one recording each, slide and bolt included, and
+  stop on weapon switches and death. Context creation/resume
   is tied to browser interaction and unavailable or blocked audio is surfaced
   through explicit warnings.
 - Bots keep the real `MovementController`, but firing additionally requires

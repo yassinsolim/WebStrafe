@@ -42,7 +42,7 @@ async function main(): Promise<void> {
 
   for (const c of [host, peer]) {
     c.connect();
-    c.setRoomContext({ collisionWorld: makeWorld(), spawn, botCount: 2 });
+    c.setRoomContext({ mapId: room, collisionWorld: makeWorld(), spawn, botCount: 2 });
     c.join(room, c === host ? 'HostPlayer' : 'PeerPlayer', 'terrorist');
   }
   await sleep(2500);

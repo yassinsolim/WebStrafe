@@ -1,4 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll } from 'vitest';
@@ -10,6 +12,8 @@ import WebSocket from 'ws';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const PORT = 20000 + Math.floor(Math.random() * 9000);
 export const SPAWN_PROTECTION_MS = 300;
+/** never the repo's own data/, where a local server keeps its leaderboard */
+const DATA_DIR = path.join(tmpdir(), `webstrafe-test-${PORT}`);
 
 export type Message = Record<string, unknown> & { type: string };
 
@@ -112,6 +116,7 @@ export function useWsServer(): void {
         NODE_ENV: 'development',
         ENABLE_BOTS: 'false',
         SPAWN_PROTECTION_MS: String(SPAWN_PROTECTION_MS),
+        WEBSTRAFE_DATA_DIR: DATA_DIR,
       },
       stdio: ['ignore', 'ignore', 'pipe'],
     });
@@ -120,5 +125,6 @@ export function useWsServer(): void {
 
   afterAll(() => {
     server?.kill('SIGTERM');
+    rmSync(DATA_DIR, { recursive: true, force: true });
   });
 }

@@ -180,7 +180,8 @@ function tickAll(peers: SupabaseMultiplayer[], ms: number): void {
 }
 
 
-const ctx = () => ({
+const ctx = (mapId = 'map1') => ({
+  mapId,
   collisionWorld: new CollisionWorld(),
   spawn: { position: new Vector3(0, 0, 0), yawDeg: 0 },
   botCount: 1,
@@ -252,6 +253,7 @@ describe('SupabaseMultiplayer (p7 protocol)', () => {
     for (const p of [host, guest]) {
       p.join('map1', 'Player', 'terrorist');
       p.setRoomContext({
+        mapId: 'map1',
         collisionWorld: new CollisionWorld(),
         spawn: { position: new Vector3(0, 0, 0), yawDeg: 0 },
         botCount: 0,
@@ -484,6 +486,7 @@ describe('SupabaseMultiplayer (p7 protocol)', () => {
       for (const p of [host, guest]) {
         p.join('map1', 'Player', 'terrorist');
         p.setRoomContext({
+          mapId: 'map1',
           collisionWorld: new CollisionWorld(),
           spawn: { position: new Vector3(0, 0, 0), yawDeg: 0 },
           botCount: 0,
@@ -846,7 +849,7 @@ describe('SupabaseMultiplayer (p7 protocol)', () => {
       expect(tab.isParked()).toBe(false);
       run(IDLE_DISCONNECT_MS + 1000, []);
       expect(tab.isParked()).toBe(true);
-      tab.setRoomContext(ctx());
+      tab.setRoomContext(ctx('map2'));
       tab.setCombatReady(true);
       expect(tab.isParked()).toBe(false);
       expect([...bus.topics.keys()]).toContain(`test_room_${SUPABASE_PROTOCOL}_map2`);
@@ -1166,6 +1169,93 @@ describe('SupabaseMultiplayer (p7 protocol)', () => {
     }
     expect((turnedAway as any).pendingFires.length).toBe(0);
     for (const p of peers) p.disconnect();
+  });
+
+  describe('switching maps', () => {
+    it('does not host the new room with the old map, or appear in it at the old position', () => {
+      const bus = new FakeBus();
+      const p = makePeer(bus, 'p_a');
+      enter(p);
+      tickAll([p], JOIN_GRACE_MS + 1000);
+      expect(hosting(p)).toBe(true);
+
+      // picked on the menu: map1 is still the loaded one
+      const since = Date.now();
+      p.setCombatReady(false);
+      p.join('map2', 'Player', 'terrorist');
+      bus.sent.length = 0;
+      vi.advanceTimersByTime(JOIN_GRACE_MS + 1000);
+      expect(hosting(p)).toBe(false);
+      expect(statesFrom(bus, 'p_a', since).filter((s) => s.s !== null)).toEqual([]);
+
+      p.setRoomContext(ctx('map2'));
+      p.setCombatReady(true);
+      tickAll([p], JOIN_GRACE_MS + 1000);
+      expect(hosting(p)).toBe(true);
+      p.disconnect();
+    });
+
+    it('leaves the kills of the last map behind, but keeps them through an idle disconnect', () => {
+      const bus = new FakeBus();
+      const p = makePeer(bus, 'p_a');
+      const own = () => p.getRoomScores().find((r) => r.id === 'p_a')?.kills;
+      enter(p);
+      tickAll([p], JOIN_GRACE_MS + 1000);
+      (p as any).hostSim.recordKill('p_a', 'bot:0');
+      tickAll([p], 200);
+      expect(own()).toBe(1);
+
+      p.setCombatReady(false);
+      vi.advanceTimersByTime(IDLE_DISCONNECT_MS + 1000);
+      expect(p.isParked()).toBe(true);
+      p.setCombatReady(true);
+      expect(own()).toBe(1);
+
+      p.join('map2', 'Player', 'terrorist');
+      expect(p.getRoomScores()).toEqual([]);
+      p.disconnect();
+    });
+  });
+
+  it('a peer that hosted alone while cut off gives the room back to the live host', () => {
+    const bus = new FakeBus();
+    const live = makePeer(bus, 'p_b');
+    const cut = makePeer(bus, 'p_a');
+    enter(live);
+    tickAll([live], JOIN_GRACE_MS + 1000);
+    enter(cut);
+    tickAll([live, cut], JOIN_GRACE_MS + 1000);
+    expect(hosting(live)).toBe(true);
+
+    // an outage: nothing is heard, so the host looks dead from here
+    const channel = (cut as any).channel as FakeChannel;
+    const room = bus.topics.get(channel.topic)!;
+    room.delete(channel);
+    (cut as any).subscribed = false;
+    tickAll([live, cut], 10_000);
+    expect(hosting(cut)).toBe(true);
+
+    room.add(channel);
+    (cut as any).subscribed = true;
+    tickAll([live, cut], 2000);
+    expect(hosting(live)).toBe(true);
+    expect(hosting(cut)).toBe(false);
+    live.disconnect();
+    cut.disconnect();
+  });
+
+  it('two tabs of one browser get their own ids', () => {
+    // what both tabs would read back from the browser
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => stored.get(k) ?? null,
+      setItem: (k: string, v: string) => void stored.set(k, v),
+    });
+    const bus = new FakeBus();
+    const tabs = [0, 1].map(() => new SupabaseMultiplayer(fakeClient(bus), config, { isVisible: () => true }));
+    expect(tabs[0].getLocalId()).not.toBe(tabs[1].getLocalId());
+    for (const p of tabs) p.disconnect();
+    vi.unstubAllGlobals();
   });
 
   it(`caps fires waiting for a carrier at ${MAX_PENDING_FIRES}`, () => {
