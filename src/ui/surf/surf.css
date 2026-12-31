@@ -164,9 +164,14 @@
   color: var(--ink);
   font-family: var(--font-ui);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  /* outline plus drop shadow: the maps are bright, a single soft shadow lets
+     the tops of the letters wash into pale stone */
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.95),
+    0 0 3px rgba(0, 0, 0, 0.75),
+    0 2px 6px rgba(0, 0, 0, 0.55);
   transform-origin: 50% 100%;
   will-change: transform;
 }
