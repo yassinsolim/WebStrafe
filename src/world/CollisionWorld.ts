@@ -12,7 +12,7 @@ import {
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { acceleratedRaycast, MeshBVH } from 'three-mesh-bvh';
+import { acceleratedRaycast, ExtendedTriangle, MeshBVH } from 'three-mesh-bvh';
 import type { CapsuleShape, GroundProbe } from '../movement/types';
 
 export interface TraceResult {
@@ -41,29 +41,74 @@ export interface OverlapResult {
   position: Vector3;
 }
 
+/** a triangle near the current sweep, with its plane for a quick side test */
+interface SweepCandidate {
+  triangle: ExtendedTriangle;
+  normal: Vector3;
+  offset: number;
+}
+
 const DOWN = new Vector3(0, -1, 0);
 const UP = new Vector3(0, 1, 0);
 const SKIN_WIDTH = 0.0005;
+const SWEEP_STEPS = 12;
+const BISECT_STEPS = 8;
+const RESOLVE_PASSES = 3;
+/** slack on the cheap rejects so rounding can never drop a triangle the exact test would hit */
+const REJECT_EPS = 1e-6;
 
 export class CollisionWorld implements CollisionAdapter {
   private collisionGeometry: BufferGeometry | null = null;
   private collisionMesh: Mesh | null = null;
+  private tree: MeshBVH | null = null;
 
-  private readonly tempSegment = new Line3();
-  private readonly tempSegmentStart = new Vector3();
-  private readonly tempSegmentEnd = new Vector3();
-  private readonly tempBox = new Box3();
+  // capsule queries run several times per tick for every player, so they work on
+  // these fields and preallocated callbacks instead of fresh vectors and closures
+  private readonly segment = new Line3();
+  private radius = 0;
+  private readonly queryBox = new Box3();
+  private readonly candidates: SweepCandidate[] = [];
+  private candidateCount = 0;
+  private readonly contactPush = new Vector3();
+  private readonly contactNormal = new Vector3();
+  private contactDepth = 0;
+  private contacts = 0;
+  private readonly sweepStart = new Vector3();
+  private readonly sweepEnd = new Vector3();
+  private readonly samplePosition = new Vector3();
   private readonly tempTriPoint = new Vector3();
-  private readonly tempTriNormal = new Vector3();
   private readonly tempCapsulePoint = new Vector3();
   private readonly tempPush = new Vector3();
   private readonly tempPosition = new Vector3();
+  private readonly boxQuery = (box: Box3): boolean => box.intersectsBox(this.queryBox);
+  private readonly gatherQuery = {
+    intersectsBounds: this.boxQuery,
+    intersectsTriangle: (triangle: ExtendedTriangle): boolean => {
+      this.addCandidate(triangle);
+      return false;
+    },
+  };
+  private readonly resolveQuery = {
+    intersectsBounds: this.boxQuery,
+    intersectsTriangle: (triangle: ExtendedTriangle): boolean => {
+      if (this.isOutOfReach(triangle)) {
+        return false;
+      }
+      const depth = this.addContact(triangle);
+      if (depth > 0) {
+        this.segment.start.addScaledVector(this.tempPush, depth + SKIN_WIDTH);
+        this.segment.end.addScaledVector(this.tempPush, depth + SKIN_WIDTH);
+      }
+      return false;
+    },
+  };
   private readonly losRaycaster = new Raycaster();
 
   public clear(): void {
     this.collisionGeometry?.dispose();
     this.collisionGeometry = null;
     this.collisionMesh = null;
+    this.tree = null;
   }
 
   public hasCollision(): boolean {
@@ -89,11 +134,13 @@ export class CollisionWorld implements CollisionAdapter {
     }
     merged.computeBoundingBox();
     merged.computeBoundingSphere();
-    (merged as BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = new MeshBVH(merged, {
+    this.tree = new MeshBVH(merged, {
       maxLeafSize: 16,
       indirect: false,
       strategy: 0,
     });
+    // acceleratedRaycast looks the tree up on the geometry
+    (merged as BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = this.tree;
 
     this.collisionGeometry = merged;
     this.collisionMesh = new Mesh(
@@ -121,6 +168,12 @@ export class CollisionWorld implements CollisionAdapter {
    * is blocked by collision geometry. Uses the BVH raycaster (not the capsule
    * sweep), so it never tunnels through thin walls regardless of segment length.
    */
+  public segmentIntersectsGeometry(from: Vector3, to: Vector3): boolean {
+    const delta = this.tempPush.copy(to).sub(from);
+    const distance = delta.length();
+    return distance >= 1e-6 && this.raycastGeometry(from, delta, distance) !== null;
+  }
+
   /** Returns the first world-geometry hit for a ray, including impact normal. */
   public raycastGeometry(from: Vector3, direction: Vector3, maxDistance: number): WorldRayHit | null {
     if (!this.collisionMesh || maxDistance <= 0 || direction.lengthSq() < 1e-12) {
@@ -148,14 +201,31 @@ export class CollisionWorld implements CollisionAdapter {
     };
   }
 
-  public segmentIntersectsGeometry(from: Vector3, to: Vector3): boolean {
-    const delta = this.tempPush.copy(to).sub(from);
-    const distance = delta.length();
-    return distance >= 1e-6 && this.raycastGeometry(from, delta, distance) !== null;
-  }
-
   public resolveCapsulePosition(feetPosition: Vector3, capsule: CapsuleShape): OverlapResult {
-    return this.computeOverlap(feetPosition, capsule, true);
+    this.resetContacts();
+    if (!this.tree) {
+      return { collided: false, normal: UP.clone(), depth: 0, position: feetPosition.clone() };
+    }
+    this.setCapsule(feetPosition, capsule);
+    const { start, end } = this.segment;
+    for (let pass = 0; pass < RESOLVE_PASSES; pass += 1) {
+      const before = this.contacts;
+      this.queryBox.makeEmpty();
+      this.queryBox.expandByPoint(start);
+      this.queryBox.expandByPoint(end);
+      this.queryBox.min.addScalar(-this.radius);
+      this.queryBox.max.addScalar(this.radius);
+      this.tree.shapecast(this.resolveQuery);
+      if (this.contacts === before) {
+        break;
+      }
+    }
+    return {
+      collided: this.contacts > 0,
+      normal: this.contactDirection(new Vector3()),
+      depth: this.contactDepth,
+      position: start.clone().addScaledVector(UP, -this.radius),
+    };
   }
 
   public queryGround(feetPosition: Vector3, capsule: CapsuleShape, probeDistance: number): GroundProbe | null {
@@ -182,7 +252,7 @@ export class CollisionWorld implements CollisionAdapter {
   }
 
   public traceCapsule(startFeet: Vector3, endFeet: Vector3, capsule: CapsuleShape): TraceResult {
-    if (!this.collisionGeometry) {
+    if (!this.tree) {
       return {
         hit: false,
         fraction: 1,
@@ -191,203 +261,219 @@ export class CollisionWorld implements CollisionAdapter {
       };
     }
 
-    const startResolved = this.resolveCapsulePosition(startFeet, capsule);
-    const correctedStart = startResolved.position.clone();
     const delta = this.tempPosition.copy(endFeet).sub(startFeet);
-    const correctedEnd = correctedStart.clone().add(delta);
+    const start = this.sweepStart.copy(startFeet);
+    const end = this.sweepEnd.copy(start).add(delta);
+    this.gatherCandidates(start, end, capsule);
+
+    const startResolved = this.resolveIfTouching(start, capsule);
+    if (startResolved.collided) {
+      start.copy(startResolved.position);
+      end.copy(start).add(delta);
+      this.gatherCandidates(start, end, capsule);
+    }
     if (delta.lengthSq() < 1e-12) {
       return {
         hit: startResolved.collided,
         fraction: startResolved.collided ? 0 : 1,
         normal: startResolved.normal,
-        position: correctedStart,
+        position: startResolved.position,
       };
     }
 
     let low = 0;
     let high = 1;
     let collided = false;
-    const sweepSteps = 12;
-
-    for (let i = 1; i <= sweepSteps; i += 1) {
-      const t = i / sweepSteps;
-      const samplePos = this.sampleLerp(correctedStart, correctedEnd, t);
-      const overlap = this.computeOverlap(samplePos, capsule, false);
-      if (overlap.collided) {
-        collided = true;
-        low = (i - 1) / sweepSteps;
-        high = t;
-        break;
+    if (this.candidateCount > 0) {
+      for (let i = 1; i <= SWEEP_STEPS; i += 1) {
+        const t = i / SWEEP_STEPS;
+        if (this.touchesAt(this.sampleSweep(t), capsule)) {
+          collided = true;
+          low = (i - 1) / SWEEP_STEPS;
+          high = t;
+          break;
+        }
       }
     }
 
     if (!collided) {
-      const resolvedEnd = this.resolveCapsulePosition(correctedEnd, capsule);
+      // the last sample was the end position itself, so there is nothing to resolve there
       return {
-        hit: resolvedEnd.collided,
+        hit: false,
         fraction: 1,
-        normal: resolvedEnd.normal,
-        position: resolvedEnd.position,
+        normal: UP.clone(),
+        position: end.clone(),
       };
     }
 
-    for (let i = 0; i < 8; i += 1) {
+    for (let i = 0; i < BISECT_STEPS; i += 1) {
       const mid = (low + high) * 0.5;
-      const midPos = this.sampleLerp(correctedStart, correctedEnd, mid);
-      const overlap = this.computeOverlap(midPos, capsule, false);
-      if (overlap.collided) {
+      if (this.touchesAt(this.sampleSweep(mid), capsule)) {
         high = mid;
       } else {
         low = mid;
       }
     }
 
-    const impactFraction = MathUtils.clamp(high, 0, 1);
-    const safeFraction = Math.max(0, impactFraction - 1e-4);
-    const safePosition = this.sampleLerp(correctedStart, correctedEnd, safeFraction);
-    const impactPosition = this.sampleLerp(correctedStart, correctedEnd, impactFraction);
-
-    const impactOverlap = this.computeOverlap(impactPosition, capsule, false);
-    const resolvedSafe = this.resolveCapsulePosition(safePosition, capsule);
-
-    let hitNormal = impactOverlap.normal.clone();
-    if (!impactOverlap.collided || hitNormal.lengthSq() < 1e-8) {
-      hitNormal = resolvedSafe.normal.clone();
+    // `high` always touches, so the impact normal comes from the contacts there
+    this.setCapsule(this.sampleSweep(high), capsule);
+    this.resetContacts();
+    for (let i = 0; i < this.candidateCount; i += 1) {
+      if (!this.isCandidateOutOfReach(this.candidates[i])) {
+        this.addContact(this.candidates[i].triangle);
+      }
     }
-    if (hitNormal.lengthSq() < 1e-8) {
-      hitNormal.copy(UP);
-    } else {
-      hitNormal.normalize();
-    }
+    const normal = this.contactDirection(new Vector3());
 
+    const safeFraction = Math.max(0, high - 1e-4);
+    const safe = this.resolveIfTouching(this.sampleSweep(safeFraction), capsule);
     return {
       hit: true,
       fraction: safeFraction,
-      normal: hitNormal,
-      position: resolvedSafe.position,
+      normal: normal.normalize(),
+      position: safe.position,
     };
   }
 
-  private sampleLerp(start: Vector3, end: Vector3, t: number): Vector3 {
-    return new Vector3(
-      MathUtils.lerp(start.x, end.x, t),
-      MathUtils.lerp(start.y, end.y, t),
-      MathUtils.lerp(start.z, end.z, t),
+  /** a point on the sweep, exactly on its ends at 0 and 1 */
+  private sampleSweep(t: number): Vector3 {
+    return this.samplePosition.set(
+      MathUtils.lerp(this.sweepStart.x, this.sweepEnd.x, t),
+      MathUtils.lerp(this.sweepStart.y, this.sweepEnd.y, t),
+      MathUtils.lerp(this.sweepStart.z, this.sweepEnd.z, t),
     );
   }
 
-  private computeOverlap(feetPosition: Vector3, capsule: CapsuleShape, resolve: boolean): OverlapResult {
-    const normal = new Vector3(0, 1, 0);
-    if (!this.collisionGeometry) {
-      return {
-        collided: false,
-        normal,
-        depth: 0,
-        position: feetPosition.clone(),
-      };
+  /** resolveCapsulePosition for a spot inside the gathered sweep, free when nothing touches it */
+  private resolveIfTouching(feet: Vector3, capsule: CapsuleShape): OverlapResult {
+    if (this.touchesAt(feet, capsule)) {
+      return this.resolveCapsulePosition(feet, capsule);
     }
+    return { collided: false, normal: UP.clone(), depth: 0, position: feet.clone() };
+  }
 
-    const tree = (this.collisionGeometry as BufferGeometry & { boundsTree: MeshBVH }).boundsTree;
-    if (!tree) {
-      return {
-        collided: false,
-        normal,
-        depth: 0,
-        position: feetPosition.clone(),
-      };
+  private setCapsule(feet: Vector3, capsule: CapsuleShape): void {
+    this.radius = capsule.radius;
+    this.segment.start.set(feet.x, feet.y + capsule.radius, feet.z);
+    this.segment.end.set(
+      feet.x,
+      feet.y + Math.max(capsule.radius + SKIN_WIDTH, capsule.height - capsule.radius),
+      feet.z,
+    );
+  }
+
+  /** collects every triangle the capsule can touch between two feet positions, in BVH order */
+  private gatherCandidates(start: Vector3, end: Vector3, capsule: CapsuleShape): void {
+    const reach = capsule.radius + REJECT_EPS;
+    const height = Math.max(capsule.radius * 2 + SKIN_WIDTH, capsule.height);
+    this.queryBox.min.set(
+      Math.min(start.x, end.x) - reach,
+      Math.min(start.y, end.y) - REJECT_EPS,
+      Math.min(start.z, end.z) - reach,
+    );
+    this.queryBox.max.set(
+      Math.max(start.x, end.x) + reach,
+      Math.max(start.y, end.y) + height + REJECT_EPS,
+      Math.max(start.z, end.z) + reach,
+    );
+    this.candidateCount = 0;
+    this.tree!.shapecast(this.gatherQuery);
+  }
+
+  private addCandidate(triangle: ExtendedTriangle): void {
+    const { a, b, c } = triangle;
+    const { min, max } = this.queryBox;
+    if (
+      (a.x > max.x && b.x > max.x && c.x > max.x) || (a.x < min.x && b.x < min.x && c.x < min.x)
+      || (a.y > max.y && b.y > max.y && c.y > max.y) || (a.y < min.y && b.y < min.y && c.y < min.y)
+      || (a.z > max.z && b.z > max.z && c.z > max.z) || (a.z < min.z && b.z < min.z && c.z < min.z)
+    ) {
+      return;
     }
+    let candidate = this.candidates[this.candidateCount];
+    if (!candidate) {
+      candidate = { triangle: new ExtendedTriangle(), normal: new Vector3(), offset: 0 };
+      this.candidates.push(candidate);
+    }
+    candidate.triangle.copy(triangle);
+    candidate.triangle.getNormal(candidate.normal);
+    candidate.offset = candidate.normal.dot(a);
+    this.candidateCount += 1;
+  }
 
-    const segmentStart = this.tempSegmentStart.set(
-      feetPosition.x,
-      feetPosition.y + capsule.radius,
-      feetPosition.z,
-    );
-    const segmentEnd = this.tempSegmentEnd.set(
-      feetPosition.x,
-      feetPosition.y + Math.max(capsule.radius + SKIN_WIDTH, capsule.height - capsule.radius),
-      feetPosition.z,
-    );
-    this.tempSegment.set(segmentStart.clone(), segmentEnd.clone());
-
-    let collided = false;
-    let maxDepth = 0;
-    const bestNormal = new Vector3(0, 1, 0);
-    const accumulatedPush = new Vector3();
-    const radius = capsule.radius;
-    const workingSegment = this.tempSegment;
-
-    const iterations = resolve ? 3 : 1;
-    for (let iter = 0; iter < iterations; iter += 1) {
-      let iterCollided = false;
-      this.tempBox.makeEmpty();
-      this.tempBox.expandByPoint(workingSegment.start);
-      this.tempBox.expandByPoint(workingSegment.end);
-      this.tempBox.min.addScalar(-radius);
-      this.tempBox.max.addScalar(radius);
-
-      tree.shapecast({
-        intersectsBounds: (box) => box.intersectsBox(this.tempBox),
-        intersectsTriangle: (triangle) => {
-          const triExt = triangle as unknown as {
-            closestPointToSegment: (segment: Line3, target1: Vector3, target2: Vector3) => number;
-            getNormal: (target: Vector3) => Vector3;
-          };
-
-          if (!triExt.closestPointToSegment) {
-            return false;
-          }
-
-          const distance = triExt.closestPointToSegment(workingSegment, this.tempTriPoint, this.tempCapsulePoint);
-          if (distance >= radius) {
-            return false;
-          }
-
-          collided = true;
-          iterCollided = true;
-          const depth = radius - distance;
-
-          this.tempPush.copy(this.tempCapsulePoint).sub(this.tempTriPoint);
-          triExt.getNormal(this.tempTriNormal).normalize();
-          if (this.tempPush.lengthSq() < 1e-10) {
-            this.tempPush.copy(this.tempTriNormal);
-          }
-          this.tempPush.normalize();
-          if (this.tempTriNormal.dot(this.tempPush) < 0) {
-            this.tempTriNormal.negate();
-          }
-
-          accumulatedPush.addScaledVector(this.tempPush, depth);
-
-          if (depth > maxDepth) {
-            maxDepth = depth;
-            bestNormal.copy(this.tempPush);
-          }
-
-          if (resolve) {
-            const pushAmount = depth + SKIN_WIDTH;
-            workingSegment.start.addScaledVector(this.tempPush, pushAmount);
-            workingSegment.end.addScaledVector(this.tempPush, pushAmount);
-          }
-
-          return false;
-        },
-      });
-
-      if (!iterCollided) {
-        break;
+  private touchesAt(feet: Vector3, capsule: CapsuleShape): boolean {
+    this.setCapsule(feet, capsule);
+    for (let i = 0; i < this.candidateCount; i += 1) {
+      const candidate = this.candidates[i];
+      if (
+        !this.isCandidateOutOfReach(candidate)
+        && candidate.triangle.closestPointToSegment(this.segment, this.tempTriPoint, this.tempCapsulePoint) < this.radius
+      ) {
+        return true;
       }
     }
+    return false;
+  }
 
-    const resolvedFeet = workingSegment.start.clone().addScaledVector(UP, -capsule.radius);
-    const resolvedNormal = accumulatedPush.lengthSq() > 1e-10
-      ? accumulatedPush.normalize()
-      : bestNormal;
-    return {
-      collided,
-      normal: resolvedNormal.clone(),
-      depth: maxDepth,
-      position: resolvedFeet,
-    };
+  /** both ends of the capsule segment on one side of the plane, further away than the radius */
+  private isCandidateOutOfReach(candidate: SweepCandidate): boolean {
+    const reach = this.radius + REJECT_EPS;
+    const startSide = candidate.normal.dot(this.segment.start) - candidate.offset;
+    const endSide = candidate.normal.dot(this.segment.end) - candidate.offset;
+    return (startSide > reach && endSide > reach)
+      || (startSide < -reach && endSide < -reach)
+      || this.isOutOfReach(candidate.triangle);
+  }
+
+  /** the triangle's bounds miss the capsule's bounds */
+  private isOutOfReach(triangle: ExtendedTriangle): boolean {
+    const { a, b, c } = triangle;
+    const { start, end } = this.segment;
+    const reach = this.radius + REJECT_EPS;
+    return (a.x > start.x + reach && b.x > start.x + reach && c.x > start.x + reach)
+      || (a.x < start.x - reach && b.x < start.x - reach && c.x < start.x - reach)
+      || (a.z > start.z + reach && b.z > start.z + reach && c.z > start.z + reach)
+      || (a.z < start.z - reach && b.z < start.z - reach && c.z < start.z - reach)
+      || (a.y > end.y + reach && b.y > end.y + reach && c.y > end.y + reach)
+      || (a.y < start.y - reach && b.y < start.y - reach && c.y < start.y - reach);
+  }
+
+  private resetContacts(): void {
+    this.contacts = 0;
+    this.contactDepth = 0;
+    this.contactPush.set(0, 0, 0);
+    this.contactNormal.copy(UP);
+  }
+
+  /**
+   * Adds the overlap with one triangle to the contact state and returns its depth
+   * (0 when they don't touch). `tempPush` is left holding the push direction.
+   */
+  private addContact(triangle: ExtendedTriangle): number {
+    const distance = triangle.closestPointToSegment(this.segment, this.tempTriPoint, this.tempCapsulePoint);
+    if (distance >= this.radius) {
+      return 0;
+    }
+    const depth = this.radius - distance;
+    this.tempPush.copy(this.tempCapsulePoint).sub(this.tempTriPoint);
+    if (this.tempPush.lengthSq() < 1e-10) {
+      triangle.getNormal(this.tempPush);
+    }
+    this.tempPush.normalize();
+    this.contacts += 1;
+    this.contactPush.addScaledVector(this.tempPush, depth);
+    if (depth > this.contactDepth) {
+      this.contactDepth = depth;
+      this.contactNormal.copy(this.tempPush);
+    }
+    return depth;
+  }
+
+  /** average push direction, or the deepest contact's when the pushes cancel out */
+  private contactDirection(target: Vector3): Vector3 {
+    return this.contactPush.lengthSq() > 1e-10
+      ? target.copy(this.contactPush).normalize()
+      : target.copy(this.contactNormal);
   }
 
   private mergeRootToGeometry(root: Object3D): BufferGeometry {
