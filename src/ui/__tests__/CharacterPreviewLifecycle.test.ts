@@ -132,7 +132,13 @@ afterEach(() => {
 });
 
 function createPreview(): CharacterPreview {
-  return new CharacterPreview({ clientWidth: 400, clientHeight: 600, appendChild() {} } as unknown as HTMLElement);
+  return new CharacterPreview({
+    clientWidth: 400,
+    clientHeight: 600,
+    appendChild() {},
+    // the loading state toggles a class on the mount while the first body loads
+    classList: { add() {}, remove() {} },
+  } as unknown as HTMLElement);
 }
 
 describe('CharacterPreview loading', () => {

@@ -9,6 +9,9 @@ import {
   Object3D,
   Quaternion,
   Vector3,
+  type Camera,
+  type Scene,
+  type WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { AttackKind, MultiplayerSnapshotPlayer, PlayerModel } from '../network/types';
@@ -160,6 +163,28 @@ export class RemotePlayersRenderer {
         probe.dispose();
       }
     }
+  }
+
+  /**
+   * a dressed character per prepared body holding a knife, for the loading
+   * screen's shader compile, so the first player who shows up doesn't cost a
+   * visible stall. null until load() finished.
+   */
+  public createWarmUpProbes(): { objects: Object3D[]; dispose(): void } | null {
+    const library = this.library;
+    if (!this.loaded || !library) return null;
+    const bodies = ['kit', ...this.prepared] as const;
+    const probes = bodies.map((skin) => {
+      const probe = createCharacterSync(library, { ...defaultLook('terrorist'), skin, tag: 'WARM' }, 'terrorist', { pose: 'none', lod: 0 });
+      if (probe.rig) attachKnifeModel(probe.rig.rightWeaponHand, this.knifeTemplate);
+      return probe;
+    });
+    return {
+      objects: probes.map((probe) => probe.root),
+      dispose: () => {
+        for (const probe of probes) probe.dispose();
+      },
+    };
   }
 
   public update(dt: number, localNowMs = performance.now()): void {
