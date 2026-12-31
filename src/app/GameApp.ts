@@ -890,7 +890,6 @@ export class GameApp {
     }
 
     this.updateSpeedFeel(frameDt);
-    this.updateCameras(frameDt, look);
     this.airStreaks.update(this.worldCamera, this.movement.getVelocity(), this.airStreakAmount());
     this.renderAlpha = this.accumulator / FIXED_TICK_DT;
     this.updateCameras(frameDt, look);
