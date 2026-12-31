@@ -3,7 +3,8 @@
 //
 //   CHROME_PATH=/path/to/chrome node tools/netbench/tab-throttle.mjs
 import { spawn } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -24,6 +25,16 @@ const proc = spawn(chrome, [
 ], { stdio: 'ignore' });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function closeChrome() {
+  if (proc.exitCode === null && proc.signalCode === null) {
+    const exited = once(proc, 'exit');
+    proc.kill('SIGTERM');
+    await exited;
+  }
+  // chrome's helper processes let go of the profile a moment later on windows
+  rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+}
 
 async function json(url, init) {
   for (let i = 0; i < 50; i += 1) {
@@ -101,12 +112,12 @@ async function main() {
   results.push(await window('background', 10000));
   console.log(JSON.stringify(results, null, 2));
   host.close();
-  proc.kill('SIGTERM');
+  await closeChrome();
   process.exit(0);
 }
 
-main().catch((e) => {
+main().catch(async (e) => {
   console.error(e);
-  proc.kill('SIGTERM');
+  await closeChrome();
   process.exit(1);
 });

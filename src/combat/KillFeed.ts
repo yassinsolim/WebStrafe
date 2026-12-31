@@ -1,4 +1,6 @@
 export interface KillFeedEntry {
+  /** unique within its feed: kills can share a timestamp */
+  id: number;
   killer: string;
   victim: string;
   weaponId: string;
@@ -15,14 +17,16 @@ export interface KillFeedEntry {
  */
 export class KillFeed {
   private readonly entries: KillFeedEntry[] = [];
+  private nextId = 1;
 
   constructor(
     private readonly ttlMs = 6000,
     private readonly maxEntries = 5,
   ) {}
 
-  add(entry: Omit<KillFeedEntry, 'createdAtMs'>, nowMs: number): void {
-    this.entries.push({ ...entry, createdAtMs: nowMs });
+  add(entry: Omit<KillFeedEntry, 'id' | 'createdAtMs'>, nowMs: number): void {
+    this.entries.push({ ...entry, id: this.nextId, createdAtMs: nowMs });
+    this.nextId += 1;
     // Drop oldest beyond the cap.
     while (this.entries.length > this.maxEntries) {
       this.entries.shift();

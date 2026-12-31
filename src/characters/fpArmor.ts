@@ -109,7 +109,11 @@ export class FirstPersonArmor {
     if (this.skinLoads.has(id)) return;
     const load = Promise.all([loadCharacterLibrary(), sharedGltfLoader().loadAsync(`${SKIN_URL}/${id}_arms.glb`)])
       .then(([library, gltf]) => {
-        const asset = library?.skins.get(id);
+        if (!library) {
+          this.skinLoads.delete(id);
+          return;
+        }
+        const asset = library.skins.get(id);
         if (!asset) return;
         const meshes = this.adopt(gltf.scene);
         if (meshes.length === 0) return;
@@ -117,6 +121,8 @@ export class FirstPersonArmor {
         this.sync();
       })
       .catch((error: unknown) => {
+        // the next look change tries again
+        this.skinLoads.delete(id);
         // eslint-disable-next-line no-console
         console.warn(`[Characters] first-person arms for ${id} failed to load, keeping the kit:`, error);
       });
