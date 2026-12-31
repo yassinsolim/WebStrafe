@@ -50,19 +50,31 @@ export async function packageMap(mapId: string): Promise<void> {
   await mkdir(out, { recursive: true });
   await mkdir(shots, { recursive: true });
 
+  // everything is built here first: a step that fails must not leave public/ half old, half new
+  const packed = path.join(tmp, 'packed');
+  await mkdir(packed, { recursive: true });
+  const scene = path.join(packed, 'scene.glb');
   await optimizeGlb({
     input: path.join(tmp, 'scene.glb'),
-    output: path.join(out, 'scene.glb'),
+    output: scene,
     textureSize: 1024,
     webp: true,
     simplifyRatio: null,
   });
-  const ktx2 = (...args: string[]) => execFileSync('npx', ['tsx', path.join(root, 'tools/assets/ktx2-textures.ts'), ...args], { stdio: 'inherit' });
-  ktx2(path.join(out, 'scene.glb'), path.join(out, 'scene.glb'));
-  await copyFile(path.join(tmp, 'collision.glb'), path.join(out, 'collision.glb'));
+  // node itself, not npx: windows only has an npx.cmd, which execFile can't run
+  const ktx2 = (...args: string[]) => execFileSync(
+    process.execPath,
+    ['--import', 'tsx', path.join(root, 'tools/assets/ktx2-textures.ts'), ...args],
+    { cwd: root, stdio: 'inherit' },
+  );
+  ktx2(scene, scene);
   // srgb rgb (indirect light) and linear alpha (sun visibility) in one etc1s texture
-  ktx2(path.join(tmp, 'lightmap.png'), path.join(out, 'lightmap.ktx2'));
-  await copyFile(path.join(tmp, 'meta.json'), path.join(out, 'meta.json'));
+  ktx2(path.join(tmp, 'lightmap.png'), path.join(packed, 'lightmap.ktx2'));
+  await copyFile(path.join(tmp, 'collision.glb'), path.join(packed, 'collision.glb'));
+  await copyFile(path.join(tmp, 'meta.json'), path.join(packed, 'meta.json'));
+  for (const file of ['scene.glb', 'collision.glb', 'lightmap.ktx2', 'meta.json']) {
+    await copyFile(path.join(packed, file), path.join(out, file));
+  }
 
   // menu thumbnails are in-game shots (tools/shots/thumbnails.mjs); the blender
   // render only fills in for a new map, or when BLENDER_THUMB=1 asks for it

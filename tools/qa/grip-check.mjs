@@ -30,10 +30,11 @@ if (process.env.KNIFE_ASSET_DIR) {
 if (process.env.BYPASS_FILE) {
   const secret = readFileSync(process.env.BYPASS_FILE, 'utf8').trim();
   const origin = new URL(base).origin;
+  // fallback, not continue: the routes above (local knives, blocked supabase) still get their turn
   await context.route('**/*', (route) => {
     const req = route.request();
-    if (new URL(req.url()).origin !== origin) return route.continue();
-    return route.continue({ headers: { ...req.headers(), 'x-vercel-protection-bypass': secret } });
+    if (new URL(req.url()).origin !== origin) return route.fallback();
+    return route.fallback({ headers: { ...req.headers(), 'x-vercel-protection-bypass': secret } });
   });
 }
 const page = await context.newPage();

@@ -63,18 +63,22 @@ export class LeaderboardService {
     if (supabase) {
       return supabase.submit(mapId, name, timeMs, model);
     }
+    const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
+    // the server only takes a run with an unused session token for the same map
+    const session = await fetch(`${this.apiBase}/api/session/start`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ mapId }),
+    });
+    if (!session.ok) {
+      const detail = await this.readFailureMessage(session);
+      throw new Error(`Leaderboard submit failed: ${session.status} ${session.statusText}${detail}`);
+    }
+    const { sessionToken } = (await session.json()) as { sessionToken?: string };
     const response = await fetch(`${this.apiBase}/api/leaderboard`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
-        mapId,
-        name,
-        timeMs,
-        model,
-      }),
+      headers,
+      body: JSON.stringify({ mapId, name, timeMs, model, sessionToken }),
     });
 
     if (!response.ok) {

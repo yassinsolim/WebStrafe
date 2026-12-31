@@ -225,8 +225,12 @@ export class HostSimulation {
             const respawn = this.arena.resetPlayer(h.id, now, h.position);
             this.emit.health({ playerId: h.id, health: 100, alive: true });
             if (respawn) this.emit.respawn(respawn);
-          } else if (!this.humanHasEnteredCombat.has(h.id)) {
-            this.arena.protectSpawn(h.id, now);
+          } else {
+            if (!this.humanHasEnteredCombat.has(h.id)) this.arena.protectSpawn(h.id, now);
+            // resuming shows full health on the client; a short pause doesn't heal
+            if (!isNew) {
+              this.emit.health({ playerId: h.id, health: this.arena.getHealth(h.id) ?? 100, alive: true });
+            }
           }
           this.humanHasEnteredCombat.add(h.id);
           this.humanPausedAtMs.delete(h.id);
@@ -582,9 +586,10 @@ export class HostSimulation {
     if (killerId && killerId !== victimId) bump(killerId, 'kills');
   }
 
-  /** Room kills/deaths for everyone this host has seen, best first. */
+  /** Kills/deaths of the bots and the humans still in the room, best first. */
   scoreboard(): HostScore[] {
     return [...this.scores.entries()]
+      .filter(([id]) => id.startsWith('bot:') || this.humanPositions.has(id))
       .map(([id, s]) => ({ id, kills: s.kills, deaths: s.deaths }))
       .sort((a, b) => b.kills - a.kills || a.deaths - b.deaths || (a.id < b.id ? -1 : 1));
   }

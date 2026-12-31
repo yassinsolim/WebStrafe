@@ -117,7 +117,8 @@ export function detectQuality(rendererName: string | null | undefined): QualityL
   const name = (rendererName ?? '').toLowerCase();
   if (!name) return 'medium';
   if (/swiftshader|llvmpipe|softpipe|software|microsoft basic/.test(name)) return 'low';
-  if (/mali|adreno|powervr|apple gpu|videocore|tegra/.test(name)) return 'low';
+  // \b: "integrated" contains "tegra"
+  if (/mali|adreno|powervr|apple gpu|videocore|\btegra/.test(name)) return 'low';
   if (/intel/.test(name) && !/arc|iris/.test(name) && /uhd|hd graphics/.test(name)) return 'low';
   return 'medium';
 }

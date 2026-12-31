@@ -1,9 +1,6 @@
 import {
   Bone,
   BoxGeometry,
-  type Camera,
-  type Scene,
-  type WebGLRenderer,
   Euler,
   Group,
   MathUtils,
@@ -34,7 +31,7 @@ import {
   type ArmRig,
 } from './playerRig';
 import { remoteKnifeKey, setRemoteKatana, setRemoteKnife } from './remoteKnife';
-import { BodyMotionState } from './thirdPersonMotion';
+import { BodyMotionState, MAX_SHOWN_SPEED } from './thirdPersonMotion';
 
 interface RemotePlayerActor {
   id: string;
@@ -74,7 +71,6 @@ interface RemotePlayerActor {
 const CORRECTION_DECAY_RATE = 10;
 /** errors bigger than this are resets, snap instead of gliding */
 const MAX_CORRECTION_M = 3;
-
 
 const MODEL_YAW_OFFSET = Math.PI;
 /** only used for rows without timestamps (older servers/peers) */
@@ -204,7 +200,7 @@ export class RemotePlayersRenderer {
       if (dt > 0) {
         tmpVelocity.subVectors(actor.displayPosition, actor.lastShown).divideScalar(dt);
         // a teleport or respawn is not motion
-        if (tmpVelocity.lengthSq() > 40 * 40) tmpVelocity.set(0, 0, 0);
+        if (tmpVelocity.length() > MAX_SHOWN_SPEED) tmpVelocity.set(0, 0, 0);
         actor.shownVelocity.lerp(tmpVelocity, 1 - Math.exp(-dt * 8));
       }
       actor.lastShown.copy(actor.displayPosition);

@@ -16,6 +16,7 @@ import type { DecalAnchor } from './library';
 export const DECAL_NAME = 'CharacterDecals';
 const EMBLEM_PX = 128;
 const TAG_W = 384;
+const TAG_FONT = '700 88px "Rajdhani", "Barlow Condensed", "Arial Narrow", "Helvetica Neue", sans-serif';
 
 function canvas(width: number, height: number): HTMLCanvasElement | OffscreenCanvas | null {
   if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(width, height);
@@ -36,15 +37,11 @@ function outlineFor(hex: string): string {
 }
 
 /**
- * the emblem and callsign drawn into one small texture: emblem in the left
+ * draws the emblem and callsign into one small canvas: emblem in the left
  * square, callsign in the 3:1 strip to its right
  */
-function paint(look: CharacterLook): CanvasTexture | null {
-  const c = canvas(EMBLEM_PX + TAG_W, EMBLEM_PX);
-  if (!c) return null;
-  const ctx = c.getContext('2d') as CanvasRenderingContext2D | null;
-  if (!ctx) return null;
-  ctx.clearRect(0, 0, c.width, c.height);
+function paint(ctx: CanvasRenderingContext2D, look: CharacterLook): void {
+  ctx.clearRect(0, 0, EMBLEM_PX + TAG_W, EMBLEM_PX);
   if (look.emblem !== 'none') {
     ctx.save();
     ctx.shadowColor = outlineFor(look.accent);
@@ -58,7 +55,7 @@ function paint(look: CharacterLook): CanvasTexture | null {
   }
   if (look.tag) {
     ctx.save();
-    ctx.font = '700 88px "Rajdhani", "Barlow Condensed", "Arial Narrow", "Helvetica Neue", sans-serif';
+    ctx.font = TAG_FONT;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const x = EMBLEM_PX + TAG_W / 2;
@@ -72,10 +69,6 @@ function paint(look: CharacterLook): CanvasTexture | null {
     ctx.fillText(look.tag, x, y, maxWidth);
     ctx.restore();
   }
-  const texture = new CanvasTexture(c as HTMLCanvasElement);
-  texture.colorSpace = SRGBColorSpace;
-  texture.anisotropy = 4;
-  return texture;
 }
 
 function quad(width: number, height: number, u0: number, u1: number): BufferGeometry {
@@ -103,8 +96,24 @@ export function attachDecals(
 ): (() => void) | null {
   const wanted = anchors.filter((a) => a.set === set && (a.kind === 'emblem' ? look.emblem !== 'none' : look.tag !== ''));
   if (wanted.length === 0) return null;
-  const texture = paint(look);
-  if (!texture) return null;
+  const c = canvas(EMBLEM_PX + TAG_W, EMBLEM_PX);
+  const ctx = c?.getContext('2d') as CanvasRenderingContext2D | null | undefined;
+  if (!c || !ctx) return null;
+  paint(ctx, look);
+  const texture = new CanvasTexture(c as HTMLCanvasElement);
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = 4;
+  let disposed = false;
+  // no element on the page uses the callsign font, so the first tag is drawn
+  // in the fallback: draw it again once the font is in
+  const fonts = typeof document === 'undefined' ? undefined : document.fonts;
+  if (look.tag && fonts && !fonts.check(TAG_FONT, look.tag)) {
+    fonts.load(TAG_FONT, look.tag).then(() => {
+      if (disposed) return;
+      paint(ctx, look);
+      texture.needsUpdate = true;
+    }, () => { /* offline: the fallback stays */ });
+  }
   const material = new MeshStandardMaterial({
     map: texture,
     alphaTest: 0.5,
@@ -135,6 +144,7 @@ export function attachDecals(
     meshes.push(mesh);
   }
   return () => {
+    disposed = true;
     for (const mesh of meshes) {
       mesh.removeFromParent();
       mesh.geometry.dispose();

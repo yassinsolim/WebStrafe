@@ -21,7 +21,6 @@ import { decodeCosmetics, encodeCosmetics, type PlayerCosmetics } from './cosmet
 import { CosmeticsPublisher } from './cosmeticsPublisher';
 import { clampDuck } from '../movement/hull';
 
-const SESSION_KEY = 'webstrafe:session-id:v1';
 /**
  * Wire protocol version, part of the channel name so clients running the old
  * message format never share a room with this one. p4 (v2): knife swings are
@@ -204,6 +203,8 @@ export class SupabaseMultiplayer implements MultiplayerTransport {
   private channel: RealtimeChannel | null = null;
   private subscribed = false;
   private activeMapId = '';
+  /** the map whose channel was opened last; activeMapId moves on early while parked */
+  private openedMapId = '';
   private localName = '';
   private localModel: PlayerModel = 'terrorist';
   private localState: OutgoingState | null = null;
@@ -271,7 +272,8 @@ export class SupabaseMultiplayer implements MultiplayerTransport {
     this.budget = options.budget ?? DEFAULT_BUDGET;
     this.isVisible = options.isVisible ?? isDocumentVisible;
     this.now = options.now ?? (() => Date.now());
-    this.localId = options.sessionId ?? loadSessionId();
+    // per page load, not stored: tabs sharing an id would take each other for themselves
+    this.localId = options.sessionId ?? randomId();
     this.idleDisconnectMs = options.idleDisconnectMs ?? IDLE_DISCONNECT_MS;
     this.detachVisibility = watchVisibility(() => {
       this.wake();
@@ -360,6 +362,13 @@ export class SupabaseMultiplayer implements MultiplayerTransport {
     this.parked = false;
     this.idleSince = null;
     this.activeMapId = mapId;
+    if (mapId !== this.openedMapId) {
+      // the pose, death and score belong to the map we left
+      this.openedMapId = mapId;
+      this.localState = null;
+      this.localDeadUntil = null;
+      if (this.roomScores.length > 0) this.setRoomScores([]);
+    }
     this.presenceSynced = false;
     this.subscribed = false;
     this.hostEpoch = 0;
@@ -564,9 +573,14 @@ export class SupabaseMultiplayer implements MultiplayerTransport {
     return this.hostSim !== null;
   }
 
-  /** 2 = visible with a map loaded, 1 = map loaded but hidden, 0 = no map (menu). */
+  /** the room context, unless it still describes the map played before this room was joined */
+  private mapContext(): RoomContext | null {
+    return this.roomContext?.mapId === this.activeMapId ? this.roomContext : null;
+  }
+
+  /** 2 = visible with this room's map loaded, 1 = loaded but hidden, 0 = not loaded (menu). */
   private localEligibility(): 0 | 1 | 2 {
-    if (!this.roomContext) return 0;
+    if (!this.mapContext()) return 0;
     return this.isVisible() ? 2 : 1;
   }
 
@@ -640,10 +654,10 @@ export class SupabaseMultiplayer implements MultiplayerTransport {
    * arena, so a handoff resets HP to full (acceptable for a casual game).
    */
   private updateHostRole(): void {
-    const shouldHost =
-      this.electedHostId() === this.localId && this.roomContext !== null;
+    const context = this.mapContext();
+    const shouldHost = context !== null && this.electedHostId() === this.localId;
 
-    if (shouldHost && !this.hostSim && this.roomContext) {
+    if (shouldHost && !this.hostSim) {
       const queue = (event: CombatWireEvent) => {
         this.trackLocalLife(event);
         this.pendingCombat.push(event);
@@ -655,12 +669,13 @@ export class SupabaseMultiplayer implements MultiplayerTransport {
         respawn: (e) => { this.onRespawn?.(e); queue({ k: 'respawn', e }); },
         shot: (e) => { this.onShot?.(e); queue({ k: 'shot', e }); },
       };
-      this.hostEpoch = this.maxEpochSeen + 1;
-      this.maxEpochSeen = this.hostEpoch;
+      // cut off, this only means we can't hear the host: claim nothing a live one has to give way to
+      this.hostEpoch = this.subscribed ? this.maxEpochSeen + 1 : 0;
+      this.maxEpochSeen = Math.max(this.maxEpochSeen, this.hostEpoch);
       this.hostSim = new HostSimulation(
-        this.roomContext.collisionWorld,
-        this.roomContext.spawn,
-        this.roomContext.botCount,
+        context.collisionWorld,
+        context.spawn,
+        context.botCount,
         emitter,
       );
       this.hostLastTickMs = this.now();
@@ -1140,6 +1155,9 @@ export class SupabaseMultiplayer implements MultiplayerTransport {
       }
       this.subscribed = false;
       this.remotes.clear();
+      this.botRows = [];
+      // clear the remote players the game is drawing
+      this.emitSnapshot();
       this.onRoomFull?.();
       this.onConnectedChange?.(false);
     }
@@ -1286,20 +1304,6 @@ function watchVisibility(onChange: () => void): (() => void) | null {
   }
   doc.addEventListener('visibilitychange', onChange);
   return () => doc.removeEventListener('visibilitychange', onChange);
-}
-
-function loadSessionId(): string {
-  try {
-    const existing = globalThis.localStorage?.getItem(SESSION_KEY);
-    if (existing) {
-      return existing;
-    }
-    const id = randomId();
-    globalThis.localStorage?.setItem(SESSION_KEY, id);
-    return id;
-  } catch {
-    return randomId();
-  }
 }
 
 function randomId(): string {

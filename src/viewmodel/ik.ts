@@ -109,7 +109,7 @@ export function solveTwoBone(
   tmpPole.subVectors(pole, root);
   tmpPole.addScaledVector(tmpDir, -tmpPole.dot(tmpDir));
   if (tmpPole.lengthSq() < 1e-10) {
-    tmpPole.set(0, -1, 0).addScaledVector(tmpDir, -tmpDir.y);
+    tmpPole.set(0, -1, 0).addScaledVector(tmpDir, tmpDir.y);
     if (tmpPole.lengthSq() < 1e-10) {
       tmpPole.set(1, 0, 0);
     }
@@ -198,17 +198,4 @@ export function signedAngleAbout(from: Vector3, to: Vector3, axis: Vector3): num
   const cos = Math.min(1, Math.max(-1, twistRef.dot(twistOther)));
   const sign = Math.sign(twistRef.cross(twistOther).dot(axis)) || 1;
   return Math.acos(cos) * sign;
-}
-
-/** rotation whose local +X is `xAxis` and local +Z is as close to `zHint` as possible */
-export function frameFromXZ(xAxis: Vector3, zHint: Vector3, out: Quaternion): Quaternion {
-  tmpX.copy(xAxis).normalize();
-  tmpZ.copy(zHint).addScaledVector(tmpX, -zHint.dot(tmpX));
-  if (tmpZ.lengthSq() < 1e-10) {
-    tmpZ.set(0, 0, 1).addScaledVector(tmpX, -tmpX.z);
-  }
-  tmpZ.normalize();
-  tmpY.crossVectors(tmpZ, tmpX);
-  tmpM.makeBasis(tmpX, tmpY, tmpZ);
-  return out.setFromRotationMatrix(tmpM);
 }

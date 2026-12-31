@@ -4,6 +4,7 @@ import {
   Mesh,
   Object3D,
   Scene,
+  ShaderMaterial,
   Sprite,
   Vector3,
 } from 'three';
@@ -409,6 +410,40 @@ describe('CombatEffects', () => {
     });
     expect(materials.length).toBeGreaterThan(4);
     expect(materials.every((material) => material.depthTest)).toBe(true);
+    effects.dispose();
+  });
+
+  it('hands the loading screen every shader a shot can need', () => {
+    const scene = new Scene();
+    const muzzle = new Object3D();
+    const effects = new CombatEffects(scene, muzzle, { impactEffects: true, random: createSeededRandom(8), resolveSurface: () => 'metal' });
+    const shaders = (roots: Object3D[]): Set<string> => {
+      const keys = new Set<string>();
+      for (const root of roots) {
+        root.traverse((node) => {
+          if (!(node instanceof Mesh || node instanceof Sprite)) return;
+          for (const material of [node.material].flat() as Material[]) {
+            const source = material instanceof ShaderMaterial ? material.vertexShader + material.fragmentShader : '';
+            keys.add(JSON.stringify([material.type, material.name, source, material.defines, material.side, material.blending, material.transparent, material.toneMapped]));
+          }
+        });
+      }
+      return keys;
+    };
+    const warm = effects.createWarmUpObjects();
+    const shot = { from: new Vector3(0, 1, 0), to: new Vector3(0, 1, -12), impactNormal: new Vector3(0, 0, 1), nowMs: 0 };
+    for (const weaponId of ['deagle', 'awp'] as const) {
+      for (const remote of [false, true]) {
+        effects.spawnShot({ ...shot, weaponId, remote, impactKind: 'world' });
+        effects.spawnShot({ ...shot, weaponId, remote, impactKind: 'player' });
+      }
+    }
+    const drawn = shaders([scene]);
+    expect(drawn.size).toBeGreaterThan(4);
+    expect([...drawn].filter((key) => !shaders(warm.world).has(key))).toEqual([]);
+    const overlay = shaders([muzzle]);
+    expect(overlay.size).toBeGreaterThan(0);
+    expect([...overlay].filter((key) => !shaders(warm.overlay).has(key))).toEqual([]);
     effects.dispose();
   });
 });

@@ -53,11 +53,14 @@ export class CosmeticsPublisher {
       return;
     }
     this.cancel();
-    const at = Math.max(this.now() + this.options.debounceMs, this.lastPublishAt + this.options.minIntervalMs);
+    const { debounceMs, minIntervalMs } = this.options;
+    // a wall clock that stepped back makes the last publish look like the future;
+    // never wait longer for it than one interval
+    const sinceLast = Math.max(0, this.now() - this.lastPublishAt);
     this.timer = this.setTimer(() => {
       this.timer = null;
       this.flush();
-    }, Math.max(0, at - this.now()));
+    }, Math.max(debounceMs, minIntervalMs - sinceLast));
   }
 
   /**

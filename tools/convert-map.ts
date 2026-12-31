@@ -3,8 +3,14 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Command } from 'commander';
+import { readJsonFile } from './jsonFile';
 
 type Obj2GltfFn = (input: string, options?: { binary?: boolean }) => Promise<Buffer | ArrayBuffer>;
+
+interface ManifestEntry {
+  id: string;
+  [field: string]: unknown;
+}
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const publicMapsDir = path.join(rootDir, 'public', 'maps');
@@ -34,6 +40,7 @@ async function main(): Promise<void> {
     attribution: string;
   }>();
 
+  const spawn = parseSpawn(options.spawn);
   const inputPath = path.resolve(options.input);
   const outputDir = path.join(publicMapsDir, options.name);
   await fs.mkdir(outputDir, { recursive: true });
@@ -52,7 +59,6 @@ async function main(): Promise<void> {
     await fs.copyFile(sceneGlbPath, collisionGlbPath);
   }
 
-  const spawn = parseSpawn(options.spawn);
   const meta = {
     id: options.name,
     name: options.name,
@@ -87,7 +93,7 @@ async function main(): Promise<void> {
 async function resolveSceneSource(inputPath: string, outputName: string): Promise<string> {
   const stat = await fs.stat(inputPath);
   if (stat.isDirectory()) {
-    const preferred = await findFirstByExt(inputPath, ['.glb', '.gltf', '.obj', '.bsp']);
+    const preferred = await findSceneFile(inputPath, ['.glb', '.gltf', '.obj', '.bsp']);
     if (!preferred) {
       throw new Error(`No supported scene source found under directory: ${inputPath}`);
     }
@@ -160,42 +166,33 @@ async function convertBspToObj(bspPath: string, outputName: string): Promise<str
   return outputObj;
 }
 
-async function upsertManifestEntry(entry: Record<string, string>): Promise<void> {
-  await fs.mkdir(publicMapsDir, { recursive: true });
-  const manifestPath = path.join(publicMapsDir, 'manifest.json');
+export async function upsertManifestEntry(entry: ManifestEntry, manifestPath = path.join(publicMapsDir, 'manifest.json')): Promise<void> {
+  await fs.mkdir(path.dirname(manifestPath), { recursive: true });
+  const { maps = [], ...manifest } = await readJsonFile<{ maps: ManifestEntry[] }>(manifestPath);
 
-  let manifest: { maps: Array<Record<string, string>> } = { maps: [] };
-  try {
-    manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8')) as {
-      maps: Array<Record<string, string>>;
-    };
-  } catch {
-    manifest = { maps: [] };
-  }
-
-  const next = manifest.maps.filter((map) => map.id !== entry.id);
-  next.push(entry);
+  // hand-written fields (modes, thumbnailPath) outlive a new conversion
+  const existing = maps.find((map) => map.id === entry.id);
+  const next = maps.filter((map) => map.id !== entry.id);
+  next.push({ ...existing, ...entry });
   next.sort((a, b) => a.id.localeCompare(b.id));
-  manifest.maps = next;
 
-  await fs.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  await fs.writeFile(manifestPath, `${JSON.stringify({ ...manifest, maps: next }, null, 2)}\n`, 'utf8');
 }
 
-async function findFirstByExt(dir: string, extensions: string[]): Promise<string | null> {
+/** scene.* wins, then anything that isn't the collision mesh, each in the order of `extensions` */
+export async function findSceneFile(dir: string, extensions: string[]): Promise<string | null> {
   const entries = await fs.readdir(dir, { withFileTypes: true });
-  const files = entries
-    .filter((entry) => entry.isFile())
-    .map((entry) => path.join(dir, entry.name));
-
-  for (const ext of extensions) {
-    const match = files.find((file) => file.toLowerCase().endsWith(ext));
-    if (match) {
-      return match;
-    }
+  const names = entries.filter((entry) => entry.isFile()).map((entry) => entry.name);
+  const candidates = extensions.flatMap((ext) => names.filter((name) => name.toLowerCase().endsWith(ext)));
+  const match = candidates.find((name) => /^scene\./i.test(name))
+    ?? candidates.find((name) => !/^collision\./i.test(name))
+    ?? candidates[0];
+  if (match) {
+    return path.join(dir, match);
   }
 
   for (const child of entries.filter((entry) => entry.isDirectory())) {
-    const hit = await findFirstByExt(path.join(dir, child.name), extensions);
+    const hit = await findSceneFile(path.join(dir, child.name), extensions);
     if (hit) {
       return hit;
     }
@@ -203,10 +200,11 @@ async function findFirstByExt(dir: string, extensions: string[]): Promise<string
   return null;
 }
 
-function parseSpawn(raw: string): { x: number; y: number; z: number; yaw: number } {
-  const [x, y, z, yaw = '0'] = raw.split(',').map((item) => item.trim());
-  const parsed = [Number(x), Number(y), Number(z), Number(yaw)];
-  if (parsed.some((value) => Number.isNaN(value))) {
+export function parseSpawn(raw: string): { x: number; y: number; z: number; yaw: number } {
+  const parts = raw.split(',').map((item) => item.trim());
+  if (parts.length === 3) parts.push('0');
+  const parsed = parts.map((part) => (part === '' ? Number.NaN : Number(part)));
+  if (parsed.length !== 4 || !parsed.every(Number.isFinite)) {
     throw new Error(`Invalid --spawn value: "${raw}"`);
   }
   return {
@@ -241,8 +239,12 @@ function quoteShellArg(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-void main().catch((error) => {
-  // eslint-disable-next-line no-console
-  console.error(error);
-  process.exit(1);
-});
+const isMain = process.argv[1] !== undefined
+  && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+if (isMain) {
+  void main().catch((error) => {
+    // eslint-disable-next-line no-console
+    console.error(error);
+    process.exit(1);
+  });
+}

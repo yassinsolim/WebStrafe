@@ -17,7 +17,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright')
 const browser = await chromium.launch({
   headless: false,
   executablePath: process.env.CHROME || undefined,
-  args: ['--use-angle=metal', ...(process.env.LOCAL_IP ? [`--host-resolver-rules=MAP localhost ${process.env.LOCAL_IP}`] : [])],
+  args: [process.platform === 'darwin' ? '--use-angle=metal' : '--use-angle=default', ...(process.env.LOCAL_IP ? [`--host-resolver-rules=MAP localhost ${process.env.LOCAL_IP}`] : [])],
 });
 const context = await browser.newContext({ viewport: { width: 640, height: 360 } });
 if (process.env.KNIFE_ASSET_DIR) {

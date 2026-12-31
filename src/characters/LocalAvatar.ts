@@ -1,7 +1,7 @@
 import { Group, type Object3D, Vector3 } from 'three';
 import type { AttackKind, PlayerModel } from '../network/types';
 import { applyBodyMotion, attachKnifeModel, loadKnifeMesh } from '../multiplayer/playerRig';
-import { BodyMotionState } from '../multiplayer/thirdPersonMotion';
+import { BodyMotionState, MAX_SHOWN_SPEED } from '../multiplayer/thirdPersonMotion';
 import { createCharacter, type CharacterHandle } from './CharacterFactory';
 import type { CharacterLook } from './look';
 
@@ -53,7 +53,7 @@ export class LocalAvatar {
     }
     if (dt > 0) {
       const step = feet.clone().sub(this.lastFeet).divideScalar(dt);
-      if (step.lengthSq() < 40 * 40) this.velocity.lerp(step, 1 - Math.exp(-dt * 8));
+      if (step.length() < MAX_SHOWN_SPEED) this.velocity.lerp(step, 1 - Math.exp(-dt * 8));
     }
     this.lastFeet.copy(feet);
     this.root.position.copy(feet);

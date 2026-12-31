@@ -61,7 +61,6 @@ export interface SourceCvars {
   surf_min_angle_deg: number;
   surf_max_angle_deg: number;
   surf_friction: number;
-  sv_surf_edge_slip: number;
   overbounce: number;
 }
 
@@ -69,7 +68,6 @@ export interface SourceCvars {
 export interface MovementSnapshot {
   position: [number, number, number];
   velocity: [number, number, number];
-  surfContactNormal: [number, number, number];
   surfContactGraceTicks: number;
   yawRad: number;
   pitchRad: number;

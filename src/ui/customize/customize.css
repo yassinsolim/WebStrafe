@@ -1095,10 +1095,6 @@
   font-weight: 600;
 }
 
-.cz-save-name:focus {
-  outline: none;
-}
-
 .cz-save-hint:empty {
   display: none;
 }

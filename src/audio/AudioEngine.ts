@@ -285,6 +285,7 @@ export class AudioEngine {
         url,
         this.fetchArrayBuffer(url).catch((error) => {
           console.warn(`[Audio] Sample ${url} could not be fetched.`, error);
+          this.sampleBytes.delete(url);
           return null;
         }),
       );
@@ -600,6 +601,8 @@ export class AudioEngine {
     const bytes = this.sampleBytes.get(url) ?? Promise.resolve(null);
     const decode = bytes.then(async (data) => {
       if (!data) {
+        // the download failed, not the file: the next request starts over
+        this.sampleDecodes.delete(url);
         return null;
       }
       try {

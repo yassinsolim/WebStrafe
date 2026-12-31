@@ -71,6 +71,7 @@ export class MainMenu {
   private readonly settingsPanel: SettingsPanel;
   private readonly creditsPanel: CreditsPanel;
   private readonly teamGrid: HTMLDivElement;
+  private readonly teamCards = new Map<TeamId, { card: HTMLButtonElement; sub: HTMLSpanElement }>();
   private readonly leaderboardInfo: HTMLDivElement;
   private readonly leaderboardList: HTMLOListElement;
   private readonly stageName: HTMLDivElement;
@@ -215,6 +216,7 @@ export class MainMenu {
     this.teamGrid = document.createElement('div');
     this.teamGrid.className = 'menu-team-grid';
     characterSection.append(this.teamGrid);
+    for (const team of ['terrorist', 'counterterrorist'] as const) this.addTeamCard(team);
     if (this.callbacks.onCustomize) {
       const customize = document.createElement('button');
       customize.type = 'button';
@@ -348,7 +350,7 @@ export class MainMenu {
 
   public setCosmetics(manifest: CosmeticsManifest, selection: LoadoutSelection): void {
     this.loadoutPresets = this.buildLoadoutPresets(manifest);
-    this.renderTeamCards();
+    this.refreshTeamCards();
     if (this.loadoutPresets.length === 0) {
       return;
     }
@@ -494,32 +496,35 @@ export class MainMenu {
       : 'Pick a map';
   }
 
-  private renderTeamCards(): void {
-    this.teamGrid.innerHTML = '';
-    const teams: TeamId[] = ['terrorist', 'counterterrorist'];
-    const hasPreset = (team: TeamId) => this.loadoutPresets.some((p) => p.team === team);
-    for (const team of teams) {
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = 'menu-team-card';
-      card.dataset.team = team;
-      card.classList.toggle('is-selected', team === this.activeTeam);
-      card.disabled = !hasPreset(team) && this.loadoutPresets.length > 0;
-      const tag = document.createElement('span');
-      tag.className = 'menu-team-tag';
-      tag.textContent = team === 'terrorist' ? 'T' : 'CT';
-      const text = document.createElement('span');
-      text.className = 'menu-team-text';
-      const label = document.createElement('span');
-      label.className = 'menu-team-label';
-      label.textContent = TEAM_LABEL[team];
-      const sub = document.createElement('span');
-      sub.className = 'menu-team-sub';
-      sub.textContent = team === this.activeTeam ? 'Selected' : 'Available';
-      text.append(label, sub);
-      card.append(tag, text);
-      card.addEventListener('click', () => this.applyTeam(team, true));
-      this.teamGrid.appendChild(card);
+  private addTeamCard(team: TeamId): void {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'menu-team-card';
+    card.dataset.team = team;
+    const tag = document.createElement('span');
+    tag.className = 'menu-team-tag';
+    tag.textContent = team === 'terrorist' ? 'T' : 'CT';
+    const text = document.createElement('span');
+    text.className = 'menu-team-text';
+    const label = document.createElement('span');
+    label.className = 'menu-team-label';
+    label.textContent = TEAM_LABEL[team];
+    const sub = document.createElement('span');
+    sub.className = 'menu-team-sub';
+    text.append(label, sub);
+    card.append(tag, text);
+    card.addEventListener('click', () => this.applyTeam(team, true));
+    this.teamCards.set(team, { card, sub });
+    this.teamGrid.appendChild(card);
+  }
+
+  private refreshTeamCards(): void {
+    for (const [team, { card, sub }] of this.teamCards) {
+      const selected = team === this.activeTeam;
+      card.classList.toggle('is-selected', selected);
+      card.setAttribute('aria-pressed', String(selected));
+      card.disabled = this.loadoutPresets.length > 0 && !this.loadoutPresets.some((p) => p.team === team);
+      sub.textContent = selected ? 'Selected' : 'Available';
     }
   }
 
@@ -527,7 +532,7 @@ export class MainMenu {
     this.activeTeam = team;
     this.stageTeam.textContent = TEAM_LABEL[team];
     void this.preview?.setModel(team);
-    this.renderTeamCards();
+    this.refreshTeamCards();
     if (emit) {
       const preset = this.loadoutPresets.find((p) => p.team === team);
       if (preset) {

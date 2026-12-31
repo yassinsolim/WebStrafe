@@ -112,4 +112,24 @@ describe('procedural player models', () => {
     actor.traverse((o) => { if (o.userData.proceduralPlayer === 'counterterrorist') proceduralRoot = true; });
     expect(proceduralRoot).toBe(true);
   });
+
+  it('animates a remote player at surf speed and not one who teleports', async () => {
+    const poseAfter = async (path: (frame: number) => number) => {
+      const renderer = new RemotePlayersRenderer();
+      await renderer.load();
+      for (let frame = 0; frame < 60; frame += 1) {
+        renderer.applySnapshot([
+          { id: 'x', name: 'x', model: 'terrorist', position: [path(frame), 0, 0], velocity: [0, 0, 0], yaw: 0, pitch: 0 },
+        ], null, frame * 16);
+        renderer.update(1 / 60, frame * 16);
+      }
+      const pose: Quaternion[] = [];
+      renderer.root.getObjectByName('RemotePlayer:x')!.traverse((o) => pose.push(o.quaternion.clone()));
+      return pose;
+    };
+    const still = await poseAfter(() => 0);
+    const moved = (pose: Quaternion[]) => Math.max(...pose.map((q, i) => q.angleTo(still[i])));
+    expect(moved(await poseAfter((frame) => frame))).toBeGreaterThan(0.1);
+    expect(moved(await poseAfter((frame) => (frame === 59 ? 500 : 0)))).toBeLessThan(1e-6);
+  });
 });

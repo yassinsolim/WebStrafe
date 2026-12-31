@@ -21,9 +21,10 @@ function storage(): Storage | null {
 }
 
 export function loadPersonalBest(mapId: string): PersonalBest | null {
-  const raw = storage()?.getItem(KEY_PREFIX + mapId);
-  if (!raw) return null;
   try {
+    // getItem itself can throw when the browser's storage is damaged
+    const raw = storage()?.getItem(KEY_PREFIX + mapId);
+    if (!raw) return null;
     const pb = JSON.parse(raw) as Partial<PersonalBest>;
     if (typeof pb.ticks !== 'number' || !Number.isFinite(pb.ticks) || pb.ticks <= 0) return null;
     return {

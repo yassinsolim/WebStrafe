@@ -21,6 +21,7 @@ so everything written to meta.json goes through to_three().
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -33,6 +34,10 @@ from mathutils import Matrix, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
+sys.path.insert(0, os.path.dirname(HERE))
+
+import common  # noqa: E402
+
 UP = Vector((0.0, 0.0, 1.0))
 
 
@@ -657,12 +662,7 @@ class MapBuilder:
 def setup_cycles(samples):
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
-    prefs = bpy.context.preferences.addons["cycles"].preferences
-    prefs.compute_device_type = "METAL"
-    prefs.get_devices()
-    for d in prefs.devices:
-        d.use = True
-    scene.cycles.device = "GPU"
+    common.enable_gpu()
     scene.cycles.samples = samples
     scene.cycles.use_denoising = False
     scene.cycles.max_bounces = 6
@@ -1382,6 +1382,10 @@ def finish_map(builder, env, meta, views, opts, layout=None):
             render_view(os.path.join(folder, f"{name}.png"), view["location"], view["target"],
                         lens=view.get("lens", 24.0), resolution=res, samples=opts["preview_samples"])
     if opts["package"]:
-        cmd = ["npx", "tsx", os.path.join("tools", "blender", "maps", "package_map.ts"), map_id]
+        # npx is npx.cmd on windows, which only runs by its full path
+        npx = shutil.which("npx")
+        if npx is None:
+            raise RuntimeError("npx not found: install node, or pass --no-package")
+        cmd = [npx, "tsx", os.path.join("tools", "blender", "maps", "package_map.ts"), map_id]
         print("[maps] packaging:", " ".join(cmd))
         subprocess.run(cmd, cwd=REPO, check=True)

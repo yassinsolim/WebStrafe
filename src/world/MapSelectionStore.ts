@@ -20,10 +20,12 @@ export function resolveSelectedMapId(
 export function loadSelectedMapId(
   availableMapIds: Iterable<string>,
   fallbackMapId: string,
-  storage: MapSelectionStorage = localStorage,
+  storage?: MapSelectionStorage,
 ): string {
   try {
-    return resolveSelectedMapId(storage.getItem(STORAGE_KEY), availableMapIds, fallbackMapId);
+    // reading window.localStorage itself throws when the browser blocks site data
+    const stored = (storage ?? localStorage).getItem(STORAGE_KEY);
+    return resolveSelectedMapId(stored, availableMapIds, fallbackMapId);
   } catch {
     return fallbackMapId;
   }
@@ -31,10 +33,10 @@ export function loadSelectedMapId(
 
 export function saveSelectedMapId(
   mapId: string,
-  storage: MapSelectionStorage = localStorage,
+  storage?: MapSelectionStorage,
 ): boolean {
   try {
-    storage.setItem(STORAGE_KEY, mapId);
+    (storage ?? localStorage).setItem(STORAGE_KEY, mapId);
     return true;
   } catch {
     return false;
