@@ -4,7 +4,7 @@
   "author": "WebStrafe Team",
   "source": "Original map built in Blender by tools/blender/maps/build_surf_cascade.py",
   "license": "Original work (MIT, same as the project)",
-  "attribution": "Original layout and procedural textures made for WebStrafe.",
+  "attribution": "Original layout and models made for WebStrafe. Stone, wood, plants and sky photography from Poly Haven (CC0). Terrain and aerial photograph: \u00a9 swisstopo.",
   "spawns": [
     {
       "position": [
@@ -347,47 +347,64 @@
   "notes": "Six surf stages, 14 ramps from 55 to 60 degrees. Each ledge is a checkpoint, falling under a stage teleports you to its start.",
   "environment": {
     "sky": {
-      "zenith": "#2b3571",
-      "horizon": "#eaa684",
-      "ground": "#3d3142",
-      "exponent": 0.42,
-      "sunSizeDeg": 2.4,
-      "sunGlow": 0.55,
-      "sunHaze": 0.4,
-      "clouds": {
-        "color": "#ffbc9c",
-        "shadow": "#5c4b74",
-        "coverage": 0.44,
-        "scale": 0.8,
-        "speed": 0.004,
-        "height": 0.18
+      "zenith": "#4d78b4",
+      "horizon": "#d9cbb8",
+      "ground": "#8d8371",
+      "exponent": 0.6,
+      "sunSizeDeg": 1.6,
+      "sunGlow": 0.35,
+      "sunHaze": 0.18,
+      "clouds": {},
+      "panorama": {
+        "path": "/maps/surf_cascade/sky.webp",
+        "intensity": 0.8
       }
     },
     "sun": {
       "direction": [
-        -0.9069,
-        0.2079,
-        -0.3664
+        0.8529,
+        0.5,
+        0.1504
       ],
-      "color": "#ffb073",
-      "intensity": 4.2
+      "color": "#ffdfb6",
+      "intensity": 6.0
     },
     "hemi": {
-      "sky": "#9a97cc",
-      "ground": "#6b4b4b",
-      "intensity": 2.1
+      "sky": "#b9cdea",
+      "ground": "#94836a",
+      "intensity": 1.9
     },
     "fog": {
-      "color": "#dea286",
-      "near": 170.0,
-      "far": 1250.0
+      "color": "#b7c4d4",
+      "near": 200.0,
+      "far": 13000.0
     },
-    "exposure": 1.05,
+    "exposure": 1.0,
+    "haze": {
+      "sunColor": "#ffdcae",
+      "sunStrength": 0.5
+    },
     "lightmaps": [
       {
-        "path": "/maps/surf_cascade/lightmap.ktx2"
+        "path": "/maps/surf_cascade/lightmap.webp",
+        "weather": "/maps/surf_cascade/weather.webp"
       }
     ],
-    "lightMapIntensity": 6.2832
+    "lightMapIntensity": 3.1416,
+    "lightmapMode": "indirect",
+    "indirectIntensity": 1.0,
+    "envIntensity": 1.0,
+    "grade": {
+      "bloomThreshold": 2.5,
+      "shafts": 0.05,
+      "look": 1.0
+    },
+    "terrain": {
+      "map": "/maps/surf_cascade/terrain.ktx2",
+      "hue": "/maps/surf_cascade/terrain_hue.webp",
+      "detail": "/maps/surf_cascade/terrain_detail.webp",
+      "scale": 2.05
+    },
+    "probes": "/maps/surf_cascade/probes.bin"
   }
 }

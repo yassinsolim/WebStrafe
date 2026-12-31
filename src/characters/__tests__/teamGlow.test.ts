@@ -33,9 +33,9 @@ describe('team light glow', () => {
       const out = gradeLinear(glow(world.color, world.strength), grade).map(srgb8);
       for (let i = 0; i < 3; i++) expect(Math.abs(out[i] - menu[i])).toBeLessThan(14);
     }
-    // the old light at the old strength graded to peach: blue far above the menu's, green far below
-    const old = gradeLinear(glow(TEAM_LIGHT.terrorist, TEAM_GLOW_STRENGTH), mapGrades[0]).map(srgb8);
-    expect(menu[1] - old[1]).toBeGreaterThan(40);
+    // the menu's own light at the menu's strength grades too yellow here: blue well below the menu's
+    const same = gradeLinear(glow(TEAM_LIGHT.terrorist, TEAM_GLOW_STRENGTH), mapGrades[0]).map(srgb8);
+    expect(menu[2] - same[2]).toBeGreaterThan(14);
   });
 
   it('the menu stages keep the team colour, the world gets its own glow', () => {

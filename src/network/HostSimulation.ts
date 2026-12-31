@@ -5,7 +5,7 @@ import {
   isBotWithinTargetView,
   type BotTargetCandidate,
 } from '../combat/BotPerception';
-import { computeBotSpawnCandidate, groundBotSpawn } from '../combat/BotSpawn';
+import { BOT_DAMAGE_SCALE, BOT_WEAPON, computeBotSpawnCandidate, groundBotSpawn } from '../combat/BotSpawn';
 import { CombatArena, type FireOutcome } from '../combat/CombatArena';
 import { shouldResetCombatEntry } from '../combat/CombatEntryPolicy';
 import type { KnifeAttack } from '../combat/knives';
@@ -77,6 +77,8 @@ export interface HostBotRow {
   pitch: number;
   health: number;
   alive: boolean;
+  /** in hand, so clients draw the gun it fights with */
+  weapon: WeaponId;
 }
 
 /** Sinks for events the host produces; the transport both broadcasts and dispatches them locally. */
@@ -153,7 +155,7 @@ export class HostSimulation {
         (Math.atan2(-(spawn.position.x - seed.x), -(spawn.position.z - seed.z)) * 180) / Math.PI;
 
       const controller = new BotController(seed, yawDeg);
-      this.arena.addPlayer(id, MAP_ID, 'deagle');
+      this.arena.addPlayer(id, MAP_ID, BOT_WEAPON, BOT_DAMAGE_SCALE);
       this.arena.setPosition(id, tuple(seed), MAP_ID);
       this.arena.protectSpawn(id, Date.now());
       this.bots.push({
@@ -523,6 +525,7 @@ export class HostSimulation {
       pitch: bot.controller.getPitchRad(),
       health: this.arena.getHealth(bot.id) ?? 100,
       alive: this.arena.isAlive(bot.id),
+      weapon: BOT_WEAPON,
     }));
   }
 

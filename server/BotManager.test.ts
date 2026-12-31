@@ -37,6 +37,8 @@ describe('computeBotSpawnCandidate', () => {
         });
         const staged = manager.snapshotRows(mapId)[0];
         expect(staged.position[2]).toBeCloseTo(44.5, 2);
+        // everyone else draws the gun it really fires
+        expect(staged.weapon).toBe(arena.getActiveWeapon(staged.id));
         expect(manager.collectFireEvents()).toHaveLength(0);
 
         targets.set(mapId, [{

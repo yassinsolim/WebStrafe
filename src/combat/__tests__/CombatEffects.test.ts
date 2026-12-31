@@ -15,6 +15,7 @@ import {
   SHOT_EFFECT_PROFILES,
 } from '../CombatEffects';
 import { TracerRibbon } from '../effects/TracerRibbon';
+import type { MuzzleFlash } from '../effects/MuzzleFlash';
 import { ParticleBurst } from '../effects/ParticleBurst';
 import { createSeededRandom } from '../Inaccuracy';
 
@@ -58,19 +59,24 @@ describe('CombatEffects', () => {
     }
   });
 
-  it('leaves a fading heat trail behind the awp round only', () => {
+  it('leaves the path glowing behind both rounds, and hot air behind the awp round only', () => {
     const scene = new Scene();
     const effects = new CombatEffects(scene);
     effects.spawnShot({ weaponId: 'awp', from: new Vector3(0, 1, 0), to: new Vector3(0, 1, -60), nowMs: 0 });
     effects.spawnShot({ weaponId: 'deagle', from: new Vector3(0, 1, 0), to: new Vector3(0, 1, -60), nowMs: 0 });
     const [awp, deagle] = scene.children.filter((child) => child.userData.effectType === 'tracer') as TracerRibbon[];
-    const wake = awp.children.find((child) => child.userData.effectType === 'tracer-wake') as TracerRibbon;
-    expect(wake).toBeInstanceOf(TracerRibbon);
-    expect(deagle.children).toHaveLength(0);
-    effects.update(120);
+    const wakeOf = (tracer: TracerRibbon) =>
+      tracer.children.find((child) => child.userData.effectType === 'tracer-wake') as TracerRibbon;
+    const wake = wakeOf(awp);
+    // both read in a frame 50 ms after the shot
+    effects.update(50);
     const early = wake.getIntensity();
-    expect(early).toBeGreaterThan(0.3);
+    expect(early).toBeGreaterThan(0.2);
+    expect(wakeOf(deagle).getIntensity()).toBeGreaterThan(0.1);
+    effects.update(SHOT_EFFECT_PROFILES.deagle.wakeMs);
+    expect(deagle.parent).toBeNull();
     effects.update(400);
+    expect(wake.getIntensity()).toBeGreaterThan(0);
     expect(wake.getIntensity()).toBeLessThan(early);
     effects.update(SHOT_EFFECT_PROFILES.awp.wakeMs);
     expect(scene.children.filter((child) => child.userData.effectType === 'tracer')).toHaveLength(0);
@@ -185,7 +191,7 @@ describe('CombatEffects', () => {
 
     effects.update(100 + SHOT_EFFECT_PROFILES.deagle.flashMs);
     expect(effects.getActiveCount()).toBe(2);
-    effects.update(100 + SHOT_EFFECT_PROFILES.deagle.tracerMs);
+    effects.update(100 + SHOT_EFFECT_PROFILES.deagle.wakeMs);
     expect(effects.getActiveCount()).toBe(1);
     effects.update(100 + SHOT_EFFECT_PROFILES.deagle.impactMs);
     expect(effects.getActiveCount()).toBe(0);
@@ -222,28 +228,54 @@ describe('CombatEffects', () => {
     },
   );
 
-  it('disposes tracer and impact resources when transient feedback is cleared', () => {
+  it('fires a full second magazine without building or disposing a single gpu object', () => {
     const scene = new Scene();
-    const effects = new CombatEffects(scene);
+    const viewmodelLayer = new Object3D();
+    // a constant source, so both magazines overlap their effects the same way
+    const effects = new CombatEffects(scene, viewmodelLayer, { impactEffects: true, random: () => 0.5 });
+    const magazine = (startMs: number) => {
+      const seen = new Set<Object3D>();
+      for (let shot = 0; shot < 7; shot += 1) {
+        const nowMs = startMs + shot * 230;
+        effects.update(nowMs);
+        effects.spawnShot({
+          weaponId: 'deagle',
+          from: new Vector3(0, 1, 0),
+          to: new Vector3(0, 1, -12),
+          impactNormal: new Vector3(0, 0, 1),
+          impactKind: 'world',
+          nowMs,
+        });
+        // the marks stay on the wall and have their own cap
+        for (const child of [...scene.children, ...viewmodelLayer.children]) {
+          if (child.userData.effectType !== 'decal') seen.add(child);
+        }
+      }
+      effects.clear();
+      return seen;
+    };
+    const first = magazine(0);
+    const disposals = [...first].flatMap((object) => ('material' in object ? [vi.spyOn(object.material as Material, 'dispose')] : []));
+    const second = magazine(10_000);
+    expect([...second].every((object) => first.has(object))).toBe(true);
+    expect(disposals.every((dispose) => dispose.mock.calls.length === 0)).toBe(true);
+
+    // a reused burst starts over instead of showing the last hit's particles
     effects.spawnShot({
-      weaponId: 'awp',
+      weaponId: 'deagle',
       from: new Vector3(0, 1, 0),
-      to: new Vector3(0, 1, -40),
+      to: new Vector3(5, 1, -12),
       impactNormal: new Vector3(0, 0, 1),
-      nowMs: 0,
+      impactKind: 'world',
+      nowMs: 20_000,
     });
-    const tracer = find(scene, 'tracer') as TracerRibbon;
-    const impact = find(scene, 'impact') as Sprite;
-    const tracerMaterialDispose = vi.spyOn(tracer.material, 'dispose');
-    const impactMaterialDispose = vi.spyOn(impact.material as Material, 'dispose');
+    const sparks = find(scene, 'impact-sparks') as ParticleBurst;
+    expect(sparks.getAge()).toBe(0);
+    expect(sparks.particlePosition(0).distanceTo(new Vector3(5, 1, -12))).toBeLessThan(0.05);
 
-    effects.clear();
-
-    expect(tracerMaterialDispose).toHaveBeenCalledOnce();
-    expect(impactMaterialDispose).toHaveBeenCalledOnce();
-    expect(effects.getActiveCount()).toBe(0);
-    expect(scene.children).toHaveLength(0);
     effects.dispose();
+    expect(disposals.length).toBeGreaterThan(4);
+    expect(scene.children.filter((child) => child.userData.effectType !== 'decal')).toHaveLength(0);
   });
 
   it('grows far impact flashes a little so they read, with a hard cap', () => {
@@ -273,7 +305,7 @@ describe('CombatEffects', () => {
       const effects = new CombatEffects(scene, null, {
         impactEffects: true,
         random: createSeededRandom(4),
-        resolveSurface: () => surface,
+        resolveSurface: () => ({ kind: surface, point: new Vector3(0, 1, -7.8), normal: new Vector3(0, 0, 1) }),
       });
       effects.spawnShot({
         weaponId: 'deagle',
@@ -285,7 +317,7 @@ describe('CombatEffects', () => {
       });
       const count = (type: string) => (find(scene, type) as ParticleBurst | undefined)?.geometry.instanceCount ?? 0;
       const decal = find(scene, 'decal');
-      const result = { sparks: count('impact-sparks'), debris: count('impact-debris'), dust: count('impact-dust'), decal: decal?.userData.surface };
+      const result = { sparks: count('impact-sparks'), debris: count('impact-debris'), dust: count('impact-dust'), decal: decal?.userData.surface, z: decal?.position.z };
       effects.dispose();
       return result;
     };
@@ -298,6 +330,8 @@ describe('CombatEffects', () => {
     expect(sand.sparks).toBe(0);
     expect(sand.dust).toBeGreaterThan(stone.dust);
     expect([metal.decal, stone.decal, sand.decal]).toEqual(['metal', 'stone', 'sand']);
+    // the mark sits on the drawn surface, not on the hull 20 cm behind it
+    expect(stone.z).toBeCloseTo(-7.8, 1);
   });
 
   it('holds impact particles back until a remote round arrives', () => {
@@ -323,7 +357,7 @@ describe('CombatEffects', () => {
   it('scales particle counts with the quality preset', () => {
     const count = (density: number) => {
       const scene = new Scene();
-      const effects = new CombatEffects(scene, null, { impactEffects: true, random: createSeededRandom(6), resolveSurface: () => 'metal' });
+      const effects = new CombatEffects(scene, null, { impactEffects: true, random: createSeededRandom(6) });
       effects.setQuality({ effectDensity: density } as never);
       effects.spawnDust(new Vector3(), new Vector3(0, 1, 0), 0, 'metal');
       const sparks = (find(scene, 'impact-sparks') as ParticleBurst).geometry.instanceCount;
@@ -369,12 +403,18 @@ describe('CombatEffects', () => {
       .toEqual(['impact', 'tracer']);
     const muzzle = viewmodelLayer.children[0];
     expect(muzzle.userData.effectType).toBe('muzzle');
-    const sprites = muzzle.children as Sprite[];
-    expect(sprites.every((sprite) => sprite.material.depthTest)).toBe(true);
+    const flash = muzzle as MuzzleFlash;
+    expect(flash.material.depthTest).toBe(true);
     // hdr flash so bloom blows it out for a frame
-    expect(Math.max(...sprites.map((sprite) => sprite.material.color.r))).toBeGreaterThan(3);
+    expect(flash.material.uniforms.intensity.value).toBeGreaterThan(3);
     expect(muzzle.position.z).toBeGreaterThan(-1);
-    expect(onFlash).toHaveBeenCalledWith('deagle');
+    expect(onFlash).toHaveBeenCalledWith('deagle', 50);
+
+    // it burns off as it ages
+    expect(flash.material.uniforms.life.value).toBe(0);
+    effects.update(50 + 2.1 * (1000 / 60));
+    expect(flash.material.uniforms.life.value).toBeGreaterThan(0.5);
+    expect(viewmodelLayer.children).toHaveLength(1);
 
     effects.dispose();
     expect(scene.children).toHaveLength(0);
@@ -416,7 +456,7 @@ describe('CombatEffects', () => {
   it('hands the loading screen every shader a shot can need', () => {
     const scene = new Scene();
     const muzzle = new Object3D();
-    const effects = new CombatEffects(scene, muzzle, { impactEffects: true, random: createSeededRandom(8), resolveSurface: () => 'metal' });
+    const effects = new CombatEffects(scene, muzzle, { impactEffects: true, random: createSeededRandom(8), resolveSurface: () => ({ kind: 'metal', point: new Vector3(), normal: new Vector3(0, 0, 1) }) });
     const shaders = (roots: Object3D[]): Set<string> => {
       const keys = new Set<string>();
       for (const root of roots) {

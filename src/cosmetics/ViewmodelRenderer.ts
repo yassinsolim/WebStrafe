@@ -5,14 +5,17 @@ import {
   Euler,
   Group,
   HemisphereLight,
+  LightProbe,
   PerspectiveCamera,
   PointLight,
   Scene,
   Vector3,
 } from 'three';
-import type { Camera, Texture } from 'three';
+import type { Camera, SphericalHarmonics3, Texture } from 'three';
 import type { FirearmId as GunId } from '../combat/FirearmTiming';
+import { bounceOverCapture } from '../render/bounceLight';
 import type { QualityPreset } from '../render/quality';
+import type { SH9Sample } from '../world/sh9Probes';
 import { createSpring, dampingFromHalflife, springStep, type SpringState } from '../viewmodel/motion';
 
 /**
@@ -33,6 +36,8 @@ export interface ViewmodelWorldLighting {
   hemiSky: Color;
   hemiGround: Color;
   hemiIntensity: number;
+  /** the map's baked light at the eye, with the light `environment` holds already */
+  bounce: { light: SH9Sample; captured: SphericalHarmonics3 } | null;
 }
 
 /**
@@ -173,6 +178,8 @@ export class ViewmodelRenderer {
   // tactical glove leather bevels always read with CS2 crispness while strafing
   private readonly rim = new DirectionalLight(0xdfeaff, 0.42);
   private readonly hemi = new HemisphereLight();
+  /** always in the scene, so baked light coming and going never changes the shaders */
+  private readonly bounce = new LightProbe(undefined, 0);
   private readonly flash = new PointLight(0xffc27a, 0, 1.6, 2);
   private studioEnvironment: Texture | null = null;
   private flashEnabled = true;
@@ -193,7 +200,7 @@ export class ViewmodelRenderer {
     this.root.position.set(0.18, -0.18, -0.35);
     this.root.rotation.set(0.02, -0.02, 0);
 
-    this.scene.add(this.ambient, this.key, this.fill, this.sun, this.sun.target, this.hemi, this.flash);
+    this.scene.add(this.ambient, this.key, this.fill, this.sun, this.sun.target, this.hemi, this.flash, this.bounce);
     this.key.position.set(1.5, 1.8, 2.2);
     // fill from the opposite side so the weapon never reads as a flat black silhouette
     this.fill.position.set(-1.6, 0.4, -1.2);
@@ -205,16 +212,22 @@ export class ViewmodelRenderer {
   }
 
   /**
-   * lights the viewmodel with the world: the map's sky capture, the sun from
-   * its real direction (dimmed by `sunVisibility` when the player stands in
-   * shadow) and the hemisphere light on maps without a sky. the viewmodel
-   * camera copies the world camera, so this scene is already in world space.
-   * falls back to the old studio rig when there is no world lighting.
+   * lights the viewmodel with the world: a capture of it to reflect, the baked light
+   * at the eye on top, the sun from its real direction (dimmed by
+   * `sunVisibility` when the player stands in shadow) and the hemisphere light
+   * on maps without a sky. the viewmodel camera copies the world camera, so this
+   * scene is already in world space. falls back to the old studio rig when there
+   * is no world lighting.
    */
   public syncWorldLighting(world: ViewmodelWorldLighting): void {
+    this.bounce.intensity = 0;
     if (world.environment) {
       this.scene.environment = world.environment;
       this.scene.environmentIntensity = world.environmentIntensity * VIEWMODEL_ENV_LIFT;
+      if (world.bounce) {
+        this.scene.environmentIntensity *= bounceOverCapture(world.bounce.light, world.bounce.captured, world.environmentIntensity, this.bounce.sh);
+        this.bounce.intensity = VIEWMODEL_ENV_LIFT;
+      }
     } else {
       this.scene.environment = this.studioEnvironment;
       this.scene.environmentIntensity = 1;

@@ -1,8 +1,13 @@
 import { Vector3 } from 'three';
 import type { CollisionWorld } from '../world/CollisionWorld';
+import type { WeaponId } from './weapons';
 
 export const BOT_FORWARD_DISTANCE = 11.5;
 export const BOT_LATERAL_SPACING = 3.5;
+/** what every bot carries: the arenas arm them with it and their snapshot rows say so */
+export const BOT_WEAPON: WeaponId = 'awp';
+/** a bot's awp does 63 to the body and 95 to the head: no bot ever kills with one shot */
+export const BOT_DAMAGE_SCALE = 0.55;
 
 /**
  * Stages bots on the player's initial forward lane rather than on top of the

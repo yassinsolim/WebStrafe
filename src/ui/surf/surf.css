@@ -167,6 +167,7 @@
   font-weight: 600;
   white-space: nowrap;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  transform-origin: 50% 100%;
   will-change: transform;
 }
 

@@ -1,10 +1,12 @@
 import {
-  AdditiveBlending,
   BufferGeometry,
   Color,
+  CustomBlending,
   DoubleSide,
   Float32BufferAttribute,
   Mesh,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
   ShaderMaterial,
   Vector2,
   Vector3,
@@ -15,6 +17,10 @@ import {
 // fragment shader measures its distance to the projected segment. a round
 // flying straight away from the eye then stays a clean line instead of piling
 // up many overlapping segments at the vanishing end.
+
+/** how far the halo reaches, in half widths of the core */
+const HALO = '4.5';
+
 const VERTEX = /* glsl */ `
 attribute vec2 corner;
 uniform vec3 tailPos;
@@ -52,10 +58,10 @@ void main() {
   float len = length(d);
   vec2 dir = len > 1e-3 ? d / len : vec2(1.0, 0.0);
   vec2 perp = vec2(-dir.y, dir.x);
-  float halfWidth = mix(tailHalf, headHalf, corner.x);
+  float pad = max(tailHalf, headHalf) * ${HALO} + 1.0;
   vec2 px = mix(tailPx, headPx, corner.x)
-    + perp * corner.y * (halfWidth + 1.0)
-    + dir * (corner.x * 2.0 - 1.0) * (halfWidth + 1.0);
+    + perp * corner.y * pad
+    + dir * (corner.x * 2.0 - 1.0) * pad;
   // w = 1 so every varying interpolates linearly in screen space; z/w of a 3d
   // segment is linear along its projection, so depth testing still holds
   float z = corner.x < 0.5 ? tailClip.z / tailClip.w : headClip.z / headClip.w;
@@ -82,13 +88,15 @@ void main() {
   float t = clamp(dot(gl_FragCoord.xy - vTailPx, dir) / len, 0.0, 1.0);
   float halfWidth = mix(vHalfWidth.x, vHalfWidth.y, t);
   float dist = length(gl_FragCoord.xy - (vTailPx + d * t)) / max(halfWidth, 0.5);
-  if (dist > 1.6) discard;
-  float core = exp(-dist * dist * 4.5);
-  float glow = exp(-dist * dist * 1.2) * 0.25;
+  if (dist > ${HALO}) discard;
+  float core = exp(-dist * dist * 2.2);
+  float rim = 1.0 - dist / ${HALO};
+  float glow = rim * rim * rim * 0.3;
   // brightest at the head, the tail end still reads
-  float along = mix(0.3, 1.0, pow(t, headBias));
-  vec3 color = (coreColor * core + glowColor * glow) * along * intensity;
-  gl_FragColor = vec4(color, 1.0);
+  float along = mix(0.3, 1.0, pow(t, headBias)) * intensity;
+  vec3 color = (coreColor * core + glowColor * glow) * along;
+  // the streak covers a little of what is behind it, or it fades to white in front of a sunlit wall
+  gl_FragColor = vec4(color, min(1.0, along) * min(1.0, core * 0.9 + glow));
 }
 `;
 
@@ -104,26 +112,29 @@ function ribbonGeometry(): BufferGeometry {
   return (sharedGeometry = geometry);
 }
 
-export interface TracerRibbonOptions {
-  /** hdr color of the core, well above 1 so bloom picks it up */
-  core: Color;
-  glow: Color;
+export interface TracerLook {
+  /** colour of the core; its intensity is well above 1 so bloom picks it up */
+  core: number;
+  coreIntensity: number;
+  glow: number;
+  glowIntensity: number;
   /** world width of the streak in metres */
   width: number;
   /** on-screen width floor in pixels so far rounds stay visible */
   minPixels: number;
   /** how quickly the tail fades, higher is a shorter bright part */
-  headBias?: number;
-  resolution: Vector2;
+  headBias: number;
 }
 
 /**
  * one streak between two world points: a hot core with a soft glow, brightest
- * at the head. additive, depth tested, drawn in the hdr pass so bloom gives it
- * the glow instead of a fat mesh.
+ * at the head. premultiplied, so it keeps its colour over a bright wall, depth
+ * tested, drawn in the hdr pass so bloom gives it the glow instead of a fat mesh.
+ * `setLook` turns a pooled one into the next round's.
  */
 export class TracerRibbon extends Mesh<BufferGeometry, ShaderMaterial> {
-  constructor(options: TracerRibbonOptions) {
+  /** `resolution` is shared, its owner keeps it up to date */
+  constructor(resolution: Vector2) {
     const material = new ShaderMaterial({
       name: 'TracerRibbon',
       vertexShader: VERTEX,
@@ -131,18 +142,20 @@ export class TracerRibbon extends Mesh<BufferGeometry, ShaderMaterial> {
       uniforms: {
         tailPos: { value: new Vector3() },
         headPos: { value: new Vector3() },
-        width: { value: options.width },
-        minPixels: { value: options.minPixels },
-        resolution: { value: options.resolution },
-        coreColor: { value: options.core.clone() },
-        glowColor: { value: options.glow.clone() },
+        width: { value: 0 },
+        minPixels: { value: 0 },
+        resolution: { value: resolution },
+        coreColor: { value: new Color() },
+        glowColor: { value: new Color() },
         intensity: { value: 1 },
-        headBias: { value: options.headBias ?? 1.6 },
+        headBias: { value: 1 },
       },
       transparent: true,
       depthWrite: false,
       depthTest: true,
-      blending: AdditiveBlending,
+      blending: CustomBlending,
+      blendSrc: OneFactor,
+      blendDst: OneMinusSrcAlphaFactor,
       // the quad is built in screen space, its winding depends on the direction
       side: DoubleSide,
       fog: false,
@@ -151,6 +164,17 @@ export class TracerRibbon extends Mesh<BufferGeometry, ShaderMaterial> {
     super(ribbonGeometry(), material);
     this.frustumCulled = false;
     this.renderOrder = 2;
+  }
+
+  setLook(look: TracerLook): void {
+    const u = this.material.uniforms;
+    (u.coreColor.value as Color).setHex(look.core).multiplyScalar(look.coreIntensity);
+    (u.glowColor.value as Color).setHex(look.glow).multiplyScalar(look.glowIntensity);
+    u.width.value = look.width;
+    u.minPixels.value = look.minPixels;
+    u.headBias.value = look.headBias;
+    u.intensity.value = 1;
+    this.visible = true;
   }
 
   setSegment(tail: Vector3, head: Vector3): void {

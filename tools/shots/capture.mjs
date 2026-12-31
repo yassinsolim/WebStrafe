@@ -16,9 +16,10 @@ mkdirSync(outDir, { recursive: true });
 // GPU=1 uses a headed window with the real gpu (much faster than swiftshader)
 const gpu = !!process.env.GPU;
 const browser = await chromium.launch({
-  headless: !gpu,
+  headless: !gpu || process.platform === 'win32',
   executablePath: process.env.CHROME || undefined,
   args: gpu
+    ? [`--use-angle=${process.platform === 'win32' ? 'd3d11' : 'metal'}`, '--ignore-gpu-blocklist']
     ? [process.platform === 'darwin' ? '--use-angle=metal' : '--use-angle=default', '--ignore-gpu-blocklist']
     : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
 });

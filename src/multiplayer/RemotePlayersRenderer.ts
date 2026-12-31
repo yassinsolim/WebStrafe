@@ -26,6 +26,8 @@ import {
 import type { BodyId } from '../characters/catalog';
 import type { CharacterLibrary } from '../characters/library';
 import { armorToLook, decodeLook as decodeWire, defaultLook, encodeLook, lookForBot, type CharacterLook } from '../characters/look';
+import { isCombatEnabled } from '../combat/combatConfig';
+import { firearmStance, holdFirearm, isFirearm, type FirearmId } from './firearmPose';
 import {
   applyBodyMotion,
   applyKnifeIdlePose,
@@ -33,7 +35,11 @@ import {
   loadKnifeMesh,
   type ArmRig,
 } from './playerRig';
+import { loadedRemoteFirearms, preloadRemoteFirearms, setRemoteFirearm } from './remoteFirearm';
 import { remoteKnifeKey, setRemoteKatana, setRemoteKnife } from './remoteKnife';
+import { CHEST_M } from '../characters/LocalAvatar';
+import { ProbeLight } from '../world/probeLight';
+import type { SH9ProbeField } from '../world/sh9Probes';
 import { BodyMotionState, MAX_SHOWN_SPEED } from './thirdPersonMotion';
 
 interface RemotePlayerActor {
@@ -66,8 +72,12 @@ interface RemotePlayerActor {
   /** smoothed on-screen velocity, drives cloth sway */
   shownVelocity: Vector3;
   lastShown: Vector3;
-  /** which knife pick the weapon hand holds (see remoteKnife.ts) */
-  knifeKey: string;
+  /** which weapon or knife pick the weapon hand holds (see remoteKnife.ts) */
+  heldKey: string;
+  /** the gun in both hands, null with a knife or the katana */
+  firearm: { id: FirearmId; gun: Object3D } | null;
+  /** the map's baked light where it stands */
+  light: ProbeLight;
 }
 
 /** how fast a leftover extrapolation error fades, 1/s */
@@ -81,12 +91,15 @@ export const REMOTE_POSITION_SMOOTHING_RATE = 14;
 
 const gltfLoader = new GLTFLoader();
 const tmpVelocity = new Vector3();
+const tmpChest = new Vector3();
 
 export class RemotePlayersRenderer {
   public readonly root = new Group();
 
   /** set to compile a body's shaders before it first shows in a running game */
   public warm: ((body: BodyId) => Promise<void> | undefined) | null = null;
+  /** the map's baked light, null on maps without */
+  public lightField: SH9ProbeField | null = null;
 
   private library: CharacterLibrary | null = null;
   /** bodies that can be worn without a stall */
@@ -112,9 +125,9 @@ export class RemotePlayersRenderer {
   }
 
   /**
-   * loads a body players can wear and compiles it through `warm`. players who
-   * wear it stand in as the procedural soldier until then, and keep that when
-   * it can't be loaded.
+   * loads a body players can wear (and in combat the guns they hold) and
+   * compiles it through `warm`. players who wear it stand in as the procedural
+   * soldier until then, and keep that when it can't be loaded.
    */
   public prepareBody(body: BodyId): Promise<void> {
     let pending = this.preparing.get(body);
@@ -126,7 +139,7 @@ export class RemotePlayersRenderer {
   }
 
   private async loadBody(body: BodyId): Promise<void> {
-    const library = await loadCharacterBody(body);
+    const [library] = await Promise.all([loadCharacterBody(body), isCombatEnabled() ? preloadRemoteFirearms() : undefined]);
     if (!library) return;
     this.library = library;
     await this.warm?.(body)?.catch(() => undefined);
@@ -152,6 +165,7 @@ export class RemotePlayersRenderer {
     for (const skin of bodies) {
       const probe = createCharacterSync(this.library, { ...defaultLook('terrorist'), skin, tag: 'WARM' }, 'terrorist', { pose: 'none', lod: 0 });
       if (probe.rig) attachKnifeModel(probe.rig.rightWeaponHand, this.knifeTemplate);
+      for (const gun of loadedRemoteFirearms()) probe.root.add(gun.clone());
       probe.root.position.set(0, -1000, 0);
       scene.add(probe.root);
       try {
@@ -234,6 +248,8 @@ export class RemotePlayersRenderer {
       if (actor.character) {
         (actor.character as { setVelocity?: (v: Vector3) => void }).setVelocity?.(actor.shownVelocity);
         actor.character.update(dt, nowSec);
+        tmpChest.set(actor.displayPosition.x, actor.displayPosition.y + CHEST_M, actor.displayPosition.z);
+        actor.character.setLight(this.lightField && actor.light.follow(this.lightField, tmpChest, dt));
       }
     }
   }
@@ -266,16 +282,7 @@ export class RemotePlayersRenderer {
         this.redress(actor, player.model, cosmetics);
       }
 
-      const holdsKatana = player.weapon === 'katana';
-      const knifeKey = holdsKatana ? 'katana' : remoteKnifeKey(player.cosmetics?.knife);
-      if (actor.rig && actor.knifeKey !== knifeKey) {
-        if (!holdsKatana) {
-          setRemoteKnife(actor.rig.rightWeaponHand, player.cosmetics?.knife);
-          actor.knifeKey = knifeKey;
-        } else if (setRemoteKatana(actor.rig.rightWeaponHand)) {
-          actor.knifeKey = knifeKey;
-        }
-      }
+      this.holdWeapon(actor, player);
 
       actor.targetPosition.set(player.position[0], player.position[1], player.position[2]);
       actor.targetYaw = player.yaw;
@@ -356,7 +363,7 @@ export class RemotePlayersRenderer {
 
   /** true while a remote is drawn holding the katana */
   public isHoldingKatana(playerId: string): boolean {
-    return this.actors.get(playerId)?.knifeKey === 'katana';
+    return this.actors.get(playerId)?.heldKey === 'katana';
   }
 
   /** the look a remote is shown in (null when unknown) */
@@ -400,7 +407,9 @@ export class RemotePlayersRenderer {
       lastMode: null,
       shownVelocity: new Vector3(),
       lastShown: displayPosition.clone(),
-      knifeKey: remoteKnifeKey(undefined),
+      heldKey: remoteKnifeKey(undefined),
+      firearm: null,
+      light: new ProbeLight(),
     };
 
     this.redress(actor, model, cosmetics);
@@ -414,7 +423,7 @@ export class RemotePlayersRenderer {
       const decoded = decodeWire(cosmetics, fallback);
       if (decoded) return decoded;
     }
-    return id.startsWith('bot:') ? lookForBot(id) : fallback;
+    return id.startsWith('bot:') ? lookForBot(id, model) : fallback;
   }
 
   /** (re)builds what an actor wears; keeps its position, clock and buffer */
@@ -439,10 +448,33 @@ export class RemotePlayersRenderer {
       actor.standIn = !ready;
       actor.rig = character.rig;
       if (actor.rig) attachKnifeModel(actor.rig.rightWeaponHand, this.knifeTemplate);
-      // the next snapshot puts the player's own knife back
-      actor.knifeKey = remoteKnifeKey(undefined);
+      // the next snapshot puts the player's own weapon back
+      actor.heldKey = remoteKnifeKey(undefined);
+      actor.firearm = null;
     }
     this.applyRigPose(actor, performance.now() * 0.001);
+  }
+
+  /** swaps what the weapon hand holds for the row's weapon; what's still loading is tried again with the next row */
+  private holdWeapon(actor: RemotePlayerActor, player: MultiplayerSnapshotPlayer): void {
+    if (!actor.rig) return;
+    const hand = actor.rig.rightWeaponHand;
+    const { weapon } = player;
+    // the stand-in soldier's hands can't close around a gun, it keeps the knife
+    if (isFirearm(weapon) && actor.rig.mpfbHands) {
+      if (actor.heldKey === weapon) return;
+      const gun = setRemoteFirearm(hand, weapon);
+      if (!gun) return;
+      actor.heldKey = weapon;
+      actor.firearm = { id: weapon, gun };
+      return;
+    }
+    const heldKey = weapon === 'katana' ? 'katana' : remoteKnifeKey(player.cosmetics?.knife);
+    if (actor.heldKey === heldKey) return;
+    if (weapon !== 'katana') setRemoteKnife(hand, player.cosmetics?.knife);
+    else if (!setRemoteKatana(hand)) return;
+    actor.heldKey = heldKey;
+    actor.firearm = null;
   }
 
   private applyRigPose(actor: RemotePlayerActor, nowSec: number): void {
@@ -453,15 +485,22 @@ export class RemotePlayersRenderer {
 
     this.resetRigToBase(rig);
 
+    // A subtle breath so remotes are not perfectly frozen, phase-offset per id.
+    const breath = Math.sin(nowSec * 1.1 + actor.idlePhase);
+    if (actor.firearm) {
+      const { id, gun } = actor.firearm;
+      firearmStance(rig, id, breath);
+      applyBodyMotion(rig, actor.motion.out);
+      holdFirearm(rig, gun, id, actor.motion.out.aimPitch);
+      return;
+    }
+
     // Base stance: the exact same knife-hold the menu hero uses, so every player
     // in the world reads as gripping the knife the way the character preview
     // does (both arms in, blade out front) instead of the old splayed stance.
     applyKnifeIdlePose(rig);
-
-    // A subtle breath so remotes are not perfectly frozen, phase-offset per id.
-    const breath = Math.sin(nowSec * 1.1 + actor.idlePhase) * 0.02;
-    composeOptional(rig.spineUpper, breath * 0.5, 0, 0);
-    composeOptional(rig.head, breath * 0.25, Math.sin(nowSec * 1.6 + actor.idlePhase) * 0.03, 0);
+    composeOptional(rig.spineUpper, breath * 0.01, 0, 0);
+    composeOptional(rig.head, breath * 0.005, Math.sin(nowSec * 1.6 + actor.idlePhase) * 0.03, 0);
 
     // the stride, leans, aim pitch and the knife arm's attack on top
     applyBodyMotion(rig, actor.motion.out);

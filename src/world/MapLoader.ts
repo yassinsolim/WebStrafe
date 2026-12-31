@@ -1,8 +1,11 @@
 import {
   Box3,
+  BufferGeometry,
   Color,
   DoubleSide,
   Group,
+  InstancedBufferAttribute,
+  InstancedMesh,
   LoadingManager,
   Mesh,
   MeshBasicMaterial,
@@ -15,9 +18,25 @@ import { holdBackgroundDownloads, type DownloadProgress } from '../assets/downlo
 import { createGltfLoader, preloadTextureTranscoder } from '../assets/gltfLoader';
 import type { CustomMapRecord, LoadedMap, MapManifestEntry, MapMeta } from './types';
 import { resolveSpawn } from './SpawnResolver';
-import { decodeMapLightmaps } from './MapEnvironment';
+import { alignNormals, decodeMapLightmaps, decodeMapProbes, decodeMapSky, decodeMapTerrain, decodeMapWeather } from './MapEnvironment';
 import { MapDownload, type MapBytes } from './MapDownload';
 import { createMovementTestScene } from '../movement/MovementTestScene';
+
+/**
+ * props carry their baked light per instance (rgb indirect as a square root, alpha the
+ * sun's visibility) in `_COLOR_0`, the one name GLTFLoader keeps off the geometry the
+ * instances share. it is light and not paint, so it moves to an attribute of its own.
+ */
+function moveInstanceLight(mesh: InstancedMesh): void {
+  const light = mesh.instanceColor;
+  if (!light) return;
+  const { index, attributes } = mesh.geometry;
+  const geometry = new BufferGeometry().setIndex(index);
+  for (const [name, attribute] of Object.entries(attributes)) geometry.setAttribute(name, attribute);
+  geometry.setAttribute('wsLight', new InstancedBufferAttribute(light.array, light.itemSize, light.normalized));
+  mesh.geometry = geometry;
+  mesh.instanceColor = null;
+}
 
 export interface MapLoadReporter {
   onStage?: (message: string) => void;
@@ -103,10 +122,13 @@ export class MapLoader {
     const { meta } = files;
     reporter?.onStage?.('Building collision');
     const loader = this.createLoader(reporter);
-    const [sceneRoot, collisionRoot, lightmaps] = await Promise.all([
+    const [sceneRoot, collisionRoot, lightmaps, weather, sky, terrain] = await Promise.all([
       this.parseGlb(loader, files.scene, entry.scenePath),
       this.parseGlb(loader, files.collision ?? files.scene, entry.collisionPath || entry.scenePath),
-      decodeMapLightmaps(meta, files.lightmaps, reporter?.onLog),
+      decodeMapLightmaps(meta, files.textures, reporter?.onLog),
+      decodeMapWeather(meta, files.textures, reporter?.onLog),
+      decodeMapSky(meta, files.textures, reporter?.onLog),
+      decodeMapTerrain(meta, files.textures, reporter?.onLog),
     ]);
     this.normalizeRenderRoot(sceneRoot);
     this.normalizeCollisionRoot(collisionRoot);
@@ -121,6 +143,10 @@ export class MapLoader {
       spawnPosition: spawn.position,
       spawnYawDeg: spawn.yawDeg,
       lightmaps,
+      weather,
+      sky,
+      terrain,
+      probes: decodeMapProbes(meta, files.textures, reporter?.onLog),
     };
   }
 
@@ -274,7 +300,8 @@ export class MapLoader {
         return;
       }
       meshIndex += 1;
-      child.geometry.computeVertexNormals();
+      if (child instanceof InstancedMesh) moveInstanceLight(child);
+      else alignNormals(child);
 
       const source = child.material;
       // unlit gltf materials (KHR_materials_unlit) load as MeshBasicMaterial, keep their texture and colour

@@ -7,6 +7,9 @@ import {
   type StrafeStatsInput,
 } from './speedometerLogic';
 
+/** sync from here on counts as a clean strafe, same spot as the notch in hud.css */
+const CLEAN_SYNC_PERCENT = 80;
+
 /**
  * Bottom centre speed readout in units per second. Green when faster than the
  * last takeoff, red when slower. The strafe line (takeoff, gain, sync, jumps)
@@ -21,6 +24,8 @@ export class Speedometer {
   private readonly gain: HTMLSpanElement;
   private readonly sync: HTMLSpanElement;
   private readonly jumps: HTMLSpanElement;
+  private readonly syncGauge: HTMLDivElement;
+  private readonly syncFill: HTMLDivElement;
   private lastUps = -1;
   private lastTrend: SpeedTrend | null = null;
   private lastStrafeKey = '';
@@ -50,7 +55,13 @@ export class Speedometer {
     this.sync = stat('sync');
     this.jumps = stat('jumps');
     this.strafe.append(this.takeoff, this.gain, this.sync, this.jumps);
-    this.root.append(line, bar, this.strafe);
+    // how much of the air time gained speed, the notch marks a clean strafe
+    this.syncGauge = document.createElement('div');
+    this.syncGauge.className = 'hud-sync';
+    this.syncFill = document.createElement('div');
+    this.syncFill.className = 'hud-sync-fill';
+    this.syncGauge.append(this.syncFill);
+    this.root.append(line, bar, this.strafe, this.syncGauge);
     parent.appendChild(this.root);
   }
 
@@ -89,6 +100,7 @@ export class Speedometer {
     this.lastStrafeKey = key;
     if (key === 'none' || !view) {
       this.strafe.hidden = true;
+      this.syncGauge.hidden = true;
       return;
     }
     this.strafe.hidden = false;
@@ -97,6 +109,11 @@ export class Speedometer {
     this.gain.dataset.trend = view.gainUps === null ? 'neutral' : view.gainUps > 0 ? 'gain' : view.gainUps < 0 ? 'loss' : 'neutral';
     setStat(this.sync, view.syncPercent === null ? null : `${view.syncPercent}%`);
     setStat(this.jumps, view.jumpCount === null ? null : String(view.jumpCount));
+    this.syncGauge.hidden = view.syncPercent === null;
+    if (view.syncPercent !== null) {
+      this.syncFill.style.transform = `scaleX(${Math.min(1, view.syncPercent / 100).toFixed(3)})`;
+      this.syncGauge.classList.toggle('is-clean', view.syncPercent >= CLEAN_SYNC_PERCENT);
+    }
   }
 }
 

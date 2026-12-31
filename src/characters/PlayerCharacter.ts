@@ -2,11 +2,13 @@ import type { Scene, Vector3 } from 'three';
 import type { AttackKind, PlayerModel } from '../network/types';
 import type { MainMenu } from '../ui/MainMenu';
 import { CustomizeScreen } from '../ui/customize/CustomizeScreen';
+import { withBody } from '../ui/customize/customizeLogic';
 import { loadCharacterBody } from './CharacterFactory';
 import { LocalAvatar } from './LocalAvatar';
-import { encodeLook, looksEqual, type CharacterLook } from './look';
-import { hasStoredLook, loadLook } from './lookStore';
+import { defaultLook, encodeLook, looksEqual, operatorTeam, type CharacterLook } from './look';
+import { hasStoredLook, loadLook, saveLook } from './lookStore';
 import { parseDevLook } from './devCharacters';
+import type { SH9ProbeField } from '../world/sh9Probes';
 
 export interface PlayerCharacterOptions {
   container: HTMLElement;
@@ -26,6 +28,7 @@ export class PlayerCharacter {
   private lookValue: CharacterLook;
   private team: PlayerModel;
   private screen: CustomizeScreen | null = null;
+  /** Done was pressed: the look stays even when it couldn't be stored */
   /** Done was pressed: the look stays even when it couldn't be stored */
   private customized = false;
   private menu: MainMenu | null = null;
@@ -55,12 +58,28 @@ export class PlayerCharacter {
     menu.setCharacterLook(this.lookValue);
   }
 
-  /** the side changed; an uncustomized player takes the new side's default look */
+  /**
+   * the player picked a side: an uncustomized one takes its default look, a saved
+   * operator of the other side is swapped for this side's, and a look the player
+   * customized for this session keeps its picked colours
+   */
   setTeam(team: PlayerModel): void {
-    if (team === this.team) return;
+    let next = this.lookValue;
+    if (this.customized || hasStoredLook()) {
+      if (operatorTeam(next.skin, team) !== team) {
+        next = withBody(next, defaultLook(team).skin);
+        if (this.customized) {
+          next = { ...next, primary: this.lookValue.primary, secondary: this.lookValue.secondary, accent: this.lookValue.accent, finish: this.lookValue.finish };
+        }
+      }
+      saveLook(next);
+    } else {
+      next = loadLook(team);
+    }
+    const changed = !looksEqual(next, this.lookValue);
+    if (team === this.team && !changed) return;
     this.team = team;
-    const next = this.customized || hasStoredLook() ? this.lookValue : loadLook(team);
-    this.apply(next, !looksEqual(next, this.lookValue));
+    this.apply(next, changed);
   }
 
   /** qa and tooling: wear a look now (not saved) and share it like Done would */
@@ -97,6 +116,10 @@ export class PlayerCharacter {
   /** the avatar swings the knife too (seen from the third person camera) */
   triggerAttack(kind: AttackKind): void {
     this.avatar.triggerAttack(kind);
+  }
+
+  setLightField(field: SH9ProbeField | null): void {
+    this.avatar.lightField = field;
   }
 
   dispose(): void {

@@ -6,10 +6,10 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { PLAYER_CAPSULE_HEIGHT } from '../../combat/CombatArena';
-import { applyKnifeIdlePose } from '../../multiplayer/playerRig';
+import { applyKnifeIdlePose, applyMenuIdlePose } from '../../multiplayer/playerRig';
 import { ArmorCharacter, setCharacterDetail } from '../ArmorCharacter';
 import type { ArmorMaterial } from '../armorMaterial';
-import { ARMOR_SETS, ARMOR_SLOTS } from '../catalog';
+import { ARMOR_SETS, ARMOR_SLOTS, BODIES } from '../catalog';
 import { CharacterLibrary, LOD_LEVELS, MATERIAL_SLOTS } from '../library';
 import { defaultLook, randomLook } from '../look';
 import { ALL_JOINTS } from '../skeleton';
@@ -138,6 +138,33 @@ describe('armored characters', () => {
     character.setLook({ ...defaultLook(), helmet: 'quill', chest: 'anvil', classItem: 'none' });
     expect(character.rig!.rightUpper.quaternion.angleTo(before)).toBeLessThan(1e-9);
     expect(character.triangles(0)).not.toBe(triangles);
+    character.dispose();
+  });
+
+  it('menu idles: every body stands its own way with both soles flat on the floor', () => {
+    const character = new ArmorCharacter(library, { ...defaultLook(), skin: 'kit' }, 'terrorist', { pose: 'none' });
+    const rig = character.rig!;
+    const feet = [rig.legs!.left!.foot, rig.legs!.right!.foot];
+    character.root.updateMatrixWorld(true);
+    const rest = feet.map((foot) => ({ y: foot.getWorldPosition(new Vector3()).y, turn: foot.getWorldQuaternion(new Quaternion()) }));
+    const hands = BODIES.map((body) => {
+      // at rest, in the twirl and well after it
+      for (const t of [1, 5.2, 40]) {
+        applyMenuIdlePose(rig, t, body);
+        character.root.updateMatrixWorld(true);
+        feet.forEach((foot, i) => {
+          expect(foot.getWorldPosition(new Vector3()).y, `${body} t${t}`).toBeCloseTo(rest[i].y, 3);
+          // only turned about the vertical from how it stood in the bind pose
+          const turn = foot.getWorldQuaternion(new Quaternion()).multiply(rest[i].turn.clone().invert());
+          expect(new Vector3(0, 1, 0).applyQuaternion(turn).y, `${body} t${t}`).toBeGreaterThan(0.9999);
+        });
+      }
+      applyMenuIdlePose(rig, 1, body);
+      character.root.updateMatrixWorld(true);
+      return rig.rightHand.getWorldPosition(new Vector3()).add(rig.leftHand!.getWorldPosition(new Vector3()).multiplyScalar(-1));
+    });
+    expect(hands[0].distanceTo(hands[1])).toBeGreaterThan(0.1);
+    expect(hands[1].distanceTo(hands[2])).toBeGreaterThan(0.1);
     character.dispose();
   });
 

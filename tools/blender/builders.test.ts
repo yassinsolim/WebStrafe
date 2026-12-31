@@ -53,37 +53,15 @@ describe.skipIf(!blender)('blender builders', () => {
     }
   });
 
-  it('ochrecut: the crane boom stands on the cab and carries the cable', () => {
-    const [cab, boom] = probe.ochrecut['crane/yellow'];
-    const cable = probe.ochrecut['crane/steel'][0];
-    const foot = boom.filter((p) => p[2] < range(boom, 2).min + 1);
-    expect(range(foot, 2).min).toBeLessThan(range(cab, 2).max);
-    expect(range(foot, 1).mid).toBeGreaterThan(range(cab, 1).min);
-    const tip = boom.filter((p) => p[2] > range(boom, 2).max - 1);
-    expect(Math.abs(range(cable, 2).max - range(tip, 2).mid)).toBeLessThan(0.6);
-    expect(range(cable, 1).mid).toBeGreaterThan(range(tip, 1).min);
-    expect(range(cable, 1).mid).toBeLessThan(range(tip, 1).max);
-  });
-
   it('ochrecut: both stairs of a nest have their rail on the arena side', () => {
-    for (const nest of ['nest_a', 'nest_b']) {
-      const rails = probe.ochrecut[`${nest}/yellow`].filter((s) => range(s, 0).max - range(s, 0).min > 7);
+    for (const side of ['cover_a', 'cover_b']) {
+      const rails = probe.ochrecut[`${side}/steel_dark`].filter((s) => range(s, 0).max - range(s, 0).min > 7);
       expect(rails).toHaveLength(2);
-      const steps = probe.ochrecut[`${nest}/stone`].filter((s) => Math.abs(range(s, 0).mid) > 6.2);
+      // behind the spawns and outside the platform there is only the stairs
+      const steps = probe.ochrecut[`${side}/limestone`].filter((s) => Math.abs(range(s, 0).mid) > 6.2 && Math.abs(range(s, 1).mid) > 56);
+      expect(steps).toHaveLength(24);
       const stairs = Math.abs(range(steps.flat(), 1).mid);
       for (const rail of rails) expect(Math.abs(range(rail, 1).mid)).toBeLessThan(stairs - 1);
-    }
-  });
-
-  it('ochrecut: the corner posts sit on the corners of stacked containers', () => {
-    const upper = (s: Vec[]) => range(s, 2).mid > 2.59;
-    const boxes = probe.ochrecut['sep_a/cont_teal'].filter(upper);
-    const posts = probe.ochrecut['sep_a/steel'].filter(upper);
-    expect(posts).toHaveLength(boxes.length * 4);
-    for (const post of posts) {
-      const [x, y] = [range(post, 0).mid, range(post, 1).mid];
-      const nearest = Math.min(...boxes.flat().map((p) => Math.hypot(p[0] - x, p[1] - y)));
-      expect(nearest).toBeLessThan(0.07);
     }
   });
 

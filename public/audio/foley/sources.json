@@ -1,0 +1,409 @@
+{
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sources": [
+    {
+      "id": 251401,
+      "owner": 1661766,
+      "author": "felix.blume",
+      "title": "Dynamite explosion in the mountain",
+      "sourceUrl": "https://freesound.org/people/felix.blume/sounds/251401/",
+      "preview": "https://cdn.freesound.org/previews/251/251401_1661766-hq.mp3",
+      "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sha256": "03ede4462a6657fdd181fa65f9aab9d6fcc181be6cdbb2fb461ee2aa638da318"
+    },
+    {
+      "id": 353244,
+      "owner": 2454147,
+      "author": "tubbers",
+      "title": "GUN SHOTS (FS).mp3",
+      "sourceUrl": "https://freesound.org/people/tubbers/sounds/353244/",
+      "preview": "https://cdn.freesound.org/previews/353/353244_2454147-hq.mp3",
+      "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sha256": "4936c24a65a947b0fcb6ab5fff940bb891ed55d2ca5666989ab63e237b3902c2"
+    },
+    {
+      "id": 370345,
+      "owner": 2558531,
+      "author": "Zott820",
+      "title": "Mosin Nagant Bolt Action Cycle",
+      "sourceUrl": "https://freesound.org/people/Zott820/sounds/370345/",
+      "preview": "https://cdn.freesound.org/previews/370/370345_2558531-hq.mp3",
+      "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sha256": "e18dc1b974f369d6f6ae5cefc3efb45fa078fbbd163a8122adc2ef0de5ea3309"
+    },
+    {
+      "id": 490309,
+      "owner": 9250976,
+      "author": "Nox_Sound",
+      "title": "Foley_Ammo_Bullet_Shell_Concrete_Drop_Sequence_Mono.wav",
+      "sourceUrl": "https://freesound.org/people/Nox_Sound/sounds/490309/",
+      "preview": "https://cdn.freesound.org/previews/490/490309_9250976-hq.mp3",
+      "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sha256": "2f3b94f7618b97e0439788540c4cacd6200f739c7fc9609eed568b29b29ecc2a"
+    },
+    {
+      "id": 442560,
+      "owner": 3207383,
+      "author": "nikkolaus",
+      "title": "Sig Sauer P229 Handgun slide rack.wav",
+      "sourceUrl": "https://freesound.org/people/nikkolaus/sounds/442560/",
+      "preview": "https://cdn.freesound.org/previews/442/442560_3207383-hq.mp3",
+      "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sha256": "8b4f0a5b77c3837f6e9cbab17894aa3f7ebbfcd98aaebfc62fb53429f13756aa"
+    },
+    {
+      "id": 842748,
+      "owner": 71257,
+      "author": "qubodup",
+      "title": "Glock 17 Trigger Pull",
+      "sourceUrl": "https://freesound.org/people/qubodup/sounds/842748/",
+      "preview": "https://cdn.freesound.org/previews/842/842748_71257-hq.mp3",
+      "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sha256": "f915b6888e6778f161224ddb084028eaf34efd473e281d5d77f97a0dd41b28d0"
+    },
+    {
+      "id": 377145,
+      "owner": 932959,
+      "author": "nioczkus",
+      "title": "Pistol Draw Unholster",
+      "sourceUrl": "https://freesound.org/people/nioczkus/sounds/377145/",
+      "preview": "https://cdn.freesound.org/previews/377/377145_932959-hq.mp3",
+      "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sha256": "873a4fd3b4ecb6d120f64f307d020cb7909494a94a07a3ae78f14168b00a7f26"
+    },
+    {
+      "id": 690300,
+      "owner": 13580458,
+      "author": "Ralph0o7",
+      "title": "Flashlight Switch Click",
+      "sourceUrl": "https://freesound.org/people/Ralph0o7/sounds/690300/",
+      "preview": "https://cdn.freesound.org/previews/690/690300_13580458-hq.mp3",
+      "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sha256": "c56aa632410a9612f3ab6e661cdb041c1f0adff486c97b4a62f63fb2e6868920"
+    },
+    {
+      "id": 521590,
+      "owner": 9395330,
+      "author": "Fission9",
+      "title": "Hiking Boot Footsteps on Stone",
+      "sourceUrl": "https://freesound.org/people/Fission9/sounds/521590/",
+      "preview": "https://cdn.freesound.org/previews/521/521590_9395330-hq.mp3",
+      "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sha256": "62a89ab50b329495d917a553846795f967c76391aaed5a28419781adcd41efdf"
+    },
+    {
+      "id": 554738,
+      "owner": 456862,
+      "author": "dynamique",
+      "title": "jumps on floor.wav",
+      "sourceUrl": "https://freesound.org/people/dynamique/sounds/554738/",
+      "preview": "https://cdn.freesound.org/previews/554/554738_456862-hq.mp3",
+      "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sha256": "9824b2962201057fb61e9ac3ecacf883cc3bbf5ea380ddc6a8c7e6346a4df991"
+    },
+    {
+      "id": 170502,
+      "owner": 1480854,
+      "author": "SpliceSound",
+      "title": "Footsteps, Tile, Male Sneakers, Scuffs.wav",
+      "sourceUrl": "https://freesound.org/people/SpliceSound/sounds/170502/",
+      "preview": "https://cdn.freesound.org/previews/170/170502_1480854-hq.mp3",
+      "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sha256": "e04218c8997ba016abfeb8371f99c016d0e2631a05f98b6d1ff8b6aa8a2dec82"
+    },
+    {
+      "id": 20108,
+      "owner": 57789,
+      "author": "cognito perceptu",
+      "title": "air over mic.wav",
+      "sourceUrl": "https://freesound.org/people/cognito%20perceptu/sounds/20108/",
+      "preview": "https://cdn.freesound.org/previews/20/20108_57789-hq.mp3",
+      "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sha256": "4e74293c97a33b2232db81cef9842db596cde76637ec94621a4a5c31fde25959"
+    },
+    {
+      "id": 386130,
+      "owner": 1655965,
+      "author": "ldezem",
+      "title": "Anvil - Lokomo 125 kg - Hammer on 6mm steel 1 time short",
+      "sourceUrl": "https://freesound.org/people/ldezem/sounds/386130/",
+      "preview": "https://cdn.freesound.org/previews/386/386130_1655965-hq.mp3",
+      "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sha256": "f77fdd783ca2a37b27c44c748784ab21a2687e3ae80667d50e85a1e67cd41650"
+    },
+    {
+      "id": 530437,
+      "owner": 9818404,
+      "author": "Noted451",
+      "title": "Small wood Block.wav",
+      "sourceUrl": "https://freesound.org/people/Noted451/sounds/530437/",
+      "preview": "https://cdn.freesound.org/previews/530/530437_9818404-hq.mp3",
+      "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sha256": "b0ebb0706718dbc959d8e7f1616b7810e607b1f289d62158c30026350ae6d22f"
+    },
+    {
+      "id": 685111,
+      "owner": 13673198,
+      "author": "tonmayster",
+      "title": "desk bell center.mp3",
+      "sourceUrl": "https://freesound.org/people/tonmayster/sounds/685111/",
+      "preview": "https://cdn.freesound.org/previews/685/685111_13673198-hq.mp3",
+      "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sha256": "20a6ee14012a194a53107e5d07e233dd986d87b146474a782dce2f1b6869716e"
+    }
+  ],
+  "clips": [
+    {
+      "file": "public/audio/foley/awp_thump.mp3",
+      "sourceId": 251401,
+      "start": 0.0615,
+      "duration": 0.5,
+      "filters": "highpass=f=28,lowpass=f=140,lowpass=f=140",
+      "peak": -3.13,
+      "bytes": 9332,
+      "sha256": "3351c6c3cc0583de700905b362acee66b3d8baee2770dc35d9c83b3f9c7b424f"
+    },
+    {
+      "file": "public/audio/foley/awp_tail.mp3",
+      "sourceId": 353244,
+      "start": 21.9,
+      "duration": 3.3,
+      "filters": "highpass=f=90,lowpass=f=2800,afftdn=nr=14:nf=-60",
+      "peak": -3.13,
+      "bytes": 54049,
+      "sha256": "968683a79b24d8f09d8b719867f00542d8a420945754bb6c688ec30de0574dc5"
+    },
+    {
+      "file": "public/audio/foley/awp_bolt_up.mp3",
+      "sourceId": 370345,
+      "start": 0.1063,
+      "duration": 0.19,
+      "filters": "highpass=f=80",
+      "peak": -2.87,
+      "bytes": 4312,
+      "sha256": "cd78cb86fec27ceb43f56ccaaaf55252fa76bf6f627f614d9a9c7196b10a50bb"
+    },
+    {
+      "file": "public/audio/foley/awp_bolt_back.mp3",
+      "sourceId": 370345,
+      "start": 0.3925,
+      "duration": 0.235,
+      "filters": "highpass=f=80",
+      "peak": -2.99,
+      "bytes": 4730,
+      "sha256": "14665caf832b95f982961eaeabd08294aa36a6c4ef29efb482a1ab2a517c9b6b"
+    },
+    {
+      "file": "public/audio/foley/awp_bolt_forward.mp3",
+      "sourceId": 370345,
+      "start": 0.853,
+      "duration": 0.165,
+      "filters": "highpass=f=80",
+      "peak": -3.2,
+      "bytes": 3894,
+      "sha256": "38ea2688dd11ba2838bf37eaee5aa85319cdbb0667e6340c4d71d08ff69ba2a8"
+    },
+    {
+      "file": "public/audio/foley/awp_bolt_down.mp3",
+      "sourceId": 370345,
+      "start": 1.1565,
+      "duration": 0.21,
+      "filters": "highpass=f=80",
+      "peak": -3.07,
+      "bytes": 4730,
+      "sha256": "7fd4531da784a9ce3ea8087731ab62b850368f9d6d42e6453bd5c5a2728a8343"
+    },
+    {
+      "file": "public/audio/foley/brass_1.mp3",
+      "sourceId": 490309,
+      "start": 0.004,
+      "duration": 0.8,
+      "filters": "highpass=f=200",
+      "peak": -3.11,
+      "bytes": 13927,
+      "sha256": "ca8821bf45dc19a9aa2a25ea6e0d58af6ab17019a21c0071199387552fbc8d0c"
+    },
+    {
+      "file": "public/audio/foley/brass_2.mp3",
+      "sourceId": 490309,
+      "start": 1.7901,
+      "duration": 0.85,
+      "filters": "highpass=f=200",
+      "peak": -3.16,
+      "bytes": 14763,
+      "sha256": "207cddeaa9318c0522dc94da9ca8257cfcb7c6747fb6314e48909d64ad657c23"
+    },
+    {
+      "file": "public/audio/foley/brass_3.mp3",
+      "sourceId": 490309,
+      "start": 3.2583,
+      "duration": 0.7,
+      "filters": "highpass=f=200",
+      "peak": -3.16,
+      "bytes": 12255,
+      "sha256": "b05f021a608e3688aea99173753523393fdd390ce323d045eea16d74e539a3bd"
+    },
+    {
+      "file": "public/audio/foley/deagle_slide_back.mp3",
+      "sourceId": 442560,
+      "start": 0.9724,
+      "duration": 0.22,
+      "filters": "highpass=f=100",
+      "peak": -2.97,
+      "bytes": 4732,
+      "sha256": "4767897c8c10e7b2d8b4ebc618dfd185968a00790bc38c3ca1e5f7ee7a177c4d"
+    },
+    {
+      "file": "public/audio/foley/deagle_slide_forward.mp3",
+      "sourceId": 442560,
+      "start": 1.255,
+      "duration": 0.19,
+      "filters": "highpass=f=100",
+      "peak": -3.25,
+      "bytes": 4314,
+      "sha256": "2fdfb52221c68e7a44a8111707b29aabeb1d0ec608b09f9a1bedaac4dbfae83e"
+    },
+    {
+      "file": "public/audio/foley/dry_fire.mp3",
+      "sourceId": 842748,
+      "start": 0,
+      "duration": 0.15,
+      "filters": "highpass=f=100",
+      "peak": -2.8,
+      "bytes": 3476,
+      "sha256": "68b49fac56d3d49f41d12e9f7203a00ee00c03d932bfeb3ff4cdbbf0b878546f"
+    },
+    {
+      "file": "public/audio/foley/gun_draw.mp3",
+      "sourceId": 377145,
+      "start": 0.232,
+      "duration": 0.32,
+      "filters": "highpass=f=100",
+      "peak": -2.98,
+      "bytes": 6403,
+      "sha256": "6576cce2edb7e776fefe144c565b28fbc24be2892d472742afb80bf45e07e480"
+    },
+    {
+      "file": "public/audio/foley/scope_in.mp3",
+      "sourceId": 690300,
+      "start": 0.0001,
+      "duration": 0.1,
+      "filters": "highpass=f=150",
+      "peak": -3.24,
+      "bytes": 2641,
+      "sha256": "00e1c7df1d5a926d98a9dcd11e6bfdaf250b2097c7fd7de3ae3c09c163d42a04"
+    },
+    {
+      "file": "public/audio/foley/step_stone_1.mp3",
+      "sourceId": 521590,
+      "start": 0.0994,
+      "duration": 0.25,
+      "filters": "highpass=f=60",
+      "peak": -6.82,
+      "bytes": 5149,
+      "sha256": "931dae42d7d795c1d3b7e5767432712df6c8da76ff09aa0a2428b951472c82c3"
+    },
+    {
+      "file": "public/audio/foley/step_stone_2.mp3",
+      "sourceId": 521590,
+      "start": 0.6963,
+      "duration": 0.25,
+      "filters": "highpass=f=60",
+      "peak": -5.84,
+      "bytes": 5149,
+      "sha256": "dd8c41dc6188e81c3be4aadd1f66cbc612f81c8cfee5cddf915d89091159053c"
+    },
+    {
+      "file": "public/audio/foley/step_stone_3.mp3",
+      "sourceId": 521590,
+      "start": 1.259,
+      "duration": 0.25,
+      "filters": "highpass=f=60",
+      "peak": -6.29,
+      "bytes": 5149,
+      "sha256": "75ee2c41c25354ee282ae9df9713f049736f0ae04af7aa506914d53e5aa903c0"
+    },
+    {
+      "file": "public/audio/foley/step_stone_4.mp3",
+      "sourceId": 521590,
+      "start": 1.8109,
+      "duration": 0.25,
+      "filters": "highpass=f=60",
+      "peak": -5.49,
+      "bytes": 5149,
+      "sha256": "a2128f6f2a460edcfd8eefd833f7c775e7d1fadfef55260f3e0658db4bca03b2"
+    },
+    {
+      "file": "public/audio/foley/land_stone_1.mp3",
+      "sourceId": 554738,
+      "start": 11.2392,
+      "duration": 0.45,
+      "filters": "highpass=f=35",
+      "peak": -3.13,
+      "bytes": 8494,
+      "sha256": "0fc331b2a1e7bdcab9f4b73bc5ad39518ef4a5d97cc901fc8ba7776aee34efbc"
+    },
+    {
+      "file": "public/audio/foley/land_stone_2.mp3",
+      "sourceId": 554738,
+      "start": 13.7448,
+      "duration": 0.45,
+      "filters": "highpass=f=35",
+      "peak": -3.16,
+      "bytes": 8494,
+      "sha256": "8f30b168cc0251d4a32cbd3f6b53c17edf6849d96f9ec04b131b3034df6e145a"
+    },
+    {
+      "file": "public/audio/foley/jump.mp3",
+      "sourceId": 170502,
+      "start": 5.1976,
+      "duration": 0.26,
+      "filters": "highpass=f=120,lowpass=f=10000",
+      "peak": -3.21,
+      "bytes": 5152,
+      "sha256": "440369ad8565d525328c96f001d866fde1d39fd2c0eb29d752824fd0d47299b0"
+    },
+    {
+      "file": "public/audio/foley/headshot_dink.mp3",
+      "sourceId": 386130,
+      "start": 0,
+      "duration": 0.4,
+      "filters": "highpass=f=1800,highpass=f=1800,lowpass=f=7500",
+      "peak": -3.16,
+      "bytes": 7655,
+      "sha256": "d044af2ee14248918fb46dfdbce55327ed2da9ce3ea1cdead1f6d3d9b665c216"
+    },
+    {
+      "file": "public/audio/foley/hit_tick.mp3",
+      "sourceId": 530437,
+      "start": 8.1495,
+      "duration": 0.06,
+      "filters": "highpass=f=500",
+      "peak": -3.04,
+      "bytes": 2223,
+      "sha256": "e27c307df07557ffab7799bae4851df81970e1a8f238bc1d1ad8b5e72ca3e207"
+    },
+    {
+      "file": "public/audio/foley/kill_confirm.mp3",
+      "sourceId": 685111,
+      "start": 0.8082,
+      "duration": 0.6,
+      "filters": "highpass=f=300,lowpass=f=6000,lowpass=f=6000",
+      "peak": -3,
+      "bytes": 10585,
+      "sha256": "08a4c19e49f2c3a10d37e37a9ae674aefd178b042cd422eddbfa862d4509b255"
+    },
+    {
+      "file": "public/audio/foley/wind_loop.mp3",
+      "sourceId": 20108,
+      "start": 4.4,
+      "duration": 6.5,
+      "filters": "highpass=f=60",
+      "peak": -2.51,
+      "bytes": 78823,
+      "sha256": "0cd47c77933dcbe65c5b2bdc13383900fdbd0aea0445e3646be0ae778451a3e8",
+      "loopStart": 0.25,
+      "loopEnd": 6.25
+    }
+  ]
+}

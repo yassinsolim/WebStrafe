@@ -34,6 +34,7 @@ import { gripKindFor, type KnifeGripKind } from '../viewmodel/knifeGrips';
 
 const TAU = Math.PI * 2;
 const FRAME_PADDING = 1.18;
+/** skips refreshes of fast displays evenly: 60 to 118 fps, never under 60 */
 const PREVIEW_FRAME_MS = 1000 / 60;
 
 /** Slow normalized breathing cycle for the preview skeleton. */

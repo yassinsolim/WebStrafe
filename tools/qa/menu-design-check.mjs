@@ -206,8 +206,8 @@ try {
   await page.getByRole('tab', { name: 'Character', exact: true }).click();
   await page.getByRole('button', { name: 'Customize operator', exact: true }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.locator('[data-body="sentinel"]').click();
-  await readyCanvas(page, '.cz-canvas', 'sentinel');
+  await dialog.locator('[data-body="warden"]').click();
+  await readyCanvas(page, '.cz-canvas', 'warden');
   const before = await canvasPixels(page, '.cz-canvas');
   const canvasBox = await page.locator('.cz-canvas').boundingBox();
   await page.mouse.move(canvasBox.x + canvasBox.width / 2, canvasBox.y + canvasBox.height / 2);

@@ -7,6 +7,7 @@ import {
   wrapBotAngle,
   type BotPerception,
 } from './BotPerception';
+import { BOT_WEAPON } from './BotSpawn';
 import { weaponMaxSpeed } from './weapons';
 import { STAND_EYE_HEIGHT } from '../movement/hull';
 
@@ -91,7 +92,7 @@ export interface BotParams {
   burstDurationSec: number;
   /** How long the bot holds fire between bursts. */
   burstCooldownSec: number;
-  /** Minimum settle time between committed Deagle taps. */
+  /** Minimum time between committed shots. */
   tapIntervalSec: number;
 }
 
@@ -104,12 +105,11 @@ export const DEFAULT_BOT_PARAMS: BotParams = {
   acquisitionGraceSec: 0.85,
   reactionDelaySec: 1.4,
   aimWanderRad: 0.0075,
-  // Two deliberate Deagle taps fit in a burst, separated by enough time for
-  // visible recoil recovery. The longer pause between bursts keeps the bot a
-  // threat without producing a hitscan damage dump.
+  // One AWP shot per burst, then the bolt cycle: a shot every 1.6 s. With
+  // BOT_DAMAGE_SCALE that keeps a bot a threat without a hitscan damage dump.
   burstDurationSec: 1.05,
-  burstCooldownSec: 1.5,
-  tapIntervalSec: 0.68,
+  burstCooldownSec: 0.55,
+  tapIntervalSec: 1.6,
 };
 
 /** Approximate standard-normal sample (Box–Muller) for bot aim wander. */
@@ -278,7 +278,7 @@ export class BotController {
   /** Trigger discipline: seconds spent in the current burst, and cooldown left. */
   private burstActiveSec = 0;
   private burstCooldownSec = 0;
-  /** Recoil-settle delay after the arena accepts a Deagle tap. */
+  /** Recoil-settle delay after the arena accepts a shot. */
   private tapCooldownSec = 0;
   /** How long the bot has been plummeting (airborne, little horizontal speed). */
   private fallingSec = 0;
@@ -294,9 +294,8 @@ export class BotController {
   ) {
     this.params = params;
     this.movementTimeSec = this.random() * 4;
-    // bots carry the deagle (BotManager and HostSimulation arm them with it), so
-    // they run at its cs2 speed, 230 u/s, like a player holding one
-    this.movement.setMaxSpeedCap(weaponMaxSpeed('deagle'));
+    // the cs2 speed of a player holding the same gun
+    this.movement.setMaxSpeedCap(weaponMaxSpeed(BOT_WEAPON));
     this.movement.reset(spawn, yawDeg);
   }
 

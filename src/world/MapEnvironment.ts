@@ -1,22 +1,25 @@
 import {
-  BackSide,
   Color,
   DirectionalLight,
-  EquirectangularReflectionMapping,
   Fog,
   HemisphereLight,
+  LinearFilter,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  NoColorSpace,
   PMREMGenerator,
+  RepeatWrapping,
   SRGBColorSpace,
   Scene,
-  ShaderMaterial,
+  type ShaderMaterial,
   SphereGeometry,
   Texture,
   TextureLoader,
   ImageBitmapLoader,
   Vector3,
+  Triangle,
+  type BufferGeometry,
   type Camera,
   type Material,
   type Object3D,
@@ -28,7 +31,13 @@ import { DEFAULT_GRADE, inverseGrade, resolveGrade, type ColorGrade } from '../r
 import { textureTranscoder } from '../assets/gltfLoader';
 import { NormalFromAlbedo } from '../render/NormalFromAlbedo';
 import { QUALITY_PRESETS, type QualityPreset } from '../render/quality';
+import { AerialHaze, type HazeSettings } from '../render/aerialHaze';
+import { createPanoramaUniforms, createSkyMaterial } from '../render/skyMaterial';
+import { buildWaterMaterial, createWaterUniforms, smoothNormals } from '../render/waterMaterials';
+import { renderShoreMap, type ShoreMap } from '../render/shoreMap';
+import { buildTerrainMaterial, type TerrainTextures } from '../render/terrainMaterial';
 import { buildBakedMaterial, buildFullBakeMaterial } from '../render/worldMaterials';
+import { SH9ProbeField } from './sh9Probes';
 
 export interface ResolvedSky {
   zenith: Color;
@@ -46,7 +55,7 @@ export interface ResolvedSky {
     speed: number;
     height: number;
   };
-  panorama: string | null;
+  panorama: { path: string; intensity: number; tint: Color } | null;
 }
 
 /**
@@ -81,6 +90,11 @@ export interface ResolvedEnvironment {
   /** sky light and reflections on players and weapons */
   envIntensity: number;
   grade: ColorGrade;
+  /** glow and valley mist on top of the fog, null keeps the plain fog */
+  haze: HazeSettings | null;
+  terrain: { map: string; hue: string; detail: string; scale: number } | null;
+  /** path of the light grid */
+  probes: string | null;
 }
 
 const DEFAULT_BACKGROUND = '#9ab9d5';
@@ -104,6 +118,15 @@ function color(value: unknown, fallback: string): Color {
     }
   }
   return new Color(fallback);
+}
+
+function resolveHaze(config: NonNullable<MapEnvironmentConfig['haze']>): HazeSettings {
+  const { mist } = config;
+  const low = finite(mist?.low, 0);
+  return {
+    sunColor: color(config.sunColor, '#ffffff').multiplyScalar(finite(config.sunStrength, 0.5, 0, 20)),
+    mist: mist ? { low, high: Math.max(low + 1, finite(mist.high, low + 20)), density: finite(mist.density, 0.5, 0, 1) } : null,
+  };
 }
 
 /**
@@ -133,6 +156,9 @@ export function resolveEnvironment(config?: MapEnvironmentConfig): ResolvedEnvir
       indirectTint: new Color(1, 1, 1),
       envIntensity: 1,
       grade: resolveGrade(undefined, 1),
+      haze: null,
+      terrain: null,
+      probes: null,
     };
   }
   const skyConfig = config.sky;
@@ -154,7 +180,13 @@ export function resolveEnvironment(config?: MapEnvironmentConfig): ResolvedEnvir
           speed: finite(skyConfig.clouds?.speed, 0.005, -1, 1),
           height: finite(skyConfig.clouds?.height, 0.3, 0.01, 1),
         },
-        panorama: typeof skyConfig.panorama === 'string' && skyConfig.panorama.length > 0 ? skyConfig.panorama : null,
+        panorama: typeof skyConfig.panorama?.path === 'string' && skyConfig.panorama.path.length > 0
+          ? {
+              path: skyConfig.panorama.path,
+              intensity: finite(skyConfig.panorama.intensity, 1, 0.01, 20),
+              tint: color(skyConfig.panorama.tint, '#ffffff'),
+            }
+          : null,
       }
     : null;
   const dir = config.sun?.direction;
@@ -189,6 +221,11 @@ export function resolveEnvironment(config?: MapEnvironmentConfig): ResolvedEnvir
     indirectTint: unitLuminance(color(config.indirectTint, '#ffffff')),
     envIntensity: finite(config.envIntensity, 1, 0, 8),
     grade: resolveGrade(config.grade, exposure),
+    haze: config.haze ? resolveHaze(config.haze) : null,
+    terrain: config.terrain && [config.terrain.map, config.terrain.hue, config.terrain.detail].every((file) => typeof file === 'string')
+      ? { map: config.terrain.map, hue: config.terrain.hue, detail: config.terrain.detail, scale: finite(config.terrain.scale, 1, 0.01, 100) }
+      : null,
+    probes: typeof config.probes === 'string' && config.probes.length > 0 ? config.probes : null,
   };
 }
 
@@ -220,37 +257,88 @@ export async function decodeMapLightmaps(
   files: ReadonlyMap<string, ArrayBuffer>,
   onLog?: (message: string) => void,
 ): Promise<Array<Texture | null>> {
-  return Promise.all(resolveEnvironment(meta.environment).lightmaps.map(async ({ path }) => {
-    const bytes = files.get(path);
-    if (!bytes) return null;
-    try {
-      const texture = await decodeLightmap(path, bytes);
-      texture.name = path;
-      texture.channel = 1;
-      return texture;
-    } catch (error) {
-      onLog?.(`[MapEnvironment] lightmap ${path} failed to decode: ${String(error)}`);
-      return null;
-    }
-  }));
+  return Promise.all(resolveEnvironment(meta.environment).lightmaps.map(({ path }) => decodeLightmap(path, files, onLog)));
 }
 
-async function decodeLightmap(path: string, bytes: ArrayBuffer): Promise<Texture> {
-  const ktx2 = textureTranscoder();
-  if (path.endsWith('.ktx2') && ktx2) {
-    // gpu compressed, srgb rgb and linear alpha come from the file itself
-    return new Promise((resolve, reject) => ktx2.parse(bytes, resolve, reject));
+/** the `weather` layer of each lightmap, same order; a map without one keeps its clean surfaces */
+export async function decodeMapWeather(
+  meta: MapMeta,
+  files: ReadonlyMap<string, ArrayBuffer>,
+  onLog?: (message: string) => void,
+): Promise<Array<Texture | null>> {
+  return Promise.all(resolveEnvironment(meta.environment).lightmaps.map(({ weather }) => (weather ? decodeLightmap(weather, files, onLog) : null)));
+}
+
+/** light, colour and detail of the ground around the map, null when it has none or one is missing */
+export async function decodeMapTerrain(
+  meta: MapMeta,
+  files: ReadonlyMap<string, ArrayBuffer>,
+  onLog?: (message: string) => void,
+): Promise<TerrainTextures | null> {
+  const terrain = resolveEnvironment(meta.environment).terrain;
+  if (!terrain) return null;
+  const [lit, hue, detail] = await Promise.all([terrain.map, terrain.hue, terrain.detail].map((file) => decodeStored(file, files, onLog)));
+  if (!lit || !hue || !detail) return null;
+  detail.colorSpace = NoColorSpace;
+  detail.wrapS = RepeatWrapping;
+  detail.wrapT = RepeatWrapping;
+  // the land is mostly seen at a grazing angle, there the scan would smear
+  detail.anisotropy = 4;
+  return { lit, hue, detail, scale: terrain.scale };
+}
+
+export function decodeMapProbes(
+  meta: MapMeta,
+  files: ReadonlyMap<string, ArrayBuffer>,
+  onLog?: (message: string) => void,
+): SH9ProbeField | null {
+  const path = resolveEnvironment(meta.environment).probes;
+  const bytes = path ? files.get(path) : undefined;
+  if (!bytes) return null;
+  try {
+    return SH9ProbeField.parse(bytes);
+  } catch (error) {
+    onLog?.(`[MapEnvironment] probes ${path} failed to decode: ${String(error)}`);
+    return null;
   }
-  // the alpha channel carries sun visibility, so the rgb must not be premultiplied
+}
+
+async function decodeLightmap(path: string, files: ReadonlyMap<string, ArrayBuffer>, onLog?: (message: string) => void): Promise<Texture | null> {
+  const texture = await decodeStored(path, files, onLog);
+  if (texture) texture.channel = 1;
+  return texture;
+}
+
+async function decodeStored(path: string, files: ReadonlyMap<string, ArrayBuffer>, onLog?: (message: string) => void): Promise<Texture | null> {
+  const bytes = files.get(path);
+  if (!bytes) return null;
+  const ktx2 = textureTranscoder();
+  try {
+    // gpu compressed, srgb rgb and linear alpha come from the file itself
+    const texture = path.endsWith('.ktx2') && ktx2
+      ? await new Promise<Texture>((resolve, reject) => ktx2.parse(bytes, resolve, reject))
+      : await decodeImage(bytes, false);
+    texture.name = path;
+    return texture;
+  } catch (error) {
+    onLog?.(`[MapEnvironment] ${path} failed to decode: ${String(error)}`);
+    return null;
+  }
+}
+
+async function decodeImage(bytes: ArrayBuffer, flip: boolean): Promise<Texture> {
+  // a lightmap's alpha channel carries sun visibility, so the rgb must not be premultiplied
   // by it on decode. ImageBitmap with premultiplyAlpha 'none' guarantees that.
-  const loader = typeof createImageBitmap === 'function'
-    ? new ImageBitmapLoader().setOptions({ imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+  const bitmap = typeof createImageBitmap === 'function';
+  const loader = bitmap
+    ? new ImageBitmapLoader().setOptions({ imageOrientation: flip ? 'flipY' : 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
     : new TextureLoader();
   const url = URL.createObjectURL(new Blob([bytes]));
   try {
     const loaded = await loader.loadAsync(url);
     const texture = loaded instanceof Texture ? loaded : new Texture(loaded as ImageBitmap);
-    texture.flipY = false;
+    // a bitmap is flipped while it decodes, webgl can't do it on upload
+    texture.flipY = flip && !bitmap;
     texture.colorSpace = SRGBColorSpace;
     texture.needsUpdate = true;
     return texture;
@@ -259,133 +347,29 @@ async function decodeLightmap(path: string, bytes: ArrayBuffer): Promise<Texture
   }
 }
 
-const SKY_VERTEX = /* glsl */ `
-varying vec3 vDir;
-void main() {
-  vDir = position;
-  vec4 clip = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  gl_Position = clip.xyww;
-  gl_Position.z *= 0.99999;
-}
-`;
-
-// linear hdr sky. the gradient keys are the map's display colours run back
-// through the grade, so after tone mapping the horizon lands exactly on the
-// fog colour. the sun disc is far above 1 so bloom turns it into glare.
-const SKY_FRAGMENT = /* glsl */ `
-#ifndef CLOUD_OCTAVES
-#define CLOUD_OCTAVES 5
-#endif
-uniform vec3 zenith;
-uniform vec3 horizon;
-uniform vec3 ground;
-uniform vec3 sunDisc;
-uniform vec3 sunGlowColor;
-uniform vec3 sunDir;
-uniform vec3 cloudColor;
-uniform vec3 cloudShadow;
-uniform float exponent;
-uniform float sunOuter;
-uniform float sunInner;
-uniform float sunGlow;
-uniform float sunHaze;
-uniform float cloudCoverage;
-uniform float cloudScale;
-uniform float cloudHeight;
-uniform float cloudShift;
-uniform float showSun;
-varying vec3 vDir;
-
-float hash(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-
-float noise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
-}
-
-float fbm(vec2 p) {
-  float total = 0.0;
-  float amp = 0.5;
-  for (int i = 0; i < CLOUD_OCTAVES; i++) {
-    total += amp * noise(p);
-    p = p * 2.03 + vec2(17.1, 9.2);
-    amp *= 0.5;
+/**
+ * the map's photographed sky, see render/skyMaterial for how it is stored. null
+ * without one or when it failed, then the gradient dome takes its place.
+ */
+export async function decodeMapSky(
+  meta: MapMeta,
+  files: ReadonlyMap<string, ArrayBuffer>,
+  onLog?: (message: string) => void,
+): Promise<Texture | null> {
+  const path = resolveEnvironment(meta.environment).sky?.panorama?.path;
+  const bytes = path ? files.get(path) : undefined;
+  if (!path || !bytes) return null;
+  try {
+    const texture = await decodeImage(bytes, true);
+    texture.name = path;
+    texture.wrapS = RepeatWrapping;
+    texture.generateMipmaps = false;
+    texture.minFilter = LinearFilter;
+    return texture;
+  } catch (error) {
+    onLog?.(`[MapEnvironment] sky ${path} failed to decode: ${String(error)}`);
+    return null;
   }
-  return total;
-}
-
-void main() {
-  vec3 dir = normalize(vDir);
-  float h = dir.y;
-  vec3 col = h >= 0.0
-    ? mix(horizon, zenith, pow(max(h, 0.0), exponent))
-    : mix(horizon, ground, clamp(-h * 4.0, 0.0, 1.0));
-  float d = max(dot(dir, sunDir), 0.0);
-  float cover = 0.0;
-  if (cloudCoverage > 0.0 && h > 0.0) {
-    vec2 uv = dir.xz / (h + 0.18) * cloudScale + vec2(cloudShift, cloudShift * 0.37);
-    float n = fbm(uv);
-    float edge = 1.0 - cloudCoverage;
-    cover = smoothstep(edge, edge + 0.24, n) * smoothstep(0.0, cloudHeight, h);
-#if CLOUD_OCTAVES > 3
-    // a second sample nudged towards the sun fakes self shadowing
-    float towardSun = fbm(uv + normalize(sunDir.xz + 1e-4) * 0.12);
-    float shade = clamp(0.55 + (n - towardSun) * 3.2, 0.0, 1.0);
-#else
-    float shade = clamp(0.45 + (n - edge) * 0.8, 0.0, 1.0);
-#endif
-    shade = clamp(shade + 0.35 * pow(d, 4.0), 0.0, 1.0);
-    vec3 lit = mix(cloudShadow, cloudColor, shade);
-    // thin cloud edges near the sun glow
-    lit += sunGlowColor * pow(d, 12.0) * (1.0 - smoothstep(edge, edge + 0.5, n)) * 0.8;
-    col = mix(col, lit, cover * 0.94);
-  }
-  float glow = pow(d, 48.0) * sunGlow + pow(d, 6.0) * sunHaze * (1.0 - cover * 0.5);
-  col += sunGlowColor * glow * (1.0 - cover * 0.6);
-  float disc = smoothstep(sunOuter, sunInner, d) * (1.0 - cover * 0.9) * showSun;
-  col = mix(col, sunDisc, disc);
-  gl_FragColor = vec4(col, 1.0);
-}
-`;
-
-function createSkyMaterial(octaves: number): ShaderMaterial {
-  return new ShaderMaterial({
-    name: 'MapSkyDome',
-    vertexShader: SKY_VERTEX,
-    fragmentShader: SKY_FRAGMENT,
-    defines: { CLOUD_OCTAVES: octaves },
-    uniforms: {
-      zenith: { value: new Vector3() },
-      horizon: { value: new Vector3() },
-      ground: { value: new Vector3() },
-      sunDisc: { value: new Vector3() },
-      sunGlowColor: { value: new Vector3() },
-      sunDir: { value: new Vector3(0, 1, 0) },
-      cloudColor: { value: new Vector3() },
-      cloudShadow: { value: new Vector3() },
-      exponent: { value: 0.6 },
-      sunOuter: { value: 0.999 },
-      sunInner: { value: 0.9995 },
-      sunGlow: { value: 0.35 },
-      sunHaze: { value: 0.18 },
-      cloudCoverage: { value: 0 },
-      cloudScale: { value: 1 },
-      cloudHeight: { value: 0.3 },
-      cloudShift: { value: 0 },
-      showSun: { value: 1 },
-    },
-    side: BackSide,
-    depthWrite: false,
-    depthTest: false,
-    fog: false,
-    toneMapped: false,
-  });
 }
 
 function hdr(display: Color, grade: ColorGrade): Vector3 {
@@ -407,13 +391,17 @@ export class MapEnvironment {
   private readonly hemi = new HemisphereLight();
   private readonly sun = new DirectionalLight();
   private readonly fill = new DirectionalLight(0xc7e8ff, 0.45);
-  private skyMaterial: ShaderMaterial;
+  private readonly skyMaterial: ShaderMaterial;
   private readonly skyMesh: Mesh;
   private readonly envScene = new Scene();
   private readonly envSky: Mesh;
   private envTarget: WebGLRenderTarget | null = null;
   private readonly normals: NormalFromAlbedo;
-  private panorama: Texture | null = null;
+  private readonly haze = new AerialHaze();
+  private readonly panorama = createPanoramaUniforms();
+  private readonly water = createWaterUniforms();
+  private readonly waterMaterials: ShaderMaterial[] = [];
+  private shore: ShoreMap | null = null;
   private cloudSpeed = 0;
   private elapsed = 0;
   private resolved: ResolvedEnvironment = resolveEnvironment();
@@ -427,14 +415,14 @@ export class MapEnvironment {
     this.sun.shadow.normalBias = 0.03;
     this.fill.position.set(-70, 40, -80);
     this.scene.add(this.hemi, this.sun, this.sun.target, this.fill);
-    this.skyMaterial = createSkyMaterial(5);
+    this.skyMaterial = createSkyMaterial(this.panorama, this.haze);
     this.skyMesh = new Mesh(new SphereGeometry(50, 48, 24), this.skyMaterial);
     this.skyMesh.name = 'MapSkyDome';
     this.skyMesh.frustumCulled = false;
     this.skyMesh.renderOrder = -1000;
     this.skyMesh.visible = false;
     this.scene.add(this.skyMesh);
-    this.envSky = new Mesh(this.skyMesh.geometry, this.skyMaterial.clone());
+    this.envSky = new Mesh(this.skyMesh.geometry, createSkyMaterial(this.panorama, this.haze));
     this.envSky.frustumCulled = false;
     this.envScene.add(this.envSky);
     this.normals = new NormalFromAlbedo(renderer);
@@ -465,16 +453,31 @@ export class MapEnvironment {
 
   /** applies the map's environment (or the default one) and swaps in lightmapped materials */
   public apply(map: LoadedMap | null): void {
+    if (this.map && this.map !== map) {
+      const { sky, terrain } = this.map;
+      for (const texture of [sky, terrain?.lit, terrain?.hue, terrain?.detail]) texture?.dispose();
+    }
     if (map !== this.map) {
       // keyed by albedo, so nothing on the new map can reuse the old map's normal maps
       this.normals.clear();
     }
     this.map = map;
     const env = resolveEnvironment(map?.meta.environment);
-    this.applyResolved(env);
+    this.applyResolved(env, map?.sky ?? null);
     this.applyWorldMaterials();
+    this.waterMaterials.length = 0;
+    this.shore?.target.dispose();
+    this.shore = null;
     if (map) {
+      this.shore = renderShoreMap(this.renderer, map.sceneRoot);
+      this.applySceneryMaterials(map.sceneRoot, map.terrain ?? null);
       this.sharpenTextures(map.sceneRoot);
+    }
+    this.water.shallows.value = this.shore?.target.texture ?? null;
+    if (this.shore) {
+      this.water.shoreRegion.value.copy(this.shore.region);
+      this.water.level.value = this.shore.level;
+      this.water.bed.value = this.shore.bed;
     }
   }
 
@@ -485,6 +488,11 @@ export class MapEnvironment {
     if (this.skyMaterial.defines.CLOUD_OCTAVES !== octaves) {
       this.skyMaterial.defines.CLOUD_OCTAVES = octaves;
       this.skyMaterial.needsUpdate = true;
+    }
+    for (const material of this.waterMaterials) {
+      if (material.defines.WATER_DETAIL === preset.waterDetail) continue;
+      material.defines.WATER_DETAIL = preset.waterDetail;
+      material.needsUpdate = true;
     }
     this.syncShadows();
     if (previous.normalMapSize !== preset.normalMapSize) {
@@ -509,6 +517,7 @@ export class MapEnvironment {
       this.skyMesh.position.copy(camera.position);
       this.skyMaterial.uniforms.cloudShift.value = this.elapsed * this.cloudSpeed;
     }
+    this.water.time.value = this.elapsed;
     if (this.sun.castShadow) {
       // follow the camera, snapped to shadow texels so edges don't crawl
       const size = this.sun.shadow.mapSize.x;
@@ -530,12 +539,13 @@ export class MapEnvironment {
     (this.envSky.material as Material).dispose();
     this.envTarget?.dispose();
     this.envTarget = null;
+    this.shore?.target.dispose();
+    this.shore = null;
+    this.water.ripples.value?.dispose();
     this.normals.dispose();
-    this.panorama?.dispose();
-    this.panorama = null;
   }
 
-  private applyResolved(env: ResolvedEnvironment): void {
+  private applyResolved(env: ResolvedEnvironment, panorama: Texture | null = null): void {
     this.resolved = env;
     const grade = env.grade;
     this.sun.color.copy(env.sunColor);
@@ -544,8 +554,7 @@ export class MapEnvironment {
     this.sun.target.position.set(0, 0, 0);
     this.fill.intensity = env.fillIntensity;
     this.fill.visible = env.fillIntensity > 0;
-    this.panorama?.dispose();
-    this.panorama = null;
+    this.panorama.panorama.value = null;
     this.envTarget?.dispose();
     this.envTarget = null;
     this.scene.environment = null;
@@ -561,23 +570,6 @@ export class MapEnvironment {
     if (!sky) {
       this.skyMesh.visible = false;
       this.scene.background = env.background.clone();
-      this.syncShadows();
-      return;
-    }
-    if (sky.panorama) {
-      this.skyMesh.visible = false;
-      this.scene.background = fogLinear.clone();
-      const url = sky.panorama;
-      new TextureLoader().load(url, (texture) => {
-        if (this.resolved !== env) {
-          texture.dispose();
-          return;
-        }
-        texture.mapping = EquirectangularReflectionMapping;
-        texture.colorSpace = SRGBColorSpace;
-        this.panorama = texture;
-        this.scene.background = texture;
-      });
       this.syncShadows();
       return;
     }
@@ -614,8 +606,28 @@ export class MapEnvironment {
     }
     this.cloudSpeed = sky.clouds.speed;
     this.skyMesh.visible = true;
+    this.setPanorama(sky, panorama);
+    const haze = env.haze ?? { sunColor: new Color(0, 0, 0), mist: null };
+    this.haze.set(fogLinear, env.sunDirection, env.fogNear, env.fogFar, haze);
+    this.water.sunColor.value.copy(env.sunColor).multiplyScalar(env.sunIntensity);
+    this.water.sunDir.value.copy(env.sunDirection);
+    this.water.skyLight.value.setRGB(...this.panorama.panoramaGain.value.toArray());
     this.captureEnvironment(env);
     this.syncShadows();
+  }
+
+  private setPanorama(sky: ResolvedSky, texture: Texture | null): void {
+    const u = this.panorama;
+    const { intensity, tint } = sky.panorama ?? { intensity: 1, tint: new Color(1, 1, 1) };
+    u.panorama.value = texture;
+    u.panoramaGain.value.set(tint.r, tint.g, tint.b).multiplyScalar(intensity);
+    u.panoramaTurn.value = Math.atan2(this.resolved.sunDirection.z, this.resolved.sunDirection.x);
+    for (const material of [this.skyMaterial, this.envSky.material as ShaderMaterial]) {
+      if (('PANORAMA' in material.defines) === (texture !== null)) continue;
+      if (texture) material.defines.PANORAMA = '';
+      else delete material.defines.PANORAMA;
+      material.needsUpdate = true;
+    }
   }
 
   /** prefiltered sky for ibl: players and world reflections, and the viewmodel through GameApp */
@@ -672,15 +684,39 @@ export class MapEnvironment {
       // the world only receives live shadows, its own come from the bake
       child.receiveShadow = true;
       child.castShadow = false;
-      if (env.lightmapMode === 'indirect' && child.geometry.getAttribute('uv1') && !child.userData.windingNormals) {
-        rebuildNormalsFromWinding(child);
-      }
     });
     if (env.lightmaps.length === 0 || textures.length === 0) return;
     applyLightmaps(map.sceneRoot, env, textures, {
       preset: this.preset,
       normals: this.normals,
+      haze: this.haze,
+      weather: map.weather,
     });
+  }
+
+  /** water and distant scenery: no lightmap, one swap for every preset */
+  private applySceneryMaterials(root: Object3D, terrain: TerrainTextures | null): void {
+    const built = new Map<Material, Material>();
+    root.traverse((child) => {
+      if (!(child instanceof Mesh) || !(child.material instanceof MeshStandardMaterial)) return;
+      const source = child.material;
+      if (source.name === 'water_fall') smoothNormals(child.geometry);
+      const scenery = built.get(source)
+        ?? this.buildWater(source.name)
+        ?? (source.name.startsWith('vista') ? buildVistaMaterial(source, this.haze) : null)
+        ?? (source.name === 'terrain' && terrain ? buildTerrainMaterial(source, terrain, this.haze) : null);
+      if (!scenery) return;
+      built.set(source, scenery);
+      child.material = scenery;
+      child.receiveShadow = false;
+      source.dispose();
+    });
+  }
+
+  private buildWater(name: string): ShaderMaterial | null {
+    const material = buildWaterMaterial(name, this.water, this.panorama, this.haze, this.preset.waterDetail);
+    if (material && 'WATER_DETAIL' in material.defines) this.waterMaterials.push(material);
+    return material;
   }
 
   private sharpenTextures(root: Object3D): void {
@@ -690,10 +726,12 @@ export class MapEnvironment {
         return;
       }
       for (const material of materialList(child.material)) {
-        const map = (material as MeshBasicMaterial).map;
-        if (map && map.anisotropy !== anisotropy) {
-          map.anisotropy = anisotropy;
-          map.needsUpdate = true;
+        const { map, normalMap, roughnessMap } = material as MeshStandardMaterial;
+        for (const texture of [map, normalMap, roughnessMap]) {
+          // generated normal maps are render targets, they set their own filtering
+          if (!texture || texture.isRenderTargetTexture || texture.anisotropy === anisotropy) continue;
+          texture.anisotropy = anisotropy;
+          texture.needsUpdate = true;
         }
       }
     });
@@ -704,30 +742,57 @@ function materialList(material: Material | Material[]): Material[] {
   return Array.isArray(material) ? material : [material];
 }
 
+const TRI = new Triangle();
+const FACE = new Vector3();
+const VERTEX_NORMAL = new Vector3();
+
+/** true when every vertex normal is on the side its triangles face */
+function normalsFollowWinding(geometry: BufferGeometry): boolean {
+  const position = geometry.getAttribute('position');
+  const normal = geometry.getAttribute('normal');
+  const index = geometry.getIndex();
+  if (!normal) return false;
+  const count = index ? index.count : position.count;
+  for (let i = 0; i < count; i += 3) {
+    const [ia, ib, ic] = index ? [index.getX(i), index.getX(i + 1), index.getX(i + 2)] : [i, i + 1, i + 2];
+    TRI.setFromAttributeAndIndices(position, ia, ib, ic);
+    TRI.getNormal(FACE);
+    for (const vertex of [ia, ib, ic]) {
+      if (VERTEX_NORMAL.fromBufferAttribute(normal, vertex).dot(FACE) < 0) return false;
+    }
+  }
+  return true;
+}
+
 /**
- * some faces of the packed maps (the big floor slabs) carry normals that point
- * against their winding. cycles baked against the winding, so live lighting
- * has to use it too: rebuild float normals from the triangles. the v2 unlit
- * materials never read normals, which is why this never showed before.
+ * cycles baked against the winding, so live lighting has to use it too. some faces of
+ * the older maps (the big floor slabs) carry normals that point the other way, and
+ * faceted meshes ship without any: both get theirs from the triangles. smooth terrain
+ * keeps its own, they don't crease where the lightmap has a seam. never compute into the
+ * attribute of the file: it has 8 bits, small triangles round to no normal at all.
  */
-export function rebuildNormalsFromWinding(mesh: Mesh): void {
-  const geometry = mesh.geometry;
-  geometry.deleteAttribute('normal');
-  geometry.computeVertexNormals();
-  mesh.userData.windingNormals = true;
+export function alignNormals(mesh: Mesh): void {
+  if (!normalsFollowWinding(mesh.geometry)) {
+    mesh.geometry.deleteAttribute('normal');
+    mesh.geometry.computeVertexNormals();
+  }
 }
 
 export interface LightmapBuildOptions {
   preset: QualityPreset;
   normals: NormalFromAlbedo | null;
+  haze?: AerialHaze;
+  /** wear over each lightmap's uvs, same order as the lightmaps */
+  weather?: readonly (Texture | null)[];
 }
 
 /**
  * gives every mesh with a `uv1` attribute its lightmapped material. v2 'full'
  * bakes become MeshBasicMaterial(map, color, lightMap); 'indirect' bakes get a
- * lit material with the sun masked by the bake (see render/worldMaterials).
- * the gltf material is kept in userData so a preset change can rebuild from it.
- * shared materials are converted once. returns how many meshes got a lightmap.
+ * lit material with the sun masked by the bake (see render/worldMaterials), also
+ * for the meshes that carry that bake in vertex colors or per instance. the gltf material is kept
+ * in userData so a preset change can rebuild from it. shared materials are
+ * converted once. returns how many meshes got baked light.
  */
 export function applyLightmaps(
   root: Object3D,
@@ -739,9 +804,12 @@ export function applyLightmaps(
   let count = 0;
   const indirect = env.lightmapMode === 'indirect' && options !== undefined;
   root.traverse((child) => {
-    if (!(child instanceof Mesh) || !child.geometry.getAttribute('uv1')) {
-      return;
-    }
+    if (!(child instanceof Mesh)) return;
+    const instanced = child.geometry.getAttribute('wsLight') !== undefined;
+    // small trims carry the same light in color_0 instead of the atlas
+    const perVertex = !instanced && !child.geometry.getAttribute('uv1');
+    if (instanced && !indirect) return;
+    if (perVertex && !(indirect && child.geometry.getAttribute('color'))) return;
     const index = lightmapIndexForMesh(child.name, env.lightmaps);
     const texture = index >= 0 ? textures[index] : null;
     if (!texture) {
@@ -754,17 +822,20 @@ export function applyLightmaps(
       if (!(material instanceof MeshStandardMaterial)) {
         return material;
       }
-      const key = `${material.uuid}:${index}`;
+      const key = `${material.uuid}:${instanced ? 'instance' : perVertex ? 'vertex' : index}`;
       let built = converted.get(key);
       if (!built) {
         built = indirect
           ? buildBakedMaterial(material, {
               preset: options.preset,
-              lightMap: texture,
+              lightMap: perVertex || instanced ? null : texture,
+              instanced,
+              weather: options.weather?.[index],
               lightMapIntensity: env.lightMapIntensity * env.indirectIntensity,
               indirectTint: env.indirectTint,
               normals: options.normals,
               skyRef: 0.9,
+              haze: env.haze ? options.haze : undefined,
             })
           : buildFullBakeMaterial(material, texture, env.lightMapIntensity);
         converted.set(key, built);
@@ -782,4 +853,17 @@ export function applyLightmaps(
     count += 1;
   });
   return count;
+}
+
+/** `vista*` backdrops hold their finished light in the emissive map, only haze is added */
+function buildVistaMaterial(source: MeshStandardMaterial, haze: AerialHaze): MeshBasicMaterial {
+  const material = new MeshBasicMaterial({
+    name: source.name,
+    map: source.emissiveMap,
+    color: source.emissive.clone().multiplyScalar(source.emissiveIntensity),
+    side: source.side,
+  });
+  material.onBeforeCompile = (shader) => haze.patch(shader);
+  material.customProgramCacheKey = () => 'ws-vista-haze';
+  return material;
 }

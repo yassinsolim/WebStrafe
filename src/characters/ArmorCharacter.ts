@@ -12,6 +12,8 @@ import {
   Vector3,
 } from 'three';
 import type { PlayerModel } from '../network/types';
+import { BounceUniforms } from '../render/bounceLight';
+import type { SH9Sample } from '../world/sh9Probes';
 import { applyKnifeIdlePose, applyMenuIdlePose, buildArmRig, type ArmRig } from '../multiplayer/playerRig';
 import { ArmorMaterial } from './armorMaterial';
 import { ARMOR_SLOTS, type BodyId, type CharacterToneMap } from './catalog';
@@ -110,9 +112,10 @@ export class ArmorCharacter {
   private readonly bindWorld = new Map<string, Matrix4>();
   private readonly lod = new LOD();
   private readonly meshes: SkinnedMesh[] = [];
-  private readonly material = new ArmorMaterial();
-  private readonly farMaterial = new ArmorMaterial(true);
-  private readonly skinMaterial = new SkinMaterial();
+  private readonly bounce = new BounceUniforms();
+  private readonly material = new ArmorMaterial(false, this.bounce);
+  private readonly farMaterial = new ArmorMaterial(true, this.bounce);
+  private readonly skinMaterial = new SkinMaterial(this.bounce);
   /** the skin worn, null for the kit */
   private skin: SkinAsset | null = null;
   private bodyKey = '';
@@ -182,6 +185,7 @@ export class ArmorCharacter {
       this.bodyKey = bodyKey;
       this.skin = skin;
       this.applyBind(skin);
+      this.rig?.pelvisRest?.copy(this.bones.get('pelvis')!.position);
       this.piecesKey = '';
       this.decalKey = '';
       this.refreshLodDistances();
@@ -220,9 +224,11 @@ export class ArmorCharacter {
     else this.setLook(this.look);
   }
 
-  /** the skin a look asks for, when the library has it (else the kit) */
+  /** the skin a look asks for, or whichever one stood in for it; null wears the kit */
   private skinFor(look: CharacterLook): SkinAsset | null {
-    return look.skin === 'kit' ? null : this.library.skins.get(look.skin) ?? null;
+    if (look.skin === 'kit') return null;
+    const { skins } = this.library;
+    return skins.get(look.skin) ?? skins.values().next().value ?? null;
   }
 
   /**
@@ -268,9 +274,13 @@ export class ArmorCharacter {
     else this.velocity.set(velocity[0], velocity[1], velocity[2]);
   }
 
+  setLight(light: SH9Sample | null): void {
+    this.bounce.set(light);
+  }
+
   update(dt: number, nowSec: number): void {
     if (this.rig && this.options.pose === 'menu') {
-      applyMenuIdlePose(this.rig, nowSec);
+      applyMenuIdlePose(this.rig, nowSec, this.skin?.id ?? 'kit');
     } else if (this.rig && this.options.pose !== 'none') {
       applyKnifeIdlePose(this.rig, Math.sin(nowSec * 1.43));
     }

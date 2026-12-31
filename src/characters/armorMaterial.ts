@@ -3,6 +3,7 @@ import { FINISH_INFO, TEAM_GLOW_STRENGTH, TEAM_LIGHT, WORLD_TEAM_LIGHT, type Cha
 import type { CharacterLook } from './look';
 import { MATERIAL_SLOTS } from './library';
 import type { PlayerModel } from '../network/types';
+import { BounceUniforms, patchBounce } from '../render/bounceLight';
 
 const SLOT_COUNT = MATERIAL_SLOTS.length;
 const S = Object.fromEntries(MATERIAL_SLOTS.map((name, i) => [name, i])) as Record<(typeof MATERIAL_SLOTS)[number], number>;
@@ -33,16 +34,19 @@ export class ArmorMaterial extends MeshStandardMaterial {
    * for far lods and the low preset, where that detail is sub pixel and the noise
    * is most of the fragment cost on weak and software gl
    */
-  constructor(readonly simple = false) {
+  constructor(readonly simple = false, bounce = new BounceUniforms()) {
     super({ color: 0xffffff, roughness: 1, metalness: 0 });
     this.name = 'ArmorMaterial';
     if (simple) this.defines = { ARMOR_SIMPLE: '' };
-    this.onBeforeCompile = (shader) => this.patch(shader);
+    this.onBeforeCompile = (shader) => {
+      this.patch(shader);
+      patchBounce(shader, bounce);
+    };
   }
 
   // one program for every character, the look lives in uniforms
   override customProgramCacheKey(): string {
-    return `armor-v3${this.normalMap ? '-atlas' : ''}${this.simple ? '-simple' : ''}`;
+    return `armor-v4${this.normalMap ? '-atlas' : ''}${this.simple ? '-simple' : ''}`;
   }
 
   /** the library's baked atlas; only for geometry that carries atlas uvs */

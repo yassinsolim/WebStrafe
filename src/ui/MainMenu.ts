@@ -1,6 +1,7 @@
 import { createElement, Pencil, Play, RotateCcw, ArrowUpRight } from 'lucide';
 import type { CosmeticsManifest, LoadoutSelection } from '../cosmetics/types';
-import type { CharacterLook } from '../characters/look';
+import type { BodyId } from '../characters/catalog';
+import { operatorTeam, type CharacterLook } from '../characters/look';
 import { DEFAULT_KNIFE_ID, type KnifeId } from '../combat/knives';
 import type { KnifeFinishSelection } from '../cosmetics/finishes/catalog';
 import { defaultKnifeSelection, type KnifeLoadoutSelection } from '../cosmetics/finishes/selection';
@@ -85,7 +86,9 @@ export class MainMenu {
   private selectedMapId = '';
   private settings: GameSettings;
   private loadoutPresets: LoadoutPreset[] = [];
+  /** the side of the loadout; the stage and the cards show the operator's (shownTeam) */
   private activeTeam: TeamId = 'terrorist';
+  private body: BodyId = 'kit';
   private activeTab: TabId = 'play';
   private visible = true;
   private preview: CharacterPreview | null = null;
@@ -216,7 +219,6 @@ export class MainMenu {
     this.teamGrid = document.createElement('div');
     this.teamGrid.className = 'menu-team-grid';
     characterSection.append(this.teamGrid);
-    for (const team of ['terrorist', 'counterterrorist'] as const) this.addTeamCard(team);
     if (this.callbacks.onCustomize) {
       const customize = document.createElement('button');
       customize.type = 'button';
@@ -467,7 +469,18 @@ export class MainMenu {
 
   /** Dresses the menu character in the player's look. */
   public setCharacterLook(look: CharacterLook): void {
-    void this.preview?.setLook(look, this.activeTeam);
+    this.body = look.skin;
+    void this.preview?.setLook(look, this.shownTeam());
+    this.renderTeam();
+  }
+
+  private shownTeam(): TeamId {
+    return operatorTeam(this.body, this.activeTeam);
+  }
+
+  private renderTeam(): void {
+    this.stageTeam.textContent = TEAM_LABEL[this.shownTeam()];
+    this.renderTeamCards();
   }
 
   /** Reflects the stored knife choice without firing the callback. */
@@ -496,26 +509,34 @@ export class MainMenu {
       : 'Pick a map';
   }
 
-  private addTeamCard(team: TeamId): void {
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = 'menu-team-card';
-    card.dataset.team = team;
-    const tag = document.createElement('span');
-    tag.className = 'menu-team-tag';
-    tag.textContent = team === 'terrorist' ? 'T' : 'CT';
-    const text = document.createElement('span');
-    text.className = 'menu-team-text';
-    const label = document.createElement('span');
-    label.className = 'menu-team-label';
-    label.textContent = TEAM_LABEL[team];
-    const sub = document.createElement('span');
-    sub.className = 'menu-team-sub';
-    text.append(label, sub);
-    card.append(tag, text);
-    card.addEventListener('click', () => this.applyTeam(team, true));
-    this.teamCards.set(team, { card, sub });
-    this.teamGrid.appendChild(card);
+  private renderTeamCards(): void {
+    this.teamGrid.innerHTML = '';
+    const teams: TeamId[] = ['terrorist', 'counterterrorist'];
+    const shown = this.shownTeam();
+    const hasPreset = (team: TeamId) => this.loadoutPresets.some((p) => p.team === team);
+    for (const team of teams) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'menu-team-card';
+      card.dataset.team = team;
+      card.classList.toggle('is-selected', team === shown);
+      card.disabled = !hasPreset(team) && this.loadoutPresets.length > 0;
+      const tag = document.createElement('span');
+      tag.className = 'menu-team-tag';
+      tag.textContent = team === 'terrorist' ? 'T' : 'CT';
+      const text = document.createElement('span');
+      text.className = 'menu-team-text';
+      const label = document.createElement('span');
+      label.className = 'menu-team-label';
+      label.textContent = TEAM_LABEL[team];
+      const sub = document.createElement('span');
+      sub.className = 'menu-team-sub';
+      sub.textContent = team === shown ? 'Selected' : 'Available';
+      text.append(label, sub);
+      card.append(tag, text);
+      card.addEventListener('click', () => this.applyTeam(team, true));
+      this.teamGrid.appendChild(card);
+    }
   }
 
   private refreshTeamCards(): void {
@@ -530,6 +551,8 @@ export class MainMenu {
 
   private applyTeam(team: TeamId, emit: boolean): void {
     this.activeTeam = team;
+    void this.preview?.setModel(this.shownTeam());
+    this.renderTeam();
     this.stageTeam.textContent = TEAM_LABEL[team];
     void this.preview?.setModel(team);
     this.refreshTeamCards();

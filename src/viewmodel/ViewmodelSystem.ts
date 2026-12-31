@@ -214,6 +214,7 @@ interface GunParts {
   gripR: Object3D;
   gripL: Object3D;
   muzzle: Object3D | null;
+  eject: Object3D | null;
   boltKnob: Object3D | null;
   magBottom: Object3D | null;
   rest: Map<Object3D, { position: Vector3; quaternion: Quaternion }>;
@@ -568,13 +569,13 @@ export class ViewmodelSystem {
     return this.arms?.getWristAngles(side) ?? null;
   }
 
-  /** muzzle socket of the active gun in world space, null for the knife */
-  public getMuzzleWorldPosition(out = new Vector3()): Vector3 | null {
+  /** muzzle or ejection port of the active gun in world space, null for the knife */
+  public getGunSocketPosition(socket: 'muzzle' | 'eject', out = new Vector3()): Vector3 | null {
     if (this.active === 'knife' || this.active === 'katana') return null;
-    const muzzle = this.guns[this.active]?.muzzle;
-    if (!muzzle) return null;
+    const node = this.guns[this.active]?.[socket];
+    if (!node) return null;
     this.root.updateWorldMatrix(true, true);
-    return muzzle.getWorldPosition(out);
+    return node.getWorldPosition(out);
   }
 
   /** freezes the watch for previews and screenshots */
@@ -1419,6 +1420,7 @@ export class ViewmodelSystem {
       gripR: find('socket_grip_r') ?? scene,
       gripL: supportSocket(scene),
       muzzle: find('socket_muzzle'),
+      eject: find('socket_eject'),
       boltKnob: find('socket_bolt_knob'),
       magBottom: find('socket_mag_bottom'),
       rest: new Map(),

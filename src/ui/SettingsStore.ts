@@ -79,10 +79,14 @@ export interface GameSettings {
   showHud: boolean;
   showSpeedometer: boolean;
   showStrafeStats: boolean;
+  /** top left plan of the aim arenas */
+  showRadar: boolean;
   showNetGraph: boolean;
   /** raw movement debug readout, also toggled with F3 */
   showMovementDebug: boolean;
   autoBhop: boolean;
+  /** wider view, air streaks and the landing dip at speed */
+  speedEffects: boolean;
 }
 
 export const SETTINGS_VERSION = 3;
@@ -145,9 +149,11 @@ export const defaultSettings: GameSettings = {
   showHud: true,
   showSpeedometer: true,
   showStrafeStats: true,
+  showRadar: true,
   showNetGraph: false,
   showMovementDebug: false,
   autoBhop: true,
+  speedEffects: true,
 };
 
 export function cloneSettings(settings: GameSettings): GameSettings {
@@ -178,9 +184,11 @@ export function validateSettings(raw: unknown, base: GameSettings = defaultSetti
     showHud: readBoolean(src.showHud, base.showHud),
     showSpeedometer: readBoolean(src.showSpeedometer, base.showSpeedometer),
     showStrafeStats: readBoolean(src.showStrafeStats, base.showStrafeStats),
+    showRadar: readBoolean(src.showRadar, base.showRadar),
     showNetGraph: readBoolean(src.showNetGraph, base.showNetGraph),
     showMovementDebug: readBoolean(src.showMovementDebug, base.showMovementDebug),
     autoBhop: readBoolean(src.autoBhop, base.autoBhop),
+    speedEffects: readBoolean(src.speedEffects, base.speedEffects),
   };
 }
 

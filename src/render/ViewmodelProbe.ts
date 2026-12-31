@@ -6,7 +6,8 @@ import {
   Vector3,
   WebGLCubeRenderTarget,
 } from 'three';
-import type { Camera, Scene, Texture, WebGLRenderer, WebGLRenderTarget } from 'three';
+import { LightProbeGenerator } from 'three/examples/jsm/lights/LightProbeGenerator.js';
+import type { Camera, Scene, SphericalHarmonics3, Texture, WebGLRenderer, WebGLRenderTarget } from 'three';
 
 const FACES = 6;
 /** a new capture starts once the eye has moved this far */
@@ -22,7 +23,8 @@ const TELEPORT_M = 6;
  * and arms pick up the floor and walls next to the player: bright bounce off a
  * white floor, warm fill from sand, darker in a corridor. one face renders per
  * frame and the prefilter runs once all six are in, so a refresh costs about a
- * sixth of a small world render per frame.
+ * sixth of a small world render per frame. maps with a baked light grid only need
+ * the first capture, for what metal reflects: the grid knows the light everywhere else.
  */
 export class ViewmodelProbe {
   private readonly cube: WebGLCubeRenderTarget;
@@ -30,6 +32,7 @@ export class ViewmodelProbe {
   private readonly pmrem: PMREMGenerator;
   private target: WebGLRenderTarget | null = null;
   private ready = false;
+  private light: SphericalHarmonics3 | null = null;
   /** next face to render, -1 between captures */
   private face = -1;
   private readonly capturedAt = new Vector3(Infinity, Infinity, Infinity);
@@ -52,13 +55,37 @@ export class ViewmodelProbe {
     return this.ready && this.target ? this.target.texture : null;
   }
 
+  /** the light in the capture of {@link captureOnce}, null until it is read back from the gpu */
+  public getLight(): SphericalHarmonics3 | null {
+    return this.light;
+  }
+
   /** forget the old capture (new map), the next update captures from scratch */
   public reset(): void {
     this.ready = false;
+    this.light = null;
     this.face = -1;
     this.sinceS = Infinity;
     this.capturedAt.set(Infinity, Infinity, Infinity);
     this.lastEye.set(Infinity, Infinity, Infinity);
+  }
+
+  /** captures the world around the eye unless it has been since the last reset */
+  public captureOnce(scene: Scene, eye: Vector3): void {
+    if (this.ready) return;
+    this.update(scene, eye, 0);
+    void this.readLight(this.target);
+  }
+
+  private async readLight(capture: WebGLRenderTarget | null): Promise<void> {
+    const at = this.capturedAt.clone();
+    try {
+      const { sh } = await LightProbeGenerator.fromCubeRenderTarget(this.renderer, this.cube);
+      if (this.ready && this.target === capture && this.capturedAt.equals(at)) this.light = sh;
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.warn('[ViewmodelProbe] capture unreadable, the viewmodel keeps the light of the spawn', error);
+    }
   }
 
   public update(scene: Scene, eye: Vector3, dt: number): void {

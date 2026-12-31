@@ -41,9 +41,12 @@ export type { Vec3Like } from './audioMath';
  * deagleSlideRelease, dryFire, scopeZoom, weaponDraw, hitmarker, headshot,
  * killConfirm, respawn, uiHover, uiClick, uiConfirm.
  *
- * Recorded samples go through loadSample/playSample (see GunAudio). GameApp
- * owns the lifecycle: installGestureUnlock() once, resume() on Play,
- * setVolumes() from settings and setListener() every frame.
+ * Recorded samples go through loadSample/playSample. Prefer the recordings over
+ * the recipes where one exists: FoleyPlayer (Foley.ts) for steps, landings,
+ * bolt, slide, brass and confirms, GunAudio for shots and reloads, KnifeAudio
+ * for the knives and WindRush for airspeed. GameApp owns the lifecycle:
+ * installGestureUnlock() once, resume() on Play, setVolumes() from settings and
+ * setListener() every frame.
  */
 
 export type AudioEngineStatus = 'running' | 'suspended' | 'unavailable' | 'error';

@@ -351,7 +351,7 @@ export function withBody(look: CharacterLook, body: BodyId): CharacterLook {
   if (body === look.skin) return look;
   if (body === 'kit') return { ...look, skin: 'kit' };
   const finish = look.finish === 'worn' || look.finish === 'camo' ? 'satin' : look.finish;
-  return { ...look, skin: body, ...SKIN_INFO[body].paint, finish };
+  return { ...look, skin: body, ...SKIN_INFO[body].native, finish };
 }
 
 /** '#abc', 'abc', '#AABBCC' or 'aabbcc' to '#aabbcc'; anything else is null */

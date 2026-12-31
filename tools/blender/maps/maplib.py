@@ -23,6 +23,7 @@ import math
 import os
 import shutil
 import subprocess
+import shutil
 import sys
 import time
 
@@ -31,6 +32,7 @@ import bpy
 import numpy as np
 from bpy_extras import bmesh_utils
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
@@ -262,11 +264,58 @@ class MatInfo:
 MATS = {}
 
 
+CC0_IMAGES = {}
+
+
+def cc0_image(name, kind, size=None):
+    """a packed cc0 texture (tools/assets/pack-cc0.ts), or None when the set has no such map.
+    `size` shrinks the albedo, and the other maps to half of that, for a map that only shows
+    it from afar"""
+    key = (name, kind)
+    if key not in CC0_IMAGES:
+        path = os.path.join(HERE, "textures", "cc0", f"{name}_{kind}.webp")
+        img = None
+        if os.path.exists(path):
+            img = bpy.data.images.load(path)
+            img.name = f"{name}_{kind}"
+            img.colorspace_settings.name = "sRGB" if kind == "albedo" else "Non-Color"
+            limit = None if size is None else size if kind == "albedo" else size // 2
+            if limit is not None and img.size[0] > limit:
+                img = _shrunk(img, limit)
+        CC0_IMAGES[key] = img
+    return CC0_IMAGES[key]
+
+
+def _shrunk(img, size):
+    """`img` averaged down to size x size, as an image of its own: a loaded one can fall back
+    to its source file, and the gltf exporter then embeds that file"""
+    w, h = img.size
+    px = np.empty(w * h * 4, np.float32)
+    img.pixels.foreach_get(px)
+    px = px.reshape(size, h // size, size, w // size, 4).mean(axis=(1, 3))
+    name = img.name
+    out = bpy.data.images.new(f"{name}_{size}", size, size, alpha=False)
+    out.colorspace_settings.name = img.colorspace_settings.name
+    out.pixels.foreach_set(px.ravel())
+    out.pack()
+    bpy.data.images.remove(img)
+    out.name = name
+    return out
+
+
 def material(name, image=None, color=(0.8, 0.8, 0.8), roughness=0.85, metallic=0.0,
              emissive=None, emissive_strength=1.0, emissive_image=None, lit=True,
-             tile=2.0, weight=1.0, uv_mode="world", bake_emission_scale=1.0):
+             tile=2.0, weight=1.0, uv_mode="world", bake_emission_scale=1.0,
+             cc0=None, cc0_size=None, tint=None, normal_scale=1.0, smooth=False, vertex_light=False):
     """principled material that the gltf exporter maps to MeshStandardMaterial.
-    `lit` materials get the lightmap, unlit ones (glow strips, lava) keep emissive shading."""
+    `lit` materials get the lightmap, unlit ones (glow strips, lava) keep emissive shading.
+    `smooth` gives its meshes shared vertex normals (terrain, trees). `vertex_light` parts
+    never use the lightmap in a map that lights small parts per vertex. `normal_scale` 0
+    leaves the normal map out, for surfaces that are only seen from far away."""
+    # several materials can share one texture. normal maps are linked by link_normal_maps after
+    # the bake: a lightmap texel is far coarser than the bumps and would only get noise from them
+    if cc0 is not None:
+        image = cc0_image(cc0, "albedo", cc0_size)
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     nt = mat.node_tree
@@ -278,11 +327,24 @@ def material(name, image=None, color=(0.8, 0.8, 0.8), roughness=0.85, metallic=0
         tex.image = image
         tex.name = "albedo"
         nt.links.new(uv.outputs["UV"], tex.inputs["Vector"])
-        nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+        if tint is None:
+            nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+        else:
+            nt.links.new(_mix_multiply(nt, tex.outputs["Color"], tint), bsdf.inputs["Base Color"])
     else:
         bsdf.inputs["Base Color"].default_value = (*color, 1.0)
     bsdf.inputs["Roughness"].default_value = roughness
     bsdf.inputs["Metallic"].default_value = metallic
+    rough_image = cc0_image(cc0, "rough", cc0_size) if cc0 is not None and metallic == 0.0 else None
+    if rough_image is not None:
+        uv = nt.nodes.new("ShaderNodeUVMap")
+        uv.uv_map = "UVMap"
+        rtex = nt.nodes.new("ShaderNodeTexImage")
+        rtex.image = rough_image
+        rgb = nt.nodes.new("ShaderNodeSeparateColor")
+        nt.links.new(uv.outputs["UV"], rtex.inputs["Vector"])
+        nt.links.new(rtex.outputs["Color"], rgb.inputs[0])
+        nt.links.new(rgb.outputs["Green"], bsdf.inputs["Roughness"])
     if emissive_image is not None:
         uv = nt.nodes.new("ShaderNodeUVMap")
         uv.uv_map = "UVMap"
@@ -297,9 +359,41 @@ def material(name, image=None, color=(0.8, 0.8, 0.8), roughness=0.85, metallic=0
         bsdf.inputs["Emission Strength"].default_value = emissive_strength
     tile = tile if isinstance(tile, tuple) else (tile, tile)
     MATS[name] = MatInfo(mat, lit, tile, weight, uv_mode, emissive is not None or emissive_image is not None, image)
+    MATS[name].normal_image = cc0_image(cc0, "normal", cc0_size) if cc0 is not None else None
+    MATS[name].normal_scale = normal_scale
+    MATS[name].smooth = smooth
+    MATS[name].vertex_light = vertex_light
     # glow that should throw more light in the bake than it shows on screen (lava)
     MATS[name].bake_emission_scale = bake_emission_scale
     return mat
+
+
+def _mix_multiply(nt, color, factor):
+    n = nt.nodes.new("ShaderNodeMix")
+    n.data_type = "RGBA"
+    n.blend_type = "MULTIPLY"
+    n.inputs[0].default_value = 1.0
+    nt.links.new(color, n.inputs[6])
+    n.inputs[7].default_value = (*factor, 1.0)
+    return n.outputs[2]
+
+
+def link_normal_maps():
+    """call after the bake, see material()"""
+    for info in MATS.values():
+        if info.normal_image is None or info.normal_scale == 0.0:
+            continue
+        nt = info.mat.node_tree
+        uv = nt.nodes.new("ShaderNodeUVMap")
+        uv.uv_map = "UVMap"
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = info.normal_image
+        nm = nt.nodes.new("ShaderNodeNormalMap")
+        nm.uv_map = "UVMap"
+        nm.inputs["Strength"].default_value = info.normal_scale
+        nt.links.new(uv.outputs["UV"], tex.inputs["Vector"])
+        nt.links.new(tex.outputs["Color"], nm.inputs["Color"])
+        nt.links.new(nm.outputs["Normal"], nt.nodes["Principled BSDF"].inputs["Normal"])
 
 
 # ---------------------------------------------------------------------------
@@ -542,25 +636,39 @@ def _face_axes(n, rot_z, uv_hint):
     return u, v
 
 
+# m2 times weight below which a face carries its light per vertex, with MapBuilder(vertex_light=True)
+VERTEX_LIGHT_AREA = 1.5
+
+
+def _uv(value):
+    # a thousandth of a tile is plenty, and the zero bits that leaves compress away in the glb
+    return round(float(value) * 1024) / 1024
+
+
 class MapBuilder:
-    def __init__(self, map_id, sink_z=None):
+    def __init__(self, map_id, sink_z=None, vertex_light=False, groups=None):
         self.map_id = map_id
+        # chunk name to the bigger chunk it is drawn with, every (chunk, material) is a draw call
+        self.groups = groups or {}
         self.parts = {}
         self.col_verts = []
         self.col_faces = []
         self.stats = {}
         # faces entirely below this height (under lava or water) get almost no lightmap texels
         self.sink_z = sink_z
+        self.vertex_light = vertex_light
 
     # render geometry ---------------------------------------------------
     def add(self, bm, chunk, mat_name, rot_z=0.0, uv_hint=None, weight=None, bottom_weight=0.15,
-            uv_offset=(0.0, 0.0), face_uv=False, tile=None, fit_v=False):
+            uv_offset=(0.0, 0.0), face_uv=False, tile=None, fit_v=False, uv_frame=None):
         """appends a world-space bmesh to the (chunk, material) part with uv0 computed
         by projecting world positions onto each face (so textures tile in metres).
         fit_v stretches v over each face from its lowest to its highest point while
-        u keeps tiling, used for surf ramps so the ridge band sits on the ridge."""
+        u keeps tiling, used for surf ramps so the ridge band sits on the ridge.
+        uv_frame=(u axis, origin) lays the texture along that axis on every face, from
+        that point, so the courses of a tilted ramp run along its ridge."""
         info = MATS[mat_name]
-        key = (chunk, mat_name)
+        key = (self.groups.get(chunk, chunk), mat_name)
         part = self.parts.setdefault(key, Part())
         base = len(part.verts)
         bm.normal_update()
@@ -570,12 +678,18 @@ class MapBuilder:
         if weight is None:
             weight = info.weight
         use_face = face_uv or info.uv_mode == "face"
+        shifts = {}
         for f in bm.faces:
             n = f.normal.copy()
             if n.length < 1e-8:
                 continue
-            u_axis, v_axis = _face_axes(n, rot_z, uv_hint)
-            raw = [(l.vert.co.dot(u_axis), l.vert.co.dot(v_axis)) for l in f.loops]
+            if uv_frame is not None and abs(n.dot(uv_frame[0])) < 0.9:
+                u_axis = (uv_frame[0] - n * n.dot(uv_frame[0])).normalized()
+                v_axis = n.cross(u_axis)
+                raw = [((l.vert.co - uv_frame[1]).dot(u_axis), (l.vert.co - uv_frame[1]).dot(v_axis)) for l in f.loops]
+            else:
+                u_axis, v_axis = _face_axes(n, rot_z, uv_hint)
+                raw = [(l.vert.co.dot(u_axis), l.vert.co.dot(v_axis)) for l in f.loops]
             if use_face:
                 us = [r[0] for r in raw]
                 vs = [r[1] for r in raw]
@@ -587,15 +701,42 @@ class MapBuilder:
                 dv = max(max(vs) - min(vs), 1e-6)
                 up = v_axis.z >= 0
                 uvs = [(r[0] / tu + uv_offset[0], (r[1] - min(vs)) / dv if up else (max(vs) - r[1]) / dv) for r in raw]
+            elif info.smooth:
+                # one projection for the whole part, so its faces go on sharing their vertices
+                uvs = [((l.vert.co.x * 0.8 + l.vert.co.y * 0.6) / tu, l.vert.co.z / tv) for l in f.loops]
             else:
                 uvs = [(r[0] / tu + uv_offset[0], r[1] / tv + uv_offset[1]) for r in raw]
+                # whole tiles off, the same for faces that share an edge in one plane: numbers
+                # between 4 and 8 have one float exponent and compress to half the size
+                plane = tuple(round(c, 3) for c in (*u_axis, *v_axis, n.dot(f.loops[0].vert.co)))
+                if plane not in shifts:
+                    shifts[plane] = [4 - math.floor(min(uv[k] for uv in uvs)) for k in (0, 1)]
+                uvs = [(u + shifts[plane][0], v + shifts[plane][1]) for u, v in uvs]
             part.faces.append(tuple(base + l.vert.index for l in f.loops))
-            part.uvs.append(uvs)
+            part.uvs.append([(_uv(u), _uv(v)) for u, v in uvs])
             w = weight * (bottom_weight if n.z < -0.7 else 1.0)
             if self.sink_z is not None and max(l.vert.co.z for l in f.loops) < self.sink_z:
                 w *= 0.002
             part.weights.append(w)
         bm.free()
+
+    def add_grid(self, rows, uvs, chunk, mat_name, weight=None):
+        """appends a grid surface: rows of (x, y, z) points and matching rows of uvs, for
+        terrain whose texture has to run on from quad to quad. rows go bottom to top and
+        points left to right as seen from the front"""
+        part = self.parts.setdefault((self.groups.get(chunk, chunk), mat_name), Part())
+        base = len(part.verts)
+        n = len(rows[0])
+        w = MATS[mat_name].weight if weight is None else weight
+        for row in rows:
+            part.verts.extend([(float(p[0]), float(p[1]), float(p[2])) for p in row])
+        for j in range(len(rows) - 1):
+            for i in range(n - 1):
+                quad = ((j, i), (j, i + 1), (j + 1, i + 1), (j + 1, i))
+                part.faces.append(tuple(base + a * n + c for a, c in quad))
+                part.uvs.append([(_uv(uvs[a][c][0]), _uv(uvs[a][c][1])) for a, c in quad])
+                sunk = self.sink_z is not None and max(rows[a][c][2] for a, c in quad) < self.sink_z
+                part.weights.append(w * (0.002 if sunk else 1.0))
 
     # collision -----------------------------------------------------------
     def collide(self, bm, free=True):
@@ -615,30 +756,138 @@ class MapBuilder:
         self.add(bm, chunk, mat_name, **kw)
 
     # blender objects -------------------------------------------------------
-    def build_objects(self):
+    def _small_faces(self, part, info):
+        """faces that would get only a few lightmap texels. each island costs its margin too, so
+        thousands of trims would leave nothing for the floors: these carry their light per vertex"""
+        small = np.zeros(len(part.faces), bool)
+        if not self.vertex_light or not info.lit:
+            return small
+        if info.vertex_light:
+            return ~small
+        if info.smooth:
+            return small
+        for i, face in enumerate(part.faces):
+            pts = [Vector(part.verts[v]) for v in face]
+            area = sum((pts[k] - pts[0]).cross(pts[k + 1] - pts[0]).length for k in range(1, len(pts) - 1)) / 2
+            small[i] = area * part.weights[i] < VERTEX_LIGHT_AREA
+        return small
+
+    def _build_object(self, name, part, faces, info, vertex):
+        used = sorted({v for i in faces for v in part.faces[i]})
+        index = {v: k for k, v in enumerate(used)}
+        me = bpy.data.meshes.new(name)
+        me.from_pydata([part.verts[v] for v in used], [], [tuple(index[v] for v in part.faces[i]) for i in faces])
+        uv0 = me.uv_layers.new(name="UVMap")
+        uv0.data.foreach_set("uv", [c for i in faces for uv in part.uvs[i] for c in uv])
+        if vertex:
+            bm = bmesh.new()
+            bm.from_mesh(me)
+            bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
+            bm.to_mesh(me)
+            bm.free()
+        if info.lit:
+            me.uv_layers.new(name="Lightmap")
+            if not vertex:
+                attr = me.attributes.new("lm_weight", "FLOAT", "FACE")
+                attr.data.foreach_set("value", [part.weights[i] for i in faces])
+        me.materials.append(info.mat)
+        me.validate(clean_customdata=False)
+        if info.smooth:
+            me.shade_smooth()
+        ob = bpy.data.objects.new(name, me)
+        bpy.context.scene.collection.objects.link(ob)
+        return ob
+
+    def _drop_buried(self, occluders, viewpoints):
+        """takes out the faces that are inside another solid or under the ground: the backs of
+        cornices, box ends in walls, foundations. faces none of the viewpoints sees stay, they
+        reflect light into the arena, but get a tenth of the lightmap texels"""
+        verts, faces = [], []
+        for part in self.parts.values():
+            faces.extend(tuple(len(verts) + v for v in f) for f in part.faces)
+            verts.extend(part.verts)
+        for ob in occluders:
+            faces.extend(tuple(len(verts) + v for v in p.vertices) for p in ob.data.polygons)
+            verts.extend(v.co[:] for v in ob.data.vertices)
+        tree = BVHTree.FromPolygons(verts, faces)
+        # no axis among them, a ray along a wall would touch its edges
+        rays = [Vector(r).normalized() for r in (
+            (0.31, 0.17, 0.93), (-0.53, 0.29, 0.61), (0.23, -0.67, 0.42), (0.71, 0.37, -0.19), (-0.43, -0.59, -0.37), (-0.13, 0.83, -0.47))]
+
+        def inside(point):
+            for ray in rays:
+                depth, at = 0, point
+                while True:
+                    hit, normal, _, _ = tree.ray_cast(at, ray)
+                    if hit is None:
+                        break
+                    depth += 1 if normal.dot(ray) > 0 else -1
+                    at = hit + ray * 1e-4
+                if depth <= 0:
+                    return False
+            return True
+
+        def seen(points, normal):
+            for eye in viewpoints:
+                for p in points:
+                    way = eye - p
+                    if way.dot(normal) > 0 and tree.ray_cast(p, way.normalized(), way.length)[0] is None:
+                        return True
+            return False
+
+        dropped = unseen = 0
+        for part in self.parts.values():
+            keep = []
+            for i, face in enumerate(part.faces):
+                pts = [Vector(part.verts[v]) for v in face]
+                normal = sum(((pts[k] - pts[0]).cross(pts[k + 1] - pts[0]) for k in range(1, len(pts) - 1)), Vector())
+                if normal.length < 1e-9:
+                    continue
+                normal.normalize()
+                centre = sum(pts, Vector()) / len(pts)
+                spots = [centre]
+                longest = max((p - centre).length for p in pts)
+                rings = min(12, max(1, math.ceil(longest / 0.5)))
+                for ring in range(rings):
+                    out = 0.97 * (ring + 1) / rings
+                    edge = max(1, round(longest * out / 0.7))
+                    for a, c in zip(pts, pts[1:] + pts[:1]):
+                        spots.extend(centre + (a.lerp(c, e / edge) - centre) * out for e in range(edge))
+                spots = [p + normal * 0.01 for p in spots]
+                if all(inside(p) for p in spots):
+                    dropped += 1
+                    continue
+                if viewpoints and not seen(spots[:: max(1, len(spots) // 6)], normal):
+                    part.weights[i] *= 0.1
+                    unseen += 1
+                keep.append(i)
+            for name in ("faces", "uvs", "weights"):
+                values = getattr(part, name)
+                setattr(part, name, [values[i] for i in keep])
+        print(f"[maps] {self.map_id}: {dropped} buried faces dropped, {unseen} out of sight")
+
+    def build_objects(self, occluders=(), viewpoints=None):
+        """`viewpoints` (where players can be) turns the removal of buried faces on"""
+        if viewpoints is not None:
+            self._drop_buried(occluders, viewpoints)
         render = []
         lit = []
+        self.vertex_objects = []
         for (chunk, mat_name), part in sorted(self.parts.items()):
             if not part.faces:
                 continue
             info = MATS[mat_name]
-            name = f"{chunk}__{mat_name}"
-            me = bpy.data.meshes.new(name)
-            me.from_pydata(part.verts, [], part.faces)
-            uv0 = me.uv_layers.new(name="UVMap")
-            flat = [c for face in part.uvs for uv in face for c in uv]
-            uv0.data.foreach_set("uv", flat)
-            if info.lit:
-                me.uv_layers.new(name="Lightmap")
-                attr = me.attributes.new("lm_weight", "FLOAT", "FACE")
-                attr.data.foreach_set("value", part.weights)
-            me.materials.append(info.mat)
-            me.validate(clean_customdata=False)
-            ob = bpy.data.objects.new(name, me)
-            bpy.context.scene.collection.objects.link(ob)
-            render.append(ob)
-            if info.lit:
-                lit.append(ob)
+            small = self._small_faces(part, info)
+            for faces, vertex in ((~small, False), (small, True)):
+                if not faces.any():
+                    continue
+                name = f"{chunk}{'_v' if vertex else ''}__{mat_name}"
+                ob = self._build_object(name, part, np.flatnonzero(faces), info, vertex)
+                render.append(ob)
+                if vertex:
+                    self.vertex_objects.append(ob)
+                elif info.lit:
+                    lit.append(ob)
         me = bpy.data.meshes.new("collision")
         me.from_pydata(self.col_verts, [], self.col_faces)
         me.validate()
@@ -662,6 +911,15 @@ class MapBuilder:
 def setup_cycles(samples):
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
+    if sys.platform == "darwin":
+        prefs = bpy.context.preferences.addons["cycles"].preferences
+        prefs.compute_device_type = "METAL"
+        prefs.get_devices()
+        for d in prefs.devices:
+            d.use = True
+        scene.cycles.device = "GPU"
+    else:
+        scene.cycles.device = "CPU"
     common.enable_gpu()
     scene.cycles.samples = samples
     scene.cycles.use_denoising = False
@@ -780,8 +1038,31 @@ def _linearize(nt, col):
     return comb.outputs[0]
 
 
+def _panorama_image(env):
+    """the shipped sky (public/maps/<id>/sky.webp, see tools/assets/pack-cc0.ts) as a small linear
+    equirect with the ground colour below the horizon. the sun lamp supplies the sun, so the
+    disc is clamped out"""
+    pano = env["sky"]["panorama"]
+    src = bpy.data.images.load(os.path.join(REPO, "public", pano["path"].lstrip("/")))
+    src.colorspace_settings.name = "Non-Color"
+    w, h = src.size
+    px = np.empty(w * h * 4, np.float32)
+    src.pixels.foreach_get(px)
+    t = np.minimum(srgb_to_linear(px.reshape(h, w, 4)[..., :3]), 0.99)
+    sky = np.minimum(t / (1.0 - t), 6.0) * np.asarray(lin(pano.get("tint", "#ffffff")), np.float32)
+    step = w // 1024
+    sky = sky[:h // step * step].reshape(h // step, step, 1024, step, 3).mean(axis=(1, 3))
+    full = np.ones((512, 1024, 4), np.float32)
+    full[256:, :, :3] = sky
+    full[:256, :, :3] = np.asarray(lin(env["sky"].get("bake_ground", env["sky"]["ground"])), np.float32) * env.get("bake_ground_scale", 0.6)
+    img = bpy.data.images.new("BakeSky", 1024, 512, float_buffer=True, alpha=False)
+    img.pixels.foreach_set(full.ravel())
+    return img
+
+
 def setup_bake_world(env):
-    """physically plausible sky light for the bake: gradient radiance + ground bounce"""
+    """physically plausible sky light for the bake: the map's hdri sky, or gradient
+    radiance, + ground bounce"""
     world = bpy.data.worlds.new("BakeWorld")
     world.use_nodes = True
     nt = world.node_tree
@@ -790,11 +1071,25 @@ def setup_bake_world(env):
     out = nt.nodes.new("ShaderNodeOutputWorld")
     bg = nt.nodes.new("ShaderNodeBackground")
     tc = nt.nodes.new("ShaderNodeTexCoord")
+    sky = env["sky"]
+    nt.links.new(bg.outputs[0], out.inputs["Surface"])
+    bpy.context.scene.world = world
+    if "panorama" in sky:
+        # the sun sits in the middle column, which both blender and three put at +x
+        sun = sun_vector(env["sun_azimuth"], env["sun_elevation"])
+        turn = nt.nodes.new("ShaderNodeMapping")
+        turn.inputs["Rotation"].default_value = (0.0, 0.0, -math.atan2(sun.y, sun.x))
+        tex = nt.nodes.new("ShaderNodeTexEnvironment")
+        tex.image = _panorama_image(env)
+        nt.links.new(tc.outputs["Generated"], turn.inputs["Vector"])
+        nt.links.new(turn.outputs["Vector"], tex.inputs["Vector"])
+        nt.links.new(tex.outputs["Color"], bg.inputs["Color"])
+        bg.inputs["Strength"].default_value = sky["panorama"]["intensity"]
+        return world
     direction = _vmath(nt, "NORMALIZE", tc.outputs["Generated"])
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
     nt.links.new(direction, sep.inputs[0])
     h = sep.outputs["Z"]
-    sky = env["sky"]
     up = _math(nt, "POWER", _math(nt, "MAXIMUM", h, 0.0), sky.get("exponent", 0.6))
     horizon = lin(sky["horizon"])
     anti = sky.get("bake_anti_sun")
@@ -813,8 +1108,6 @@ def setup_bake_world(env):
     # the sky used to light as strongly as the sun, which washed out every
     # shadow; bake it dimmer so the live sun reads about 3:1 over the sky
     bg.inputs["Strength"].default_value = env["sky_strength"] * env.get("bake_sky_scale", 0.55)
-    nt.links.new(bg.outputs[0], out.inputs["Surface"])
-    bpy.context.scene.world = world
     return world
 
 
@@ -853,11 +1146,13 @@ def lightmap_uvs(lit_objects, size, pack_margin_px=6):
                              correct_aspect=True, scale_to_bounds=False)
     # scale islands by their texel weight before the final pack so big, dull
     # surfaces (cliffs, ramp undersides) get fewer texels than walkable tops
+    islands = 0
     for ob in lit_objects:
         bm = bmesh.from_edit_mesh(ob.data)
         uv = bm.loops.layers.uv["Lightmap"]
         wl = bm.faces.layers.float.get("lm_weight")
         for island in bmesh_utils.bmesh_linked_uv_islands(bm, uv):
+            islands += 1
             area = sum(f.calc_area() for f in island)
             w = sum(f[wl] * f.calc_area() for f in island) / max(area, 1e-9)
             s = math.sqrt(max(w, 1e-4))
@@ -890,7 +1185,7 @@ def lightmap_uvs(lit_objects, size, pack_margin_px=6):
             texels_per_m = math.sqrt(a * size * size / p.area)
             dens.setdefault(round(wl[p.index].value, 2), []).append(texels_per_m)
     report = {k: round(float(np.median(v)), 1) for k, v in sorted(dens.items())}
-    print(f"[maps] lightmap uvs in {time.time() - t:.1f}s, texels per metre by weight: {report}")
+    print(f"[maps] lightmap uvs in {time.time() - t:.1f}s, {islands} islands, texels per metre by weight: {report}")
     budget = {}
     for ob in lit_objects:
         me = ob.data
@@ -991,33 +1286,22 @@ def _bake_into(img, kind, pass_filter=None):
     return px.reshape(size, size, 4)
 
 
-def _clean(rgb, mask, folder, denoise=True):
+def _clean(rgb, mask, folder):
     """dilate, denoise and dilate again, like every lightmap channel needs"""
     filled, _ = _dilate(rgb, mask, 6)
-    if denoise:
-        t = time.time()
-        filled = _denoise(filled, folder)
-        print(f"[maps] denoised in {time.time() - t:.1f}s")
+    t = time.time()
+    filled = _denoise(filled, folder)
+    print(f"[maps] denoised in {time.time() - t:.1f}s")
     out = np.maximum(filled, 0.0)
     out[~mask] = 0.0
     final, _ = _dilate(out, mask, 10)
     return final
 
 
-def bake_lightmap(lit_objects, size, samples, folder, split=True):
-    """cycles bakes into one atlas, all without albedo.
-
-    split (default): the shipped lightmap holds indirect light (sky, emissive
-    surfaces and every bounce, sun included) in rgb and the sun's visibility in
-    alpha, so the game can add the sun live with normal maps and specular. it
-    is the full bake minus a sun only direct bake; the visibility is a shadow
-    bake with the sky and emission switched off. a plain full bake is still
-    written for the preview renders.
-
-    returns (shipped png, scale, full png, full scale) where linear light =
-    srgb_decode(rgb) * scale."""
+def _bake_light(lit_objects, size, split=True):
+    """raw light of the objects over their Lightmap uvs, without albedo: (everything,
+    everything but direct sun, sun visibility, baked texels)"""
     scene = bpy.context.scene
-    scene.cycles.samples = samples
     img = bpy.data.images.new("lightmap_raw", size, size, float_buffer=True, alpha=True)
     touched = []
     for ob in lit_objects:
@@ -1070,18 +1354,37 @@ def bake_lightmap(lit_objects, size, samples, folder, split=True):
                 nt.nodes.remove(n)
     mask = full[..., 3] > 0.5
     rgb_full = np.maximum(full[..., :3], 0.0)
+    if not split:
+        return rgb_full, None, None, mask
+    indirect = np.maximum(rgb_full - np.maximum(sun_direct[..., :3], 0.0), 0.0)
+    return rgb_full, indirect, np.clip(visibility[..., 0], 0.0, 1.0), mask
+
+
+def bake_lightmap(lit_objects, size, samples, folder, split=True, vertex_objects=()):
+    """cycles bakes into one atlas, all without albedo.
+
+    split (default): the shipped lightmap holds indirect light (sky, emissive
+    surfaces and every bounce, sun included) in rgb and the sun's visibility in
+    alpha, so the game can add the sun live with normal maps and specular. it
+    is the full bake minus a sun only direct bake; the visibility is a shadow
+    bake with the sky and emission switched off. a plain full bake is still
+    written for the preview renders. `vertex_objects` get the same light per vertex.
+
+    returns (shipped png, scale, full png, full scale) where linear light =
+    srgb_decode(rgb) * scale."""
+    bpy.context.scene.cycles.samples = samples
+    rgb_full, indirect, visibility, mask = _bake_light(lit_objects, size, split)
     np.save(os.path.join(folder, "lightmap_raw.npy"), rgb_full.astype(np.float16))
     np.save(os.path.join(folder, "lightmap_mask.npy"), mask)
     final_full = _clean(rgb_full, mask, folder)
     full_png, full_scale = encode_lightmap(final_full, mask, folder, name="lightmap_full")
     if not split:
         return full_png, full_scale, full_png, full_scale
-    indirect = np.maximum(rgb_full - np.maximum(sun_direct[..., :3], 0.0), 0.0)
     final_indirect = _clean(indirect, mask, folder)
-    vis = np.clip(visibility[..., :1], 0.0, 1.0).repeat(3, axis=2)
-    # the shadow bake is clean enough to skip the denoiser, it only needs dilating
-    final_vis = _clean(vis, mask, folder, denoise=False)[..., 0]
+    final_vis = _clean(visibility[..., None].repeat(3, axis=2), mask, folder)[..., 0]
     png, scale = encode_lightmap(final_indirect, mask, folder, alpha=final_vis)
+    if vertex_objects:
+        bake_vertex_light(vertex_objects, scale)
     return png, scale, full_png, full_scale
 
 
@@ -1109,6 +1412,89 @@ def encode_lightmap(rgb, mask, folder, scale=None, alpha=None, name="lightmap"):
     out.save()
     print(f"[maps] {name} encoded with scale {scale} (median lit {float(np.median(lit)):.3f})")
     return path, scale
+
+
+def _vertex_light_uvs(objects):
+    """scratch uvs for the per vertex bake: every face gets its own 2x2 texels, one for each
+    corner, sampled a quarter of the way in so a corner that touches a wall isn't black. a
+    ring of free texels keeps the faces apart: blender bakes one texel past every edge, even
+    without a margin, and would paint the dark of a hidden face into its neighbour"""
+    faces = sum(len(ob.data.polygons) for ob in objects)
+    size = max(64, math.ceil(math.sqrt(faces)) * 4)
+    per_row = size // 4
+    # shifted a little so the diagonal of a quad doesn't run through its texel centres
+    quad = np.array([(-0.07, 0.0), (1.93, 0.0), (1.93, 2.0), (-0.07, 2.0)])
+    tri = np.array([(0.0, 0.0), (2.9, 0.0), (0.0, 2.9)])
+    quad_texel = np.array([(0, 0), (1, 0), (1, 1), (0, 1)])
+    tri_texel = np.array([(0, 0), (1, 0), (0, 1)])
+    first = 0
+    texels = []
+    for ob in objects:
+        me = ob.data
+        total = np.empty(len(me.polygons), np.int32)
+        me.polygons.foreach_get("loop_total", total)
+        face = np.repeat(np.arange(len(total)), total)
+        corner = np.arange(len(face)) - np.repeat(np.cumsum(total) - total, total)
+        is_quad = (total == 4)[face][:, None]
+        block = np.stack([(first + face) % per_row, (first + face) // per_row], axis=1) * 4 + 1
+        tri_corner = np.minimum(corner, 2)
+        texels.append(block + np.where(is_quad, quad_texel[corner], tri_texel[tri_corner]))
+        uv = (block + np.where(is_quad, quad[corner], tri[tri_corner])) / size
+        me.uv_layers["Lightmap"].data.foreach_set("uv", uv.astype(np.float32).ravel())
+        first += len(total)
+    return size, texels
+
+
+def _write_vertex_light(ob, rgb, visibility, smooth):
+    """color_0: square root of the indirect light over the lightmap's scale, the sun's
+    visibility in alpha. an 8 bit square root holds shade far better than linear"""
+    me = ob.data
+    value = np.concatenate([rgb, visibility[:, None]], axis=1)
+    if smooth:
+        vert = np.empty(len(me.loops), np.int32)
+        me.loops.foreach_get("vertex_index", vert)
+        total = np.zeros((len(me.vertices), 4))
+        np.add.at(total, vert, value)
+        value = (total / np.maximum(np.bincount(vert, minlength=len(me.vertices)), 1)[:, None])[vert]
+    value[:, :3] = np.sqrt(value[:, :3])
+    attr = me.color_attributes.new("Light", "FLOAT_COLOR", "CORNER")
+    attr.data.foreach_set("color", np.clip(value, 0.0, 1.0).astype(np.float32).ravel())
+    me.color_attributes.active_color = attr
+    me.uv_layers.remove(me.uv_layers["Lightmap"])
+
+
+def bake_vertex_light(objects, scale):
+    """bakes the parts too small for the atlas, see MapBuilder.build_objects.
+
+    a corner with no light at all sits inside another block. it takes the light of the open
+    corners of its face, so trim that runs into a wall doesn't fade to black on the way, and
+    a face that is buried whole takes its object's median: a centimetre under the surface it
+    can still flicker through at a distance, which shows as black bars"""
+    size, texels = _vertex_light_uvs(objects)
+    full, indirect, visibility, mask = _bake_light(objects, size)
+    light = np.concatenate([indirect, visibility[..., None]], axis=2)
+    open_air = mask & (full.max(axis=2) > 0.004)
+    buried = 0
+    for ob, at in zip(objects, texels):
+        x, y = at[:, 0], at[:, 1]
+        value, is_open = light[y, x], open_air[y, x]
+        buried += int((~is_open).sum())
+        bx, by = (x - 1) // 2 * 2 + 1, (y - 1) // 2 * 2 + 1
+        cells = [(by + j, bx + i) for j in (0, 1) for i in (0, 1)]
+        weight = np.stack([open_air[c] for c in cells], axis=1).astype(np.float32)
+        count = weight.sum(axis=1, keepdims=True)
+        face = (np.stack([light[c] for c in cells], axis=1) * weight[..., None]).sum(axis=1) / np.maximum(count, 1)
+        if is_open.any():
+            face = np.where(count > 0, face, np.median(value[is_open], axis=0))
+        value = np.where(is_open[:, None], value, face)
+        _write_vertex_light(ob, np.clip(value[:, :3] / scale, 0.0, 1.0), value[:, 3], MATS[ob.data.materials[0].name].smooth)
+    print(f"[maps] vertex light: {len(objects)} objects, {size}x{size} scratch, {buried} corners buried")
+
+
+def flat_vertex_light(objects, value=0.55):
+    for ob in objects:
+        n = len(ob.data.loops)
+        _write_vertex_light(ob, np.full((n, 3), value), np.ones(n), False)
 
 
 def flat_lightmap(folder, size=64, value=0.55, scale=1.0):
@@ -1141,6 +1527,7 @@ def export_glb(path, objects, materials=True, normals=True, texcoords=True):
         export_tangents=False,
         export_materials="EXPORT" if materials else "NONE",
         export_attributes=False,
+        export_vertex_color="ACTIVE",
         export_extras=False,
         export_cameras=False,
         export_lights=False,
@@ -1330,6 +1717,10 @@ def environment_meta(env, map_id, lightmap_scale, has_lightmap=True):
         "fog": {"color": env["fog"]["color"], "near": env["fog"]["near"], "far": env["fog"]["far"]},
         "exposure": env.get("exposure", 1.0),
     }
+    if "panorama" in sky:
+        out["sky"]["panorama"] = sky["panorama"]
+    if "haze" in env:
+        out["haze"] = env["haze"]
     if has_lightmap:
         out["lightmaps"] = [{"path": f"/maps/{map_id}/lightmap.ktx2"}]
         out["lightMapIntensity"] = round(math.pi * lightmap_scale, 4)
@@ -1349,23 +1740,63 @@ def environment_meta(env, map_id, lightmap_scale, has_lightmap=True):
 # the whole pipeline after geometry is built
 
 
-def finish_map(builder, env, meta, views, opts, layout=None):
+def finish_map(builder, env, meta, views, opts, layout=None, terrain=None, props=None, probes=None, weather=False):
+    """`terrain` (terrainlib.Terrain, built), `props` (proplib.Props), `probes` (grids of probelib)
+    and `weather` (weatherlib) are extra layers, each with its own file next to scene.glb"""
+    # both use this module
+    import probelib
+    import weatherlib
+
     map_id = builder.map_id
     folder = tmp_dir(map_id)
-    render, lit, col = builder.build_objects()
+    eyes = None
+    if probes is not None:
+        points = np.concatenate([probelib.grid_points(v) for v in probes])
+        eyes = [Vector(p) for p in points[:: max(1, len(points) // 160)]]
+    render, lit, col = builder.build_objects(terrain.objects if terrain is not None else (), eyes)
     add_sun(env)
     setup_bake_world(env)
-    setup_cycles(opts["samples"])
+    scene = setup_cycles(opts["samples"])
+    if props is not None:
+        # a ray passes the empty parts of many leaf cards
+        scene.cycles.transparent_max_bounces = 12
+    builder.stats["texels_per_metre"] = lightmap_uvs(lit, opts["lightmap"])
     if opts["bake"]:
-        builder.stats["texels_per_metre"] = lightmap_uvs(lit, opts["lightmap"])
-        lm_png, scale, full_png, full_scale = bake_lightmap(lit, opts["lightmap"], opts["samples"], folder)
+        lm_png, scale, full_png, full_scale = bake_lightmap(
+            lit, opts["lightmap"], opts["samples"], folder, vertex_objects=builder.vertex_objects)
     else:
-        lightmap_uvs(lit, 256)
         lm_png, scale, full_png, full_scale = flat_lightmap(folder)
+        flat_vertex_light(builder.vertex_objects)
+    environment = environment_meta(env, map_id, scale)
+    if weather:
+        if opts["bake"]:
+            # wear is soft, half the light's resolution carries it
+            weatherlib.bake(lit, opts["lightmap"] // 2, 24, folder)
+        else:
+            weatherlib.flat(folder)
+        # see package_map.ts for the format
+        environment["lightmaps"] = [{"path": f"/maps/{map_id}/lightmap.webp", "weather": f"/maps/{map_id}/weather.webp"}]
+    if terrain is not None:
+        light = terrain.bake(4096, 48, folder) if opts["bake"] else terrain.flat(env, folder)
+        environment["terrain"] = {
+            "map": f"/maps/{map_id}/terrain.ktx2",
+            "hue": f"/maps/{map_id}/terrain_hue.webp",
+            "detail": f"/maps/{map_id}/terrain_detail.webp",
+            "scale": light,
+        }
+        terrain.strip()
+        render = render + terrain.objects
+    if probes is not None:
+        if opts["bake"]:
+            builder.stats["probes"] = probelib.write_probes(os.path.join(folder, "probes.bin"), probes, 64)
+        environment["probes"] = f"/maps/{map_id}/probes.bin"
+    if props is not None:
+        builder.stats["props"] = props.write(os.path.join(folder, "props.json"), scale, 64 if opts["bake"] else None)
+    link_normal_maps()
     export_glb(os.path.join(folder, "scene.glb"), render)
     export_glb(os.path.join(folder, "collision.glb"), [col], materials=False, normals=False, texcoords=False)
     meta = dict(meta)
-    meta["environment"] = environment_meta(env, map_id, scale)
+    meta["environment"] = environment
     write_json(os.path.join(folder, "meta.json"), meta)
     stats = dict(builder.stats)
     stats["lightmap_scale"] = scale
@@ -1382,6 +1813,7 @@ def finish_map(builder, env, meta, views, opts, layout=None):
             render_view(os.path.join(folder, f"{name}.png"), view["location"], view["target"],
                         lens=view.get("lens", 24.0), resolution=res, samples=opts["preview_samples"])
     if opts["package"]:
+        cmd = [shutil.which("npx"), "tsx", os.path.join("tools", "blender", "maps", "package_map.ts"), map_id]
         # npx is npx.cmd on windows, which only runs by its full path
         npx = shutil.which("npx")
         if npx is None:

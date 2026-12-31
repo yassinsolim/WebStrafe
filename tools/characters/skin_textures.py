@@ -1,93 +1,119 @@
-"""texture atlases for the whole-body skins (system python 3 with pillow + numpy).
+"""texture atlases for the operators (system python 3 with pillow + numpy).
 
-  python3 tools/characters/skin_textures.py <skin id> [--stats]
+  python tools/characters/skin_textures.py <skin id>
 
-reads the atlas plan build_skins.py wrote (.blender-tmp/characters/skins/<id>_atlas.json)
-and the source glb's textures, and fills every material's cell:
+reads the atlas plan and the ambient occlusion build_skins.py wrote
+(.blender-tmp/characters/skins/<id>_atlas.json, <id>_ao.png) and the Rocketbox
+source textures, dyes the uniform and writes to public/characters/skins:
 
-  <id>_color.png   srgb albedo (texture x base colour factor)
-  <id>_normal.png  tangent space normals
-  <id>_data.png    r glow (emission strength), g roughness, b metalness (three's channels)
-  <id>_mask.png    r primary paint, g secondary paint, b accent paint
+  <id>_color.webp   srgb albedo, ao multiplied in
+  <id>_normal.webp  tangent space normals (opengl, like gltf)
+  <id>_data.webp    r glow (none here), g roughness, b metalness (three's channels)
+  <id>_mask.webp    r primary paint, g secondary paint, b accent paint
 
-the paint masks pick the skin's colour zones (PAINT below): the main plates,
-the second colour and the small coloured details, so a player's colours land
-there while lights, decals and the rest keep the artist's colours. each zone's
-mean colour and luminance go to <id>_paint.json (catalog.ts SKIN_INFO).
---stats prints the main albedo clusters to choose the zones.
+the sources are a camouflage uniform and an all black police suit. each part
+of the uv sheet (ZONES) gets a new base colour; only the source's local shading
+(folds, stitching, webbing) is kept, so the camo print fades to a faint tone.
+skin, eyes and hair keep the artist's colours. each paint zone's mean colour
+and luminance are printed and go to catalog.ts SKIN_INFO.
 """
 
-import io
 import json
 import os
-import struct
 import sys
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 TMP = os.path.join(ROOT, ".blender-tmp", "characters", "skins")
-SRC = os.path.join(os.path.expanduser(os.environ.get("WEBSTRAFE_ASSETS", "~/Assets/webstrafe")), "sketchfab")
+DEST = os.path.join(ROOT, "public", "characters", "skins")
+SRC = os.path.join(os.path.expanduser(os.environ.get("WEBSTRAFE_ASSETS", "~/Assets/webstrafe")), "rocketbox")
 
-# per skin: materials that glow whole, and the paint zones. a zone takes the
-# pixels of its materials inside a lightness band (cie L) that are either
-# near grey (chroma under `grey`) or near a hue (`ab` with `reach`), soft edged
-ARMOR = ["head", "torss", "material_6", "material_4", "material", "material_7"]
-PAINT = {
-    "ronin": {
-        "glow": [],
-        "zones": [
-            # gunmetal plates
-            {"channel": 0, "materials": ARMOR, "L": (22, 101), "grey": 9},
-            # the near black undersuit and joints
-            {"channel": 1, "materials": ARMOR, "L": (-1, 22), "grey": 9},
-            # ochre straps, olive cloth and the red markings
-            {"channel": 2, "materials": ARMOR, "L": (-1, 101), "chroma": 12},
-        ],
+UNIT = 784.0  # zone rectangles are (x0, y0, x1, y1) on a 784 square sheet, origin top left
+
+# dyes: base colour, roughness, metalness, paint channel (0 primary, 1 secondary, 2 accent)
+DYES = {
+    "warden": {
+        "uniform": ("#333d4d", 0.93, 0.0, 0),
+        "rig": ("#2c323a", 0.88, 0.0, 1),
+        "shell": ("#3d4650", 0.72, 0.0, 2),
+        "gear": ("#23262a", 0.8, 0.0, None),
+        "gloves": ("#25282c", 0.84, 0.0, None),
+        "boots": ("#242321", 0.74, 0.0, None),
+        "rubber": ("#1b1c1e", 0.68, 0.0, None),
+        "metal": ("#2e3033", 0.48, 0.55, None),
+        "lens": ("#0b0d10", 0.14, 0.0, None),
     },
-    "sentinel": {
-        "glow": ["Glow"],
-        # the source leans on KHR_materials_specular to keep its shell from going
-        # chrome; without it, less metal gives the same white plastic and rubber gloves
-        "metal": {"Secondary": 0.3, "Head": 0.35, "Body": 0.6},
-        # rubbery gloves: the grunge in their normals caught the sky in blotches up close
-        "rough": {"Head": 1.4},
-        # and that grunge is far deeper than the other materials' (mean tilt 0.5 vs 0.2),
-        # it read as camo on the first-person gloves
-        "normal": {"Head": 0.35, "Body": 0.45},
-        "zones": [
-            # white plates
-            {"channel": 0, "materials": ["Secondary", "Body"], "L": (44, 101), "grey": 8},
-            # the teal helmet and gloves
-            {"channel": 1, "materials": ["Head"], "L": (-1, 101), "ab": (-22, -16), "reach": 18},
-            # the dark undersuit (its orange piping and the shell's stripes keep their colours)
-            {"channel": 2, "materials": ["Body", "Secondary"], "L": (-1, 40), "grey": 14},
-        ],
+    "drifter": {
+        "uniform": ("#565539", 0.94, 0.0, 0),
+        "rig": ("#776548", 0.9, 0.0, 1),
+        "pants": ("#43413d", 0.94, 0.0, 2),
+        "knit": ("#302e2c", 0.96, 0.0, None),
+        "gear": ("#2a2926", 0.8, 0.0, None),
+        "gloves": ("#262523", 0.82, 0.0, None),
+        "boots": ("#4d3c2b", 0.78, 0.0, None),
+        "metal": ("#26282a", 0.42, 0.6, None),
     },
 }
 
-
-def read_glb(path):
-    data = open(path, "rb").read()
-    n = struct.unpack("<I", data[12:16])[0]
-    gltf = json.loads(data[20:20 + n])
-    rest = data[20 + n:]
-    bn = struct.unpack("<I", rest[0:4])[0]
-    binary = rest[8:8 + bn]
-    return gltf, binary
-
-
-def load_image(gltf, binary, tex_index):
-    tex = gltf["textures"][tex_index]
-    src = tex.get("source")
-    if src is None:
-        for ext in tex.get("extensions", {}).values():
-            src = ext.get("source", src)
-    img = gltf["images"][src]
-    view = gltf["bufferViews"][img["bufferView"]]
-    start = view.get("byteOffset", 0)
-    return Image.open(io.BytesIO(binary[start:start + view["byteLength"]]))
+# per material: the sheet's default dye, then rectangles that override it, later ones on top.
+# `skin` finds bare skin by hue inside its rectangles, `flat` irons out printed or
+# embroidered badges, `shade` is how much of the source's shading survives
+ZONES = {
+    "sm005_body": {
+        "default": "uniform",
+        "shade": 0.42,
+        "zones": [
+            ("gear", [(0, 170, 140, 222), (138, 158, 200, 238)]),
+            ("rig", [(318, 88, 468, 400), (245, 395, 540, 566), (0, 0, 30, 80), (755, 0, 784, 80), (475, 115, 545, 190),
+                     (185, 380, 235, 420), (545, 380, 605, 420), (235, 570, 265, 670), (515, 570, 545, 670)]),
+            ("gear", [(545, 0, 570, 320), (525, 0, 545, 145), (0, 345, 45, 420)]),
+            ("boots", [(45, 343, 185, 387), (605, 343, 760, 387), (165, 670, 320, 784), (470, 670, 625, 784)]),
+            ("rubber", [(195, 560, 235, 670), (545, 560, 590, 670)]),
+            ("gloves", [(0, 675, 165, 784), (620, 675, 784, 784)]),
+        ],
+        "flat": [(115, 415, 158, 490), (628, 415, 680, 490), (480, 480, 512, 540)],
+    },
+    "sm005_equipment": {"default": "rig", "shade": 0.42, "zones": [("metal", [(535, 640, 640, 784)])]},
+    "sm005_head": {"default": None},
+    "m158_helmet": {
+        "default": "shell",
+        "shade": 0.7,
+        "zones": [
+            ("rubber", [(0, 0, 784, 180)]),
+            ("gear", [(0, 180, 784, 446), (330, 446, 455, 528), (0, 446, 75, 465)]),
+        ],
+    },
+    "m158_opacity": {"default": "lens", "shade": 0.0, "zones": []},
+    "m158_body": {
+        "default": "rig",
+        "shade": 0.8,
+        "zones": [
+            ("pants", [(0, 0, 215, 320), (535, 0, 784, 340)]),
+            ("gear", [(540, 100, 784, 175), (240, 495, 540, 580), (215, 0, 285, 400)]),
+            ("uniform", [(0, 340, 225, 650), (555, 340, 784, 650), (285, 0, 500, 30), (400, 680, 485, 784)]),
+            ("boots", [(245, 580, 375, 635), (405, 580, 535, 635), (165, 675, 305, 784), (480, 675, 620, 784)]),
+            ("gear", [(190, 575, 235, 670), (545, 575, 590, 670)]),
+            ("gloves", [(0, 650, 165, 784), (620, 650, 784, 784)]),
+        ],
+        "flat": [(313, 335, 372, 365), (343, 203, 437, 243)],
+        "skin": [(0, 650, 190, 784), (595, 650, 784, 784)],
+    },
+    "m158_head": {
+        "default": "knit",
+        "shade": 0.7,
+        "zones": [],
+        "skin": [(280, 55, 502, 158)],
+        "keep": [(325, 0, 460, 95)],
+    },
+    "m158_equipment": {
+        "default": "gear",
+        "shade": 0.8,
+        "zones": [("rig", [(275, 0, 452, 236), (210, 140, 275, 246), (0, 246, 545, 470)])],
+    },
+    "m158_pistol": {"default": "metal", "shade": 0.7, "zones": []},
+}
 
 
 def to_linear(c):
@@ -100,169 +126,158 @@ def to_srgb(c):
     return np.where(c <= 0.0031308, c * 12.92, 1.055 * np.power(c, 1 / 2.4) - 0.055)
 
 
-def lab(srgb):
-    """srgb (0..1) -> cie lab, d65"""
-    rgb = to_linear(srgb)
-    M = np.array([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]], dtype=np.float32)
-    xyz = rgb @ M.T / np.array([0.95047, 1.0, 1.08883], dtype=np.float32)
-    f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16 / 116)
-    return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], axis=-1)
+def hex_linear(h):
+    return to_linear(np.array([int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)], np.float32))
 
 
-def material_maps(gltf, binary, mat, size):
-    """albedo (srgb rgb), normal (rgb), rough, metal, glow at size x size, all float 0..1"""
-    pbr = mat.get("pbrMetallicRoughness", {})
-
-    def tex(info, mode):
-        if not info:
-            return None
-        im = load_image(gltf, binary, info["index"]).convert(mode)
-        return np.asarray(im.resize((size, size), Image.LANCZOS), dtype=np.float32) / 255.0
-
-    base = tex(pbr.get("baseColorTexture"), "RGB")
-    factor = np.array(pbr.get("baseColorFactor", [1, 1, 1, 1])[:3], dtype=np.float32)
-    if base is None:
-        albedo = np.broadcast_to(to_srgb(factor), (size, size, 3)).copy()
-    else:
-        albedo = to_srgb(to_linear(base) * factor)
-    mr = tex(pbr.get("metallicRoughnessTexture"), "RGB")
-    rf = pbr.get("roughnessFactor", 1.0)
-    mf = pbr.get("metallicFactor", 1.0)
-    rough = (mr[..., 1] if mr is not None else np.ones((size, size), np.float32)) * rf
-    metal = (mr[..., 2] if mr is not None else np.ones((size, size), np.float32)) * mf
-    normal = tex(mat.get("normalTexture"), "RGB")
-    if normal is None:
-        normal = np.broadcast_to(np.array([0.5, 0.5, 1.0], np.float32), (size, size, 3)).copy()
-    em = tex(mat.get("emissiveTexture"), "RGB")
-    ef = np.array(mat.get("emissiveFactor", [0, 0, 0]), dtype=np.float32)
-    if em is None:
-        emission = np.broadcast_to(ef, (size, size, 3)).copy()
-    else:
-        emission = to_linear(em) * ef
-    return albedo, normal, rough, metal, emission
+def luma(rgb):
+    return rgb @ np.array([0.2126, 0.7152, 0.0722], np.float32)
 
 
-def place(atlas, img, x, y, size, pad):
-    """img (inner size) into the cell with its border pixels repeated into the padding"""
-    padded = np.pad(img, [(pad, pad), (pad, pad)] + [(0, 0)] * (img.ndim - 2), mode="edge")
-    atlas[y:y + size, x:x + size] = padded
+def load(avatar, material, kind, size):
+    folder = os.path.join(SRC, avatar)
+    name = next(f for f in sorted(os.listdir(folder)) if f.startswith(f"{material}_{kind}") and f.endswith(".tga"))
+    img = Image.open(os.path.join(folder, name)).convert("RGB").resize((size, size), Image.LANCZOS)
+    return np.asarray(img, dtype=np.float32) / 255
 
 
-def build(skin_id, stats=False):
-    plan = json.load(open(os.path.join(TMP, f"{skin_id}_atlas.json")))
-    gltf, binary = read_glb(os.path.join(SRC, plan["source"]))
-    mats = {m.get("name"): m for m in gltf["materials"]}
-    N = plan["size"]
-    color = np.zeros((N, N, 3), np.float32)
-    normal = np.zeros((N, N, 3), np.float32)
-    normal[...] = (0.5, 0.5, 1.0)
-    data = np.zeros((N, N, 3), np.float32)
-    used = np.zeros((N, N), bool)
-    owner = np.full((N, N), "", dtype=object)
-    glow_rgb = np.zeros(3)
-    glow_w = 0.0
-    cfg = PAINT.get(skin_id, {"glow": [], "zones": []})
+def rect_mask(rects, size, feather=1.5):
+    img = Image.new("L", (size, size), 0)
+    draw = ImageDraw.Draw(img)
+    k = size / UNIT
+    for x0, y0, x1, y1 in rects:
+        draw.rectangle((round(x0 * k), round(y0 * k), round(x1 * k) - 1, round(y1 * k) - 1), fill=255)
+    if feather:
+        img = img.filter(ImageFilter.GaussianBlur(feather))
+    return np.asarray(img, dtype=np.float32) / 255
+
+
+def blur(a, radius):
+    """gaussian blur of a float image, edges clamped"""
+    r = int(radius * 2.5)
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / radius) ** 2)
+    k /= k.sum()
+    pad = np.pad(a, r, mode="edge")
+    pad = np.apply_along_axis(lambda row: np.convolve(row, k, "valid"), 1, pad)
+    return np.apply_along_axis(lambda col: np.convolve(col, k, "valid"), 0, pad).astype(np.float32)
+
+
+def skin_mask(lin, where):
+    """bare skin: clearly redder than the black cloth around it"""
+    lum = luma(lin)
+    red = (lin[..., 0] - lin[..., 2]) / np.maximum(lum, 1e-3)
+    m = np.clip((red - 0.45) / 0.3, 0, 1) * np.clip((lum - 0.012) / 0.02, 0, 1) * where
+    img = Image.fromarray((m * 255).astype(np.uint8)).filter(ImageFilter.MedianFilter(5)).filter(ImageFilter.GaussianBlur(1))
+    return np.asarray(img, dtype=np.float32) / 255
+
+
+def paint_material(skin_id, avatar, material, size):
+    """albedo (linear), normal, roughness, metalness and paint mask of one cell"""
+    cfg = ZONES[material]
+    src = to_linear(load(avatar, material, "color", size))
+    nrm = load(avatar, material, "normal", size)
+    spec = luma(load(avatar, material, "specular", size))
+    mask = np.zeros((size, size, 3), np.float32)
+    if cfg["default"] is None:
+        # a face: matte skin with the specular map's sheen on the lips, eyes and brow
+        rough = np.clip(0.66 - 0.35 * spec, 0.35, 0.8)
+        return src, nrm, rough, np.zeros((size, size), np.float32), mask
+
+    dyes = DYES[skin_id]
+    lum = luma(src)
+    # the local mean takes out the camo's blotches and the suit's near black base at once
+    mean = np.maximum(blur(lum, size * 0.02), 1e-4)
+    detail = np.clip((lum + 2e-3) / (mean + 2e-3), 0.25, 2.2)
+    shade = np.clip(detail ** cfg["shade"], 0.55, 1.35)
+    flat = rect_mask(cfg["flat"], size, 3) if cfg.get("flat") else np.zeros((size, size), np.float32)
+    shade = shade * (1 - flat) + flat
+    nrm = nrm * (1 - flat[..., None]) + np.array([0.5, 0.5, 1.0], np.float32) * flat[..., None]
+
+    albedo = np.zeros_like(src)
+    rough = np.zeros((size, size), np.float32)
+    metal = np.zeros((size, size), np.float32)
+
+    def lay(dye, m):
+        nonlocal albedo, rough, metal, mask
+        colour, r, mt, channel = dyes[dye]
+        albedo = albedo * (1 - m[..., None]) + hex_linear(colour) * m[..., None]
+        rough = rough * (1 - m) + r * m
+        metal = metal * (1 - m) + mt * m
+        mask *= 1 - m[..., None]
+        if channel is not None:
+            mask[..., channel] += m
+
+    lay(cfg["default"], np.ones((size, size), np.float32))
+    for dye, rects in cfg["zones"]:
+        lay(dye, rect_mask(rects, size))
+    albedo *= shade[..., None]
+    rough = np.clip(rough - 0.12 * np.clip(spec - np.median(spec), 0, 1), 0.08, 1)
+
+    keep = np.zeros((size, size), np.float32)
+    if cfg.get("skin"):
+        keep = skin_mask(src, rect_mask(cfg["skin"], size, 0))
+    if cfg.get("keep"):
+        keep = np.maximum(keep, rect_mask(cfg["keep"], size, 0))
+    albedo = albedo * (1 - keep[..., None]) + src * keep[..., None]
+    rough = rough * (1 - keep) + np.clip(0.62 - 0.3 * spec, 0.35, 0.8) * keep
+    mask *= 1 - keep[..., None]
+    return albedo, nrm, rough, metal * (1 - keep), mask
+
+
+def place(atlas, tile, rect, pad):
+    """a cell's inner tile, its border smeared outwards so mip maps never bleed"""
+    x, y, size = rect
+    spread = ((pad, pad), (pad, pad)) + ((0, 0),) * (tile.ndim - 2)
+    atlas[y:y + size, x:x + size] = np.pad(tile, spread, mode="edge")
+
+
+def save(array, name, size, quality):
+    img = Image.fromarray((np.clip(array, 0, 1) * 255 + 0.5).astype(np.uint8))
+    if size != img.width:
+        img = img.resize((size, size), Image.LANCZOS)
+    img.save(os.path.join(DEST, name), "WEBP", quality=quality, method=6)
+
+
+def build(skin_id):
+    with open(os.path.join(TMP, f"{skin_id}_atlas.json")) as f:
+        plan = json.load(f)
+    n = plan["size"]
+    color = np.zeros((n, n, 3), np.float32)
+    normal = np.full((n, n, 3), (0.5, 0.5, 1.0), np.float32)
+    data = np.zeros((n, n, 3), np.float32)
+    data[..., 1] = 0.9
+    mask = np.zeros((n, n, 3), np.float32)
     for cell in plan["cells"]:
-        x, y, size = (int(v) for v in cell["rect"])
-        pad = int(cell["pad"])
-        inner = size - 2 * pad
-        mat = mats[cell["material"]]
-        albedo, nrm, rough, metal, emission = material_maps(gltf, binary, mat, inner)
-        metal = metal * cfg.get("metal", {}).get(cell["material"], 1.0)
-        rough = np.clip(rough * cfg.get("rough", {}).get(cell["material"], 1.0), 0, 1)
-        flatten = cfg.get("normal", {}).get(cell["material"], 1.0)
-        if flatten != 1.0:
-            xy = (nrm[..., :2] - 0.5) * 2.0 * flatten
-            z = np.sqrt(np.clip(1.0 - (xy ** 2).sum(axis=-1), 0, 1))
-            nrm = np.concatenate([xy * 0.5 + 0.5, (z * 0.5 + 0.5)[..., None]], axis=-1)
-        glow = emission.max(axis=-1)
-        if cell["material"] in cfg["glow"]:
-            glow = np.ones_like(glow)
-            emission = to_linear(albedo)
-        glow_rgb += (emission * glow[..., None]).reshape(-1, 3).sum(axis=0)
-        glow_w += float(glow.sum())
-        place(color, albedo, x, y, size, pad)
-        place(normal, nrm, x, y, size, pad)
-        place(data, np.stack([np.clip(glow, 0, 1), rough, metal], axis=-1), x, y, size, pad)
-        used[y:y + size, x:x + size] = True
-        owner[y:y + size, x:x + size] = cell["material"]
+        rect, pad = cell["rect"], cell["pad"]
+        albedo, nrm, rough, metal, zones = paint_material(skin_id, cell["avatar"], cell["material"], rect[2] - 2 * pad)
+        place(color, albedo, rect, pad)
+        place(normal, nrm, rect, pad)
+        place(data, np.stack([np.zeros_like(rough), rough, metal], axis=-1), rect, pad)
+        place(mask, zones, rect, pad)
 
-    if stats:
-        cluster_stats(color, used, data[..., 0])
+    ao = Image.open(os.path.join(TMP, f"{skin_id}_ao.png")).convert("L").resize((n, n), Image.BICUBIC)
+    ao = np.asarray(ao, dtype=np.float32) / 255
+    # texels no face covers stay black in the bake; they only feed the mip maps
+    ao = np.where(ao < 0.02, 1.0, ao)
+    color *= (0.3 + 0.7 * ao)[..., None]
 
-    mask = np.zeros((N, N, 3), np.float32)
-    L = lab(color)
-    chroma = np.hypot(L[..., 1], L[..., 2])
-
-    def soft(x, lo, hi, edge):
-        return np.clip((x - lo) / edge + 0.5, 0, 1) * np.clip((hi - x) / edge + 0.5, 0, 1)
-
-    for zone in cfg["zones"]:
-        w = soft(L[..., 0], zone["L"][0], zone["L"][1], 4.0)
-        if "grey" in zone:
-            w *= np.clip((zone["grey"] - chroma) / 4.0 + 0.5, 0, 1)
-        if "ab" in zone:
-            d = np.hypot(L[..., 1] - zone["ab"][0], L[..., 2] - zone["ab"][1])
-            w *= np.clip((zone["reach"] - d) / 6.0 + 0.5, 0, 1)
-        if "chroma" in zone:
-            w *= np.clip((chroma - zone["chroma"]) / 4.0 + 0.5, 0, 1)
-        w *= np.isin(owner, zone["materials"])
-        # lights keep their colour
-        w *= np.clip(1 - data[..., 0] * 4, 0, 1)
-        c = zone["channel"]
-        mask[..., c] = np.maximum(mask[..., c], w)
-    # paint never sums past one
-    total = mask.sum(axis=-1, keepdims=True)
-    mask = np.where(total > 1, mask / np.maximum(total, 1e-6), mask)
-    # soften the zone borders a touch so lower mips don't fringe
-    m8 = Image.fromarray((mask * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.0))
-
-    os.makedirs(TMP, exist_ok=True)
-    Image.fromarray((color * 255 + 0.5).astype(np.uint8)).save(os.path.join(TMP, f"{skin_id}_color.png"))
-    Image.fromarray((normal * 255 + 0.5).astype(np.uint8)).save(os.path.join(TMP, f"{skin_id}_normal.png"))
-    Image.fromarray((np.clip(data, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(TMP, f"{skin_id}_data.png"))
-    m8.save(os.path.join(TMP, f"{skin_id}_mask.png"))
-    glow_avg = to_srgb(glow_rgb / max(glow_w, 1e-6) / max((glow_rgb / max(glow_w, 1e-6)).max(), 1e-6))
-    info = {
-        "glow": "#" + "".join(f"{int(round(c * 255)):02x}" for c in glow_avg),
-        "zones": [],
-    }
-    lum = to_linear(color) @ np.array([0.2126, 0.7152, 0.0722], np.float32)
-    for zone in cfg["zones"]:
-        w = mask[..., zone["channel"]]
-        mean = float((lum * w).sum() / max(w.sum(), 1e-6))
-        mean_rgb = (to_linear(color) * w[..., None]).reshape(-1, 3).sum(axis=0) / max(w.sum(), 1e-6)
-        info["zones"].append({
-            "channel": zone["channel"],
-            "mean": "#" + "".join(f"{int(round(c * 255)):02x}" for c in to_srgb(mean_rgb)),
-            "luminance": round(mean, 5),
-            "share": round(float(w[used].mean()), 4),
-        })
-    json.dump(info, open(os.path.join(TMP, f"{skin_id}_paint.json"), "w"), indent=1)
+    info = {}
+    for i, zone in enumerate(("primary", "secondary", "accent")):
+        w = mask[..., i]
+        mean = (color * w[..., None]).sum(axis=(0, 1)) / max(float(w.sum()), 1e-6)
+        info[zone] = {
+            "native": "#" + "".join(f"{int(round(float(c) * 255)):02x}" for c in to_srgb(mean)),
+            "luminance": round(float(luma(mean)), 5),
+        }
+    os.makedirs(DEST, exist_ok=True)
+    save(to_srgb(color), f"{skin_id}_color.webp", n, 86)
+    save(normal, f"{skin_id}_normal.webp", n, 86)
+    # roughness, metalness and the masks are soft, half size is plenty
+    save(data, f"{skin_id}_data.webp", n // 2, 88)
+    save(mask, f"{skin_id}_mask.webp", n // 2, 88)
     print(f"[skin_textures] {skin_id}: {json.dumps(info)}")
 
 
-def cluster_stats(color, used, glow, k=8, iters=12):
-    rng = np.random.default_rng(1)
-    px = color[used & (glow < 0.2)]
-    sample = px[rng.choice(len(px), size=min(60000, len(px)), replace=False)]
-    L = lab(sample)
-    centers = L[rng.choice(len(L), size=k, replace=False)]
-    for _ in range(iters):
-        d = ((L[:, None, :] - centers[None]) ** 2).sum(-1)
-        lbl = d.argmin(1)
-        for i in range(k):
-            if (lbl == i).any():
-                centers[i] = L[lbl == i].mean(0)
-    order = np.argsort(-np.bincount(lbl, minlength=k))
-    for i in order:
-        share = (lbl == i).mean()
-        rgb = sample[lbl == i].mean(0)
-        hexc = "#" + "".join(f"{int(round(c * 255)):02x}" for c in rgb)
-        print(f"  cluster {hexc} share {share:.3f} lab {np.round(centers[i], 1).tolist()}")
-
-
 if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    for sid in args:
-        build(sid, stats="--stats" in sys.argv)
+    for sid in sys.argv[1:]:
+        build(sid)

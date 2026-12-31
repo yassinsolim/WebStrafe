@@ -59,6 +59,9 @@ server/index.ts
   producing the same `hit`/`death`/`health`/`respawn` broadcasts as human fire.
 - Bots take damage, die, and respawn through the arena like any player.
 - Simple fairness knobs: fire cadence, aim error, reaction delay.
+- Every bot carries the AWP (`BOT_WEAPON`) and other players see it in both hands.
+  `BOT_DAMAGE_SCALE` takes its damage down to 63 for the body and 95 for the head,
+  so one bot shot never kills.
 
 ## Current Combat Behavior (2026-10-09)
 

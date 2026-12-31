@@ -119,10 +119,10 @@ npm run build
 
 - All 20 selectable knives are original procedural models generated in code (`src/cosmetics/ProceduralKnife.ts`); no external assets
 
-- All maps (Prismline, Lumen, Cascade, Vanta, Emberdrift, Ochre Cut and the Movement Test Scene) are original, built by scripts in `tools/blender/maps/` and `tools/generate-sample-assets.ts` with procedural textures; see `docs/assets/maps.md`
-- Both player models (T and CT) are original low-poly models generated in code (`src/multiplayer/ProceduralPlayer.ts`); no external assets
+- All maps (Prismline, Lumen, Cascade, Vanta, Emberdrift, Ochre Cut and the Movement Test Scene) are original, built by scripts in `tools/blender/maps/` and `tools/generate-sample-assets.ts`. Cascade, Emberdrift and Ochre Cut use CC0 stone and sky photography from Poly Haven (listed in `CREDITS.md`), the rest have procedural textures; see `docs/assets/maps.md`
+- The two operators, Warden (CT) and Drifter (T), are built from the MIT licensed Microsoft Rocketbox avatars by `tools/characters/build-skins.sh`
 - The first-person cyborg arms, their plate kits, the wristwatch, Deagle and AWP are original models built by scripts in `tools/blender/arms/` and `tools/blender/weapons/`; every viewmodel animation is authored in code (`src/viewmodel/`). See `docs/assets/arms.md` and `docs/assets/weapons.md`
-- Deagle/AWP shots and reloads use the CC0 Freesound recordings documented in `public/audio/README.md`. Every other sound (footsteps, knife, bolt and slide, confirms, UI) is original procedural Web Audio synthesized at runtime. Valve/CS2 proprietary audio is not bundled.
+- Gunshots, reloads, bolt and slide, knives, footsteps, landings, wind and hit confirms are CC0 Freesound recordings, documented in `public/audio/README.md`. The katana, UI sounds and the fallbacks are original procedural Web Audio synthesized at runtime. Valve/CS2 proprietary audio is not bundled.
 - The full attribution list lives in `CREDITS.md` and the in-game Credits tab.
 
 ## Deployment

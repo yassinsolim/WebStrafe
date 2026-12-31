@@ -3,6 +3,7 @@ import { FINISH_INFO, isSkinId, SKIN_INFO, TEAM_GLOW_STRENGTH, TEAM_LIGHT, WORLD
 import type { CharacterLook } from './look';
 import type { SkinAsset } from './skins';
 import type { PlayerModel } from '../network/types';
+import { BounceUniforms, patchBounce } from '../render/bounceLight';
 
 /**
  * a whole-body skin's material: the artist's atlas (albedo, normals, glow /
@@ -24,14 +25,17 @@ export class SkinMaterial extends MeshStandardMaterial {
   /** roughness floor for non-metal texels, 0 keeps the art's gloss */
   private readonly matte = { value: 0 };
 
-  constructor() {
+  constructor(bounce = new BounceUniforms()) {
     super({ color: 0xffffff, roughness: 1, metalness: 1 });
     this.name = 'SkinMaterial';
-    this.onBeforeCompile = (shader) => this.patch(shader);
+    this.onBeforeCompile = (shader) => {
+      this.patch(shader);
+      patchBounce(shader, bounce);
+    };
   }
 
   override customProgramCacheKey(): string {
-    return `skin-v1${this.normalMap ? '-n' : ''}`;
+    return `skin-v2${this.normalMap ? '-n' : ''}`;
   }
 
   /** the skin's atlas; normals off for the low detail setting */

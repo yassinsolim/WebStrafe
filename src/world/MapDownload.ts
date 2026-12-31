@@ -7,12 +7,12 @@ export interface MapBytes {
   scene: ArrayBuffer;
   /** null when the map collides with its own scene */
   collision: ArrayBuffer | null;
-  /** by the path in meta.json; one that failed to download is missing */
-  lightmaps: ReadonlyMap<string, ArrayBuffer>;
+  /** lightmaps and sky by their path in meta.json; one that failed to download is missing */
+  textures: ReadonlyMap<string, ArrayBuffer>;
 }
 
-/** a map plays fine without its lightmaps, so they don't hold it up as long as the rest */
-const LIGHTMAP_ATTEMPTS = 2;
+/** a map plays fine without its lightmaps and sky, so they don't hold it up as long as the rest */
+const TEXTURE_ATTEMPTS = 2;
 
 /**
  * every file a manifest map needs, kept in memory: the menu starts it for the
@@ -25,7 +25,7 @@ export class MapDownload {
   failed = false;
   private readonly files = new Map<string, DownloadProgress>();
   private readonly aborter = new AbortController();
-  /** the meta lists the lightmaps, before it arrives the total isn't known */
+  /** the meta lists the textures, before it arrives the total isn't known */
   private listed = false;
 
   constructor(readonly entry: MapManifestEntry) {
@@ -54,13 +54,13 @@ export class MapDownload {
     const { scenePath, collisionPath, metaPath } = this.entry;
     const meta = this.fetch(metaPath).then((bytes) => JSON.parse(new TextDecoder().decode(bytes)) as MapMeta);
     try {
-      const [scene, collision, loadedMeta, lightmaps] = await Promise.all([
+      const [scene, collision, loadedMeta, textures] = await Promise.all([
         this.fetch(scenePath),
         collisionPath ? this.fetch(collisionPath) : null,
         meta,
-        meta.then((loaded) => this.fetchLightmaps(loaded)),
+        meta.then((loaded) => this.fetchTextures(loaded)),
       ]);
-      return { meta: loadedMeta, scene, collision, lightmaps };
+      return { meta: loadedMeta, scene, collision, textures };
     } catch (error) {
       // one missing file fails the map, the others have no use anymore
       this.failed = true;
@@ -69,17 +69,21 @@ export class MapDownload {
     }
   }
 
-  private async fetchLightmaps(meta: MapMeta): Promise<Map<string, ArrayBuffer>> {
+  private async fetchTextures(meta: MapMeta): Promise<Map<string, ArrayBuffer>> {
     const found = new Map<string, ArrayBuffer>();
-    const paths = new Set(resolveEnvironment(meta.environment).lightmaps.map((lightmap) => lightmap.path));
+    const { lightmaps, sky, terrain, probes } = resolveEnvironment(meta.environment);
+    const paths = new Set(lightmaps.flatMap(({ path, weather }) => (weather ? [path, weather] : [path])));
+    if (sky?.panorama) paths.add(sky.panorama.path);
+    if (terrain) paths.add(terrain.map).add(terrain.hue).add(terrain.detail);
+    if (probes) paths.add(probes);
     const downloads = [...paths].map(async (path) => {
       const url = resolveMapAssetPath(path, this.entry.metaPath);
       try {
-        found.set(path, await this.fetch(url, LIGHTMAP_ATTEMPTS));
+        found.set(path, await this.fetch(url, TEXTURE_ATTEMPTS));
       } catch (error) {
         this.files.delete(url);
         // eslint-disable-next-line no-console
-        if (!this.aborter.signal.aborted) console.warn(`[MapLoader] lightmap ${url} failed to download`, error);
+        if (!this.aborter.signal.aborted) console.warn(`[MapLoader] ${url} failed to download`, error);
       }
     });
     this.listed = true;

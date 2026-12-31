@@ -3,7 +3,8 @@
 // renders each map on the real gpu at 1920x1080 with ?shot=<id>&vm=0 (no gun,
 // no arms), hides every dom overlay, and writes public/maps/<id>/thumbnail.webp
 // (480x270, at most 60 KB). views live in VIEWS below so the shots are repeatable.
-// env: PLAYWRIGHT_MODULE, CHROME, QUALITY (default high), RAW_DIR to keep the full frames
+// env: PLAYWRIGHT_MODULE, CHROME, QUALITY (default high), RAW_DIR to keep the full frames,
+//      SOFTWARE=1 (headless swiftshader, the same picture without a gpu)
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -13,16 +14,15 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const sharp = createRequire(path.join(root, 'package.json'))('sharp');
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
 
-// the "thumb" cameras from each tools/blender/maps/build_<id>.py, as metres
-// relative to the spawn eye and heading: [right, up, forward]. ochre cut's is
-// absolute in three.js axes (blender x, z, -y).
+// cameras as metres relative to the spawn eye and heading: [right, up, forward],
+// or absolute in three.js axes (blender x, z, -y)
 export const VIEWS = {
   surf_prismline: { eye: [-58, 30.4, -32], target: [2, -19.6, 58] },
   surf_lumen: { eye: [-26, 14, -14], target: [4, -14, 60] },
-  surf_cascade: { eye: [-30, 24, -34], target: [2, -17.6, 60] },
+  surf_cascade: { absolute: true, eye: [-75, 85, 15], target: [-11, 45, -49] },
   surf_vanta: { eye: [-50, 30, -40], target: [2, -13.6, 38] },
-  bhop_emberdrift: { eye: [-22, 16, -26], target: [0, -8, 40] },
-  aim_ochrecut: { absolute: true, eye: [0, 26, 66], target: [0, 0, -4] },
+  bhop_emberdrift: { absolute: true, eye: [-50, 34, 60], target: [18.6, 9.8, -8.6] },
+  aim_ochrecut: { absolute: true, eye: [-20, 13, 52], target: [6, 3, -10] },
 };
 
 /** yaw/pitch (degrees) that point the game camera from eye at target */
@@ -40,9 +40,12 @@ if (!base) {
 }
 const ids = only.length ? only : Object.keys(VIEWS);
 const quality = process.env.QUALITY ?? 'high';
+const software = !!process.env.SOFTWARE;
+const gpuArgs = process.platform === 'darwin' ? ['--use-angle=metal', '--ignore-gpu-blocklist'] : ['--ignore-gpu-blocklist'];
 const browser = await chromium.launch({
-  headless: false,
+  headless: software,
   executablePath: process.env.CHROME || undefined,
+  args: software ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] : gpuArgs,
   args: [process.platform === 'darwin' ? '--use-angle=metal' : '--use-angle=default', '--ignore-gpu-blocklist'],
 });
 const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });

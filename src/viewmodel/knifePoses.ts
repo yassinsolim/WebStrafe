@@ -323,7 +323,8 @@ export const KNIFE_LEFT_FISTS: Readonly<Partial<Record<KnifeId, LeftHandKey>>> =
   huntsman: leftHandKey(v(-0.099, -0.16, -0.296), v(0.413, 0.83, -0.374), v(-0.104, 0.451, 0.886), v(-0.511, -0.678, -0.529)),
   skeleton: leftHandKey(v(-0.108, -0.169, -0.3), v(0.078, 0.873, -0.481), v(0.445, 0.401, 0.801), v(-0.571, -0.753, -0.327)),
   stiletto: leftHandKey(v(-0.11, -0.177, -0.321), v(0.624, 0.776, 0.088), v(0.151, -0.231, 0.961), v(-0.758, -0.63, 0.171)),
-  // the ring knives hold it open, both the same
-  karambit: leftHandKey(v(-0.13, -0.145, -0.327), v(0.467, 0.226, -0.855), v(0.057, 0.957, 0.284), v(0.259, -0.942, -0.212), 1),
-  talon: leftHandKey(v(-0.13, -0.145, -0.327), v(0.467, 0.226, -0.855), v(0.057, 0.957, 0.284), v(0.259, -0.942, -0.212), 1),
+  // the ring knives hold it open, both the same. the wrist comes in from below:
+  // from the side it puts the watch under the health panel
+  karambit: leftHandKey(v(-0.115, -0.14, -0.327), v(0.25, 0.4, -0.88), v(0, 0.91, 0.42), v(0.259, -0.942, -0.212), 1),
+  talon: leftHandKey(v(-0.115, -0.14, -0.327), v(0.25, 0.4, -0.88), v(0, 0.91, 0.42), v(0.259, -0.942, -0.212), 1),
 };

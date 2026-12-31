@@ -11,12 +11,12 @@ import {
   isBodyId,
   SKIN_INFO,
   SKINS,
-  SWATCHES,
   type ArmorSetId,
   type BodyId,
   type ClassItemId,
   type EmblemId,
   type FinishId,
+  type SkinId,
 } from './catalog';
 
 /**
@@ -51,31 +51,30 @@ export const MAX_LOOK_WIRE_LENGTH = 96;
 export const MAX_TAG_LENGTH = 8;
 
 const DEFAULT_LOOKS: Record<PlayerModel, CharacterLook> = {
-  // a skin per team in its artist's colours: the dark ronin for t, the white sentinel for ct.
-  // the kit pieces only show if a player switches to the kit
+  // an operator per team as painted. the kit pieces only show if a player switches to the kit
   terrorist: {
-    skin: 'ronin',
+    skin: 'drifter',
     helmet: 'edge',
     arms: 'edge',
     chest: 'edge',
     legs: 'edge',
     classItem: 'edge',
-    ...SKIN_INFO.ronin.paint,
+    ...SKIN_INFO.drifter.native,
     finish: 'satin',
-    emblem: 'chevron',
+    emblem: 'none',
     tag: '',
     watch: true,
   },
   counterterrorist: {
-    skin: 'sentinel',
+    skin: 'warden',
     helmet: 'edge',
     arms: 'edge',
     chest: 'edge',
     legs: 'edge',
     classItem: 'edge',
-    ...SKIN_INFO.sentinel.paint,
+    ...SKIN_INFO.warden.native,
     finish: 'satin',
-    emblem: 'chevron',
+    emblem: 'none',
     tag: '',
     watch: true,
   },
@@ -84,6 +83,15 @@ const DEFAULT_LOOKS: Record<PlayerModel, CharacterLook> = {
 /** the look anyone gets before customizing (and what bad data falls back to) */
 export function defaultLook(team: PlayerModel = 'terrorist'): CharacterLook {
   return { ...DEFAULT_LOOKS[team] };
+}
+
+/**
+ * the side a body is shown as: an operator's own, whatever side or knife the
+ * player picked. the kit serves both and follows the player's side, like its
+ * team lights. display only, the gameplay side comes from the loadout
+ */
+export function operatorTeam(body: BodyId, side: PlayerModel): PlayerModel {
+  return body === 'kit' ? side : SKIN_INFO[body].team;
 }
 
 const HEX = /^#[0-9a-f]{6}$/;
@@ -113,8 +121,8 @@ function isSet(value: unknown): value is ArmorSetId {
 export function sanitizeLook(input: unknown, fallback: CharacterLook = defaultLook()): CharacterLook {
   const src = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const skin = isBodyId(src.skin) ? src.skin : fallback.skin;
-  // a look saved before skins existed had its colours and finish picked for the kit;
-  // on a skin it starts from the skin's own paint instead
+  // colours and finish picked for a body we don't have (retired, or saved before skins
+  // existed) don't fit the one worn instead: it keeps its own paint
   const legacy = !isBodyId(src.skin) && skin !== 'kit';
   const color = (key: 'primary' | 'secondary' | 'accent'): string =>
     !legacy && isHexColor(src[key]) ? (src[key] as string).toLowerCase() : fallback[key];
@@ -172,8 +180,8 @@ export function encodeLook(look: CharacterLook): string {
  * parses a wire look from an untrusted peer. returns null when it isn't a
  * look at all (wrong type, too long, unknown version); otherwise every field
  * that doesn't parse falls back to `fallback`, so a newer client's unknown
- * piece just shows our default piece in that slot. version 1 predates the
- * skins, so those peers wear the kit they picked
+ * piece just shows our default piece in that slot. a peer on a body we don't
+ * have (version 1 predates them) wears the fallback's in its own paint
  */
 export function decodeLook(wire: unknown, fallback: CharacterLook = defaultLook()): CharacterLook | null {
   if (typeof wire !== 'string' || wire.length === 0 || wire.length > MAX_LOOK_WIRE_LENGTH) {
@@ -184,12 +192,13 @@ export function decodeLook(wire: unknown, fallback: CharacterLook = defaultLook(
   if (!v1 && (parts[0] !== LOOK_WIRE_VERSION || parts.length < 13)) {
     return null;
   }
+  const body = v1 ? undefined : bodyFromCode(parts[12]);
   const set = (code: string | undefined, fb: ArmorSetId): ArmorSetId => SET_BY_CODE.get(code ?? '') ?? fb;
   const color = (hex: string | undefined, fb: string): string =>
-    hex && /^[0-9a-fA-F]{6}$/.test(hex) ? `#${hex.toLowerCase()}` : fb;
+    body && hex && /^[0-9a-fA-F]{6}$/.test(hex) ? `#${hex.toLowerCase()}` : fb;
   const classCode = parts[5];
   return {
-    skin: v1 ? 'kit' : bodyFromCode(parts[12]) ?? fallback.skin,
+    skin: body ?? fallback.skin,
     helmet: set(parts[1], fallback.helmet),
     arms: set(parts[2], fallback.arms),
     chest: set(parts[3], fallback.chest),
@@ -198,7 +207,7 @@ export function decodeLook(wire: unknown, fallback: CharacterLook = defaultLook(
     primary: color(parts[6], fallback.primary),
     secondary: color(parts[7], fallback.secondary),
     accent: color(parts[8], fallback.accent),
-    finish: FINISH_BY_CODE.get(parts[9]) ?? fallback.finish,
+    finish: (body && FINISH_BY_CODE.get(parts[9])) ?? fallback.finish,
     emblem: EMBLEM_BY_CODE.get(parts[10]) ?? fallback.emblem,
     watch: parts[11] === '1' ? true : parts[11] === '0' ? false : fallback.watch,
     // the tag is last so a stray '.' can only ever end up in it
@@ -237,27 +246,25 @@ function hashString(value: string): number {
   return hash >>> 0;
 }
 
-// colour schemes that read well together; random looks pick one and shuffle a little
+// field colours for uniform, vest and trousers or helmet; random looks pick one
 const SCHEMES: ReadonlyArray<[string, string, string]> = [
-  ['#c2a67a', '#556043', '#a4502a'],
-  ['#26334a', '#8a949f', '#2f5fa8'],
-  ['#2b2e33', '#4a4f57', '#1f8a86'],
-  ['#e4ddcf', '#8a949f', '#9e2231'],
-  ['#4a4f57', '#c9a43c', '#2b2e33'],
-  ['#3d4a2f', '#8f8161', '#8cc63f'],
-  ['#9e2231', '#141518', '#c9a43c'],
-  ['#b9bcc0', '#2b2e33', '#e59a2f'],
-  ['#5d3f8f', '#2b2e33', '#9cc4d8'],
-  ['#6b4a33', '#c2a67a', '#1f8a86'],
-  ['#8fa28a', '#2b2e33', '#e8e23a'],
-  ['#9cc4d8', '#26334a', '#c46a82'],
+  ['#4b5138', '#2f3329', '#5d543f'],
+  ['#7d6846', '#5a4a33', '#3f3d39'],
+  ['#33363a', '#1e2023', '#4a4d50'],
+  ['#2b3a52', '#23272e', '#38414a'],
+  ['#4a5563', '#2c3138', '#23272e'],
+  ['#565a3c', '#8a7650', '#33322e'],
+  ['#6b6e70', '#3a3d40', '#26282b'],
+  ['#232528', '#5a4a33', '#2f3236'],
+  ['#8c7c5c', '#4b5138', '#3b362c'],
+  ['#5a4636', '#3a3630', '#7d6846'],
 ];
 
 /**
- * a random but tasteful look. `seed` makes it repeatable (bots use their id),
- * without one it rolls fresh
+ * a random but tasteful look. `seed` makes it repeatable, without one it rolls
+ * fresh; `body` pins the skin
  */
-export function randomLook(seed?: number | string): CharacterLook {
+export function randomLook(seed?: number | string, body?: SkinId): CharacterLook {
   const next = rng(
     seed === undefined ? Math.floor(Math.random() * 2 ** 32) : typeof seed === 'string' ? hashString(seed) : seed,
   );
@@ -265,12 +272,11 @@ export function randomLook(seed?: number | string): CharacterLook {
   // mostly one set with a swap or two, fully mixed looks rarely read as a character
   const base = pick(ARMOR_SETS);
   const piece = (): ArmorSetId => (next() < 0.7 ? base : pick(ARMOR_SETS));
-  const scheme = pick(SCHEMES);
-  const swatch = () => pick(SWATCHES).hex;
+  const [primary, secondary, accent] = pick(SCHEMES);
   const classRoll = next();
-  const skin = pick(SKINS);
+  const skin = body ?? pick(SKINS);
   // a good share keep the skin's own paint, the rest repaint it
-  const own = next() < 0.4;
+  const paint = next() < 0.4 ? SKIN_INFO[skin].native : { primary, secondary, accent };
   return {
     skin,
     helmet: piece(),
@@ -278,19 +284,18 @@ export function randomLook(seed?: number | string): CharacterLook {
     chest: piece(),
     legs: piece(),
     classItem: classRoll < 0.12 ? 'none' : piece(),
-    primary: own ? SKIN_INFO[skin].paint.primary : scheme[0],
-    secondary: own ? SKIN_INFO[skin].paint.secondary : next() < 0.8 ? scheme[1] : swatch(),
-    accent: own ? SKIN_INFO[skin].paint.accent : next() < 0.8 ? scheme[2] : swatch(),
-    finish: pick(['satin', 'satin', 'matte', 'gloss', 'metallic'] as const),
-    emblem: pick(EMBLEMS.filter((id) => id !== 'none')),
+    ...paint,
+    // it's cloth and kevlar: gloss and metal stay a player's own choice
+    finish: pick(['satin', 'satin', 'matte'] as const),
+    emblem: pick(EMBLEMS),
     tag: '',
     watch: true,
   };
 }
 
-/** bots get a stable look from their id so they don't all dress the same */
-export function lookForBot(id: string): CharacterLook {
-  return randomLook(`bot|${id}`);
+/** bots wear their team's operator, in a stable paint from their id */
+export function lookForBot(id: string, team: PlayerModel): CharacterLook {
+  return randomLook(`bot|${id}`, team === 'terrorist' ? 'drifter' : 'warden');
 }
 
 /**

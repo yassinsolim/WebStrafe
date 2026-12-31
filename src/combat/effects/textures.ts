@@ -1,4 +1,4 @@
-import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RGBAFormat } from 'three';
+import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, RGBAFormat } from 'three';
 import type { SurfaceKind } from '../../render/worldMaterials';
 
 type Shader = (x: number, y: number) => [number, number, number, number];
@@ -51,6 +51,47 @@ function bake(size: number, shader: Shader, mipmaps = true): DataTexture {
   return texture;
 }
 
+/** a spark burst seen as light: a hot core in a ragged falloff, white so the sprite color tints it */
+export function createPopTexture(): DataTexture {
+  const n = valueNoise(3, 5);
+  return bake(64, (x, y) => {
+    const r = Math.hypot(x * 2 - 1, y * 2 - 1);
+    const core = Math.max(0, 1 - r * 2.8) ** 1.2;
+    const halo = Math.max(0, 1 - r / (0.55 + 0.45 * n(x, y))) ** 2;
+    return [1, 1, 1, Math.min(1, core + halo * 0.6)];
+  });
+}
+
+/** tiling noise the muzzle flame is torn up with: broad billows in red, fine rags in green */
+export function createFlameTexture(): DataTexture {
+  const broad = valueNoise(11, 4);
+  const mid = valueNoise(23, 9);
+  const fine = valueNoise(37, 19);
+  const texture = bake(64, (x, y) => [
+    broad(x, y) * 0.65 + mid(x, y) * 0.35,
+    mid(x, y) * 0.45 + fine(x, y) * 0.55,
+    0,
+    1,
+  ]);
+  texture.wrapS = RepeatWrapping;
+  texture.wrapT = RepeatWrapping;
+  return texture;
+}
+
+/** soft round puff with a noisy edge, for dust, smoke and blood mist */
+export function createPuffTexture(): DataTexture {
+  const n = valueNoise(7, 6);
+  const m = valueNoise(19, 14);
+  return bake(64, (x, y) => {
+    const dx = x * 2 - 1;
+    const dy = y * 2 - 1;
+    const r = Math.hypot(dx, dy);
+    const edge = 0.72 + 0.28 * (n(x, y) * 0.7 + m(x, y) * 0.3);
+    const a = Math.max(0, 1 - r / edge) ** 1.5;
+    return [1, 1, 1, a];
+  });
+}
+
 /** muzzle flash: hot core and six uneven petals, white so the sprite color tints it */
 export function createFlashTexture(): DataTexture {
   const petals = [1, 0.62, 0.9, 0.7, 0.95, 0.58];
@@ -66,20 +107,6 @@ export function createFlashTexture(): DataTexture {
     const petal = Math.max(0, 1 - r / Math.max(0.05, reach)) ** 1.4;
     const core = Math.max(0, 1 - r * 2.6) ** 1.2;
     const a = Math.min(1, core + petal * 0.75);
-    return [1, 1, 1, a];
-  });
-}
-
-/** soft round puff with a noisy edge, for dust, smoke and blood mist */
-export function createPuffTexture(): DataTexture {
-  const n = valueNoise(7, 6);
-  const m = valueNoise(19, 14);
-  return bake(64, (x, y) => {
-    const dx = x * 2 - 1;
-    const dy = y * 2 - 1;
-    const r = Math.hypot(dx, dy);
-    const edge = 0.72 + 0.28 * (n(x, y) * 0.7 + m(x, y) * 0.3);
-    const a = Math.max(0, 1 - r / edge) ** 1.5;
     return [1, 1, 1, a];
   });
 }
