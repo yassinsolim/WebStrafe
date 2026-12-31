@@ -6,12 +6,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#111514" />
     <title>WebStrafe · Surf · Bhop · Frag</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Rajdhani:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap"
-    />
+    <!-- the menu needs both, and the bundle would only ask for them once it runs -->
+    <link rel="preload" as="fetch" href="/maps/manifest.json" crossorigin />
+    <link rel="preload" as="fetch" href="/cosmetics/manifest.json" crossorigin />
     <style>
       /* instant boot loader, inline so it paints before the js bundle and
          style.css arrive. same mark, palette and type as the menu. GameApp

@@ -11,23 +11,64 @@ import {
   Vector3,
 } from 'three';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { createGltfLoader } from '../assets/gltfLoader';
+import { holdBackgroundDownloads, type DownloadProgress } from '../assets/download';
+import { createGltfLoader, preloadTextureTranscoder } from '../assets/gltfLoader';
 import type { CustomMapRecord, LoadedMap, MapManifestEntry, MapMeta } from './types';
 import { resolveSpawn } from './SpawnResolver';
-import { loadMapLightmaps } from './MapEnvironment';
+import { decodeMapLightmaps } from './MapEnvironment';
+import { MapDownload, type MapBytes } from './MapDownload';
 import { createMovementTestScene } from '../movement/MovementTestScene';
 
 export interface MapLoadReporter {
   onStage?: (message: string) => void;
   onResolvedUrl?: (url: string) => void;
-  onAssetProgress?: (progress: { url: string; loaded: number; total: number }) => void;
-  onManagerProgress?: (progress: { url: string; itemsLoaded: number; itemsTotal: number }) => void;
+  /** bytes of all the map's files together; `total` is 0 until every size is known */
+  onDownload?: (progress: DownloadProgress) => void;
   onLog?: (message: string) => void;
 }
 
+const GENERATED_MAP_ID = 'movement_test_scene';
+
 export class MapLoader {
+  private prefetched: MapDownload | null = null;
+  private playing: MapDownload | null = null;
+
+  /** downloads the map picked in the menu, so play finds it there; replaces the last one */
+  public prefetch(entry: MapManifestEntry): Promise<unknown> {
+    // a failed one is started over
+    const current = this.prefetched;
+    if (current?.entry.id === entry.id && !current.failed) return current.bytes;
+    current?.abort();
+    this.prefetched = null;
+    if (!entry.scenePath || entry.id === GENERATED_MAP_ID) return Promise.resolve();
+    this.prefetched = new MapDownload(entry);
+    return this.prefetched.bytes;
+  }
+
+  private async downloadMap(entry: MapManifestEntry, reporter?: MapLoadReporter): Promise<MapBytes> {
+    reporter?.onStage?.('Downloading map');
+    const release = holdBackgroundDownloads();
+    try {
+      // play on another map gives up on the one before
+      this.playing?.abort();
+      const map = this.takeDownload(entry);
+      this.playing = map;
+      map.onProgress = (progress) => reporter?.onDownload?.(progress);
+      map.onProgress(map.progress);
+      // without it the map still loads, only untextured
+      const transcoder = preloadTextureTranscoder().catch((error: unknown) => {
+        reporter?.onLog?.(`[MapLoader] texture transcoder failed to load: ${String(error)}`);
+      });
+      const bytes = await map.bytes;
+      await transcoder;
+      return bytes;
+    } finally {
+      release();
+    }
+  }
+
   public async loadManifestEntry(entry: MapManifestEntry, reporter?: MapLoadReporter): Promise<LoadedMap> {
-    if (entry.id === 'movement_test_scene') {
+    if (entry.id === GENERATED_MAP_ID) {
       reporter?.onStage?.(`Generating ${entry.name}`);
       const meta = await this.loadMeta(entry.metaPath, reporter);
       const generated = createMovementTestScene();
@@ -55,25 +96,17 @@ export class MapLoader {
       };
     }
 
+    for (const path of [entry.scenePath, entry.collisionPath, entry.metaPath]) {
+      if (path) reporter?.onResolvedUrl?.(this.resolveUrl(path));
+    }
+    const files = await this.downloadMap(entry, reporter);
+    const { meta } = files;
+    reporter?.onStage?.('Building collision');
     const loader = this.createLoader(reporter);
-    reporter?.onStage?.(`Loading scene: ${entry.scenePath}`);
-    reporter?.onStage?.(`Loading collision: ${entry.collisionPath ?? entry.scenePath}`);
-    reporter?.onStage?.(`Loading metadata: ${entry.metaPath}`);
-    const metaPromise = this.loadMeta(entry.metaPath, reporter);
-    // lightmaps are listed in the meta, so they start as soon as it arrives
-    const lightmapPromise = metaPromise.then((meta) => {
-      if ((meta.environment?.lightmaps?.length ?? 0) > 0) {
-        reporter?.onStage?.('Loading lightmaps');
-      }
-      return loadMapLightmaps(meta, entry.metaPath, loader.manager, reporter?.onLog);
-    });
-    const [sceneRoot, collisionRoot, meta, lightmaps] = await Promise.all([
-      this.loadGlbFromPath(loader, entry.scenePath, reporter),
-      entry.collisionPath
-        ? this.loadGlbFromPath(loader, entry.collisionPath, reporter)
-        : this.loadGlbFromPath(loader, entry.scenePath, reporter),
-      metaPromise,
-      lightmapPromise,
+    const [sceneRoot, collisionRoot, lightmaps] = await Promise.all([
+      this.parseGlb(loader, files.scene, entry.scenePath),
+      this.parseGlb(loader, files.collision ?? files.scene, entry.collisionPath || entry.scenePath),
+      decodeMapLightmaps(meta, files.lightmaps, reporter?.onLog),
     ]);
     this.normalizeRenderRoot(sceneRoot);
     this.normalizeCollisionRoot(collisionRoot);
@@ -92,9 +125,8 @@ export class MapLoader {
   }
 
   public async loadCustomMap(record: CustomMapRecord, reporter?: MapLoadReporter): Promise<LoadedMap> {
-    const loader = this.createLoader(reporter);
-    reporter?.onStage?.(`Loading custom map blob: ${record.name}`);
-    const root = await this.loadGlbFromBlob(loader, record.blob, reporter);
+    reporter?.onStage?.('Building collision');
+    const root = await this.parseGlb(this.createLoader(reporter), await record.blob.arrayBuffer(), record.name);
     this.normalizeRenderRoot(root);
     const collisionRoot = root.clone(true);
     this.normalizeCollisionRoot(collisionRoot);
@@ -125,13 +157,19 @@ export class MapLoader {
 
   private createLoader(reporter?: MapLoadReporter): GLTFLoader {
     const manager = new LoadingManager();
-    manager.onProgress = (url, itemsLoaded, itemsTotal) => {
-      reporter?.onManagerProgress?.({ url, itemsLoaded, itemsTotal });
-    };
     manager.onError = (url) => {
       reporter?.onLog?.(`[MapLoader] LoadingManager error: ${url}`);
     };
     return createGltfLoader(manager);
+  }
+
+  /** the prefetch when it is this map's, so nothing it has is downloaded again */
+  private takeDownload(entry: MapManifestEntry): MapDownload {
+    const prefetched = this.prefetched;
+    this.prefetched = null;
+    if (prefetched?.entry.id === entry.id && !prefetched.failed) return prefetched;
+    prefetched?.abort();
+    return new MapDownload(entry);
   }
 
   private async loadMeta(metaPath: string, reporter?: MapLoadReporter): Promise<MapMeta> {
@@ -144,52 +182,14 @@ export class MapLoader {
     return (await response.json()) as MapMeta;
   }
 
-  private async loadGlbFromPath(
-    loader: GLTFLoader,
-    path: string,
-    reporter?: MapLoadReporter,
-  ): Promise<Object3D> {
-    const resolvedUrl = this.resolveUrl(path);
-    reporter?.onResolvedUrl?.(resolvedUrl);
-    return this.loadGlbWithLoader(loader, resolvedUrl, reporter);
-  }
-
-  private async loadGlbFromBlob(
-    loader: GLTFLoader,
-    blob: Blob,
-    reporter?: MapLoadReporter,
-  ): Promise<Object3D> {
-    const url = URL.createObjectURL(blob);
+  private async parseGlb(loader: GLTFLoader, bytes: ArrayBuffer, source: string): Promise<Object3D> {
     try {
-      reporter?.onResolvedUrl?.(url);
-      return await this.loadGlbWithLoader(loader, url, reporter);
-    } finally {
-      URL.revokeObjectURL(url);
+      const root = (await loader.parseAsync(bytes, '')).scene ?? new Group();
+      root.updateWorldMatrix(true, true);
+      return root;
+    } catch (error) {
+      throw new Error(`Failed to load GLB: ${source}\n${this.formatLoadError(error)}`);
     }
-  }
-
-  private loadGlbWithLoader(loader: GLTFLoader, url: string, reporter?: MapLoadReporter): Promise<Object3D> {
-    return new Promise<Object3D>((resolve, reject) => {
-      loader.load(
-        url,
-        (gltf) => {
-          const root = gltf.scene ?? new Group();
-          root.updateWorldMatrix(true, true);
-          resolve(root);
-        },
-        (progressEvent) => {
-          reporter?.onAssetProgress?.({
-            url,
-            loaded: progressEvent.loaded ?? 0,
-            total: progressEvent.total ?? 0,
-          });
-        },
-        (error) => {
-          const errorMessage = this.formatLoadError(error);
-          reject(new Error(`Failed to load GLB: ${url}\n${errorMessage}`));
-        },
-      );
-    });
   }
 
   private normalizeMapScale(

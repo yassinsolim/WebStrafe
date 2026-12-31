@@ -102,13 +102,13 @@ def base_color_textured(mat, img, uv_name="UVMap"):
 
 
 # preview look per runtime slot (the game recolours them from the player's look,
-# see src/characters/fpArmor.ts): white plates, black muscle, gunmetal, red glow
+# see src/characters/fpArmor.ts): tactical slate leather/fabric, matte carbon, gunmetal, accent trim
 CYBORG_PREVIEW = {
-    "muscle": dict(color=(0.05, 0.052, 0.058), rough=0.42, metal=0.0),
-    "primary": dict(color=(0.84, 0.85, 0.86), rough=0.3, metal=0.0),
-    "dark": dict(color=(0.12, 0.125, 0.135), rough=0.34, metal=0.8),
-    "metal": dict(color=(0.66, 0.67, 0.69), rough=0.24, metal=1.0),
-    "glow": dict(color=(1.0, 0.16, 0.08), rough=0.4, metal=0.0, emission=(1.0, 0.13, 0.06), strength=9.0),
+    "muscle": dict(color=(0.075, 0.08, 0.088), rough=0.82, metal=0.0),
+    "primary": dict(color=(0.24, 0.26, 0.28), rough=0.58, metal=0.0),
+    "dark": dict(color=(0.09, 0.095, 0.105), rough=0.52, metal=0.12),
+    "metal": dict(color=(0.56, 0.58, 0.61), rough=0.30, metal=0.95),
+    "glow": dict(color=(0.92, 0.28, 0.20), rough=0.42, metal=0.0, emission=(0.92, 0.28, 0.20), strength=1.5),
 }
 
 

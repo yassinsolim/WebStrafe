@@ -1,5 +1,5 @@
 import { Group, Mesh, type Material, type Object3D, type Texture } from 'three';
-import { sharedGltfLoader } from '../assets/gltfLoader';
+import { loadGlb } from '../assets/gltfLoader';
 import type { KnifeId } from '../combat/knives';
 import { clearKnifeFinish } from './finishes/applyFinish';
 
@@ -23,8 +23,7 @@ export function knifeModelUrl(id: KnifeId): string {
 function loadTemplate(id: KnifeId): Promise<Group | null> {
   let pending = templates.get(id);
   if (!pending) {
-    pending = sharedGltfLoader()
-      .loadAsync(knifeModelUrl(id))
+    pending = loadGlb(knifeModelUrl(id), 'viewmodel')
       .then((gltf) => {
         const root = new Group();
         root.name = `KnifeModel:${id}`;

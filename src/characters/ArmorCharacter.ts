@@ -14,7 +14,7 @@ import {
 import type { PlayerModel } from '../network/types';
 import { applyKnifeIdlePose, applyMenuIdlePose, buildArmRig, type ArmRig } from '../multiplayer/playerRig';
 import { ArmorMaterial } from './armorMaterial';
-import { ARMOR_SLOTS, type CharacterToneMap } from './catalog';
+import { ARMOR_SLOTS, type BodyId, type CharacterToneMap } from './catalog';
 import { attachDecals } from './decals';
 import { LOD_LEVELS, mergeParts, type CharacterLibrary, type PartMesh } from './library';
 import type { CharacterLook } from './look';
@@ -42,6 +42,11 @@ const live = new Set<ArmorCharacter>();
 export function setCharacterDetail(next: CharacterDetail): void {
   detail = next;
   for (const character of live) character.refreshLodDistances();
+}
+
+/** a body (or its fine detail) arrived, or turned out to be missing: whoever waited for it puts it on */
+export function redressCharacters(body: BodyId): void {
+  for (const character of live) character.bodyChanged(body);
 }
 
 export function getCharacterDetail(): CharacterDetail {
@@ -124,8 +129,6 @@ export class ArmorCharacter {
     this.look = look;
     this.team = team;
     this.root.name = 'ArmorCharacter';
-    this.material.setAtlas(library.atlas);
-    this.farMaterial.setAtlas(library.atlas);
     this.bones = buildSkeleton(ALL_JOINTS);
     const pelvis = this.bones.get('pelvis')!;
     this.root.add(pelvis);
@@ -171,6 +174,8 @@ export class ArmorCharacter {
   setLook(look: CharacterLook, team: PlayerModel = this.team): void {
     this.look = look;
     this.team = team;
+    // keep what's on until the body it asks for is here (bodyChanged comes back)
+    if (this.piecesKey && !this.library.hasBody(look.skin) && this.library.request?.(look.skin)) return;
     const skin = this.skinFor(look);
     const bodyKey = skin?.id ?? 'kit';
     if (bodyKey !== this.bodyKey) {
@@ -208,6 +213,11 @@ export class ArmorCharacter {
       this.disposeDecals?.();
       this.disposeDecals = attachDecals(this.library.anchors, look, this.bones, this.bindWorld);
     }
+  }
+
+  bodyChanged(body: BodyId): void {
+    if (this.skin?.id === body) this.skinMaterial.setSkin(this.skin, detail !== 'low');
+    else this.setLook(this.look);
   }
 
   /** the skin a look asks for, when the library has it (else the kit) */

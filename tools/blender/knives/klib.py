@@ -780,8 +780,8 @@ def _mat(name, spec):
     return W.material(name, spec[0], spec[1], spec[2])
 
 
-STEEL = (0xc4c9d0, 0.3, 1.0, {"detail": "brushed"})
-EDGE = (0xe9ecf0, 0.14, 1.0, {"detail": "polished"})
+STEEL = (0xd2d7de, 0.26, 1.0, {"detail": "brushed"})
+EDGE = (0xf2f5f8, 0.10, 1.0, {"detail": "polished"})
 
 
 def materials(handle, metal=(0x9aa0a8, 0.34, 1.0, {"detail": "bead"}), accent=(0x2a2c30, 0.5, 0.2), blade=STEEL, edge=EDGE):

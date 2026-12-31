@@ -19,7 +19,7 @@ vi.mock('../LocalAvatar', () => ({
     setLook(): void {}
   },
 }));
-vi.mock('../CharacterFactory', () => ({ loadCharacterLibrary: async () => null }));
+vi.mock('../CharacterFactory', () => ({ loadCharacterBody: async () => null }));
 
 const { PlayerCharacter } = await import('../PlayerCharacter');
 

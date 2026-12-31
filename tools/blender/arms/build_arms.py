@@ -63,7 +63,13 @@ def log(msg, t0=[time.time()]):
 def enable_gpu():
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
-    common.enable_gpu(with_cpu=False)
+    # Respect CPU-only environments (e.g. CUDA_VISIBLE_DEVICES="" or BLENDER_CPU=1)
+    # so local GPU VRAM services are never touched.
+    cuda_env = os.environ.get("CUDA_VISIBLE_DEVICES")
+    if os.environ.get("BLENDER_CPU") == "1" or (cuda_env is not None and cuda_env.strip() == ""):
+        scene.cycles.device = "CPU"
+    else:
+        common.enable_gpu(with_cpu=False)
     scene.cycles.seed = 7
 
 

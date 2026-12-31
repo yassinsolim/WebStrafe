@@ -80,31 +80,63 @@ def line(d, width):
 
 
 # ---------------------------------------------------------------- surfaces
+def ripstop_fabric(along, across, p, seed=0):
+    """(height, weave mask) of tactical ripstop / combat-shirt twill fabric"""
+    warp = 0.08 * (fbm(p, 1.8, 2, seed=seed) - 0.5)
+    a = along + warp
+    b = across + warp
+    # fine woven yarn + crisp ripstop grid threads every 0.36 cm
+    twill = 0.5 * (np.sin(2 * math.pi * (a + b) / 0.085) * 0.5 + 0.5)
+    grid_a = np.exp(-((np.mod(a, 0.36) - 0.18) / 0.030) ** 2)
+    grid_b = np.exp(-((np.mod(b, 0.36) - 0.18) / 0.030) ** 2)
+    grid = np.maximum(grid_a, grid_b)
+    # subtle cloth crease micro-ripples
+    crease = 0.014 * (fbm(p, 1.4, 3, seed=seed + 5) - 0.5)
+    h = 0.0055 * (twill - 0.5) + 0.009 * grid + crease
+    return h, np.clip(0.5 * twill + 0.5 * grid, 0.0, 1.0)
+
+
+def neoprene_mesh(along, across, p, seed=0):
+    """(height, pore mask) of micro-perforated technical glove neoprene / leather"""
+    fa = np.mod(along / 0.15, 1.0) - 0.5
+    fb = np.mod(across / 0.15, 1.0) - 0.5
+    d = np.sqrt(fa * fa + fb * fb)
+    pore = smoothstep(0.30, 0.14, d)
+    grain = fbm(p, 0.16, 3, seed=seed)
+    h = -0.0085 * pore + 0.0062 * (grain - 0.5)
+    return h, pore
+
+
+def carbon_twill(p, seed=31):
+    """(height, sheen mask) of crisp diagonal 2x2 carbon-fiber weave / pebbled leather"""
+    u = p[:, 0] + p[:, 1]
+    v = p[:, 0] - p[:, 1]
+    cell_u = np.sin(2 * math.pi * u / 0.18)
+    cell_v = np.sin(2 * math.pi * v / 0.18)
+    weave = 0.5 + 0.5 * cell_u * cell_v
+    grain = fbm(p, 0.11, 2, seed=seed)
+    return 0.0082 * (weave - 0.5) + 0.0038 * (grain - 0.5), weave
+
+
 def fibres(along, across, p, seed=0):
-    """(height, cord mask) of corded synthetic muscle running along `along`"""
-    warp = 0.12 * (fbm(p, 2.0, 2, seed=seed) - 0.5)
-    c = across + warp
-    cord = np.abs(np.sin(math.pi * c / 0.5))
-    h = 0.026 * (np.power(cord, 0.5) - 0.64)
-    # faint straight striations inside each cord
-    h += 0.0014 * np.sin(2 * math.pi * c / 0.11)
-    # cords pinch slightly every so often like bundled cable
-    h += 0.003 * np.sin(2 * math.pi * along / 1.3 + 4.0 * value_noise(p, 1.2, seed + 7))
-    return h, cord
+    """tactical glove neoprene/mesh surface (replaces sci-fi corded muscle)"""
+    return neoprene_mesh(along, across, p, seed=seed)
 
 
 def ribs(t, centre, half, period=0.12, depth=0.014):
-    """flex ribs across a joint: ridges around the limb within +-half of centre"""
-    w = 1.0 - smoothstep(half * 0.6, half, np.abs(t - centre))
+    """accordion flex pleats across a joint: ridges around the limb within +-half of centre"""
+    w = 1.0 - smoothstep(half * 0.55, half, np.abs(t - centre))
     return depth * (np.abs(np.sin(math.pi * (t - centre) / period)) - 0.5) * w, w
 
 
-def grip_pads(a, b, cell=0.3):
-    """raised rounded square pads in a grid"""
-    fa = np.mod(a / cell, 1.0) - 0.5
-    fb = np.mod(b / cell, 1.0) - 0.5
+def grip_pads(a, b, cell=0.26):
+    """diamond-textured tactical suede/rubber grip pads"""
+    u = (a + b) * 0.7071
+    v = (a - b) * 0.7071
+    fa = np.mod(u / cell, 1.0) - 0.5
+    fb = np.mod(v / cell, 1.0) - 0.5
     d = np.maximum(np.abs(fa), np.abs(fb))
-    return smoothstep(0.36, 0.28, d)
+    return smoothstep(0.38, 0.24, d)
 
 
 def _chain(p, pts):
@@ -130,35 +162,38 @@ def _chain(p, pts):
 
 
 def muscle_surface(p, n, parts=None):
-    """height and roughness detail of the muscle suit (hand frame cm)"""
+    """height and roughness detail of the tactical glove base and combat sleeve (hand frame cm)"""
     if parts is None:
         _, parts = K.SUIT.fields(p, want_parts=True)
     names = list(parts.keys())
     which = np.argmin(np.stack([parts[k] for k in names], axis=1), axis=1)
-    h = np.zeros(len(p))
-    rough = np.full(len(p), 0.5)
+    rough = np.full(len(p), 0.55)
 
-    # forearm and wrist: fibres along the arm, flex ribs over the wrist joint
+    # forearm: ripstop combat-shirt sleeve above the watch zone (s >= 8.9),
+    # fitted technical compression/neoprene wrist below it, flex ribs at the wrist crease
     s = -p[:, 1]
     half_w, top, bot, _ = A.core_section(np.clip(s, -2.0, 60.0))
     theta = np.arctan2(p[:, 2] - (top + bot) * 0.5, p[:, 0])
     across = theta * (half_w + (top - bot) * 0.5) * 0.5
-    ha, cord = fibres(s, across, p, seed=11)
-    rib, rw = ribs(s, 0.0, 1.35, period=0.15, depth=0.016)
-    arm_h = ha * (1 - rw) + rib
-    arm_r = 0.5 - 0.1 * cord * (1 - rw) + 0.08 * rw
+    sleeve_w = smoothstep(8.6, 9.4, s)
+    h_fab, fab_m = ripstop_fabric(s, across, p, seed=11)
+    h_neo, neo_m = neoprene_mesh(s, across, p, seed=12)
+    rib, rw = ribs(s, 0.0, 1.25, period=0.14, depth=0.012)
+    cuff_seam = line(s - 9.45, 0.045)
+    arm_h = ((h_neo * (1.0 - sleeve_w) + h_fab * sleeve_w) * (1.0 - rw) + rib) - 0.014 * cuff_seam
+    arm_r = ((0.58 + 0.08 * neo_m) * (1.0 - sleeve_w) + (0.72 - 0.06 * fab_m) * sleeve_w) * (1.0 - rw) + 0.64 * rw
 
-    # back of the hand: fibres towards the knuckles; palm: grip pads
+    # back of the hand: micro-perforated ballistic glove mesh; palm: diamond suede grip pads
     palm_side = smoothstep(0.1, 0.5, -n[:, 2])
-    hh, hcord = fibres(p[:, 1], p[:, 0], p, seed=13)
-    pads = grip_pads(p[:, 0] + 0.07 * p[:, 1], p[:, 1] - 0.07 * p[:, 0])
-    hand_h = hh * (1 - palm_side) + palm_side * (0.012 * pads - 0.006)
-    hand_r = (0.5 - 0.1 * hcord) * (1 - palm_side) + palm_side * (0.62 + 0.1 * pads)
+    hh, hmesh = neoprene_mesh(p[:, 1], p[:, 0], p, seed=13)
+    pads = grip_pads(p[:, 0] + 0.05 * p[:, 1], p[:, 1] - 0.05 * p[:, 0])
+    hand_h = hh * (1 - palm_side) + palm_side * (0.011 * pads - 0.005)
+    hand_r = (0.56 + 0.08 * hmesh) * (1 - palm_side) + palm_side * (0.66 + 0.1 * pads)
 
     out_h = np.where(np.isin(which, [names.index("arm")]), arm_h, hand_h)
     out_r = np.where(np.isin(which, [names.index("arm")]), arm_r, hand_r)
 
-    # digits: fibres along each segment, ribs over every joint, pads underneath
+    # digits: tactical leather/neoprene with accordion flex pleats over PIP/DIP joints & suede grip pads underneath
     for digit in P.FINGER_ORDER + ("thumb",):
         sel = which == names.index(digit)
         if not sel.any():
@@ -173,22 +208,22 @@ def muscle_surface(p, n, parts=None):
         rel = q - a
         ang = np.arctan2(np.sum(rel * side, axis=1), np.sum(rel * dors, axis=1))
         r = segs[0][2]
-        dh, dc = fibres(t, ang * r * 0.8, q, seed=17)
+        dh, dc = neoprene_mesh(t, ang * r * 0.85, q, seed=17)
         jh = np.zeros(len(q))
         jw = np.zeros(len(q))
         acc = 0.0
         for L in lens[:-1]:
             acc += L
-            rb, w = ribs(t, acc, 0.42, period=0.1, depth=0.012)
+            rb, w = ribs(t, acc, 0.38, period=0.1, depth=0.011)
             jh += rb
             jw = np.maximum(jw, w)
-        under = smoothstep(0.35, 0.75, -np.sum(n[sel] * dors, axis=1))
-        fp = grip_pads(t, ang * r, cell=0.22)
-        hd = (dh * (1 - jw) + jh) * (1 - under) + under * (0.01 * fp - 0.005)
-        rd = (0.5 - 0.1 * dc) * (1 - under) + under * (0.64 + 0.08 * fp)
+        under = smoothstep(0.32, 0.72, -np.sum(n[sel] * dors, axis=1))
+        fp = grip_pads(t, ang * r, cell=0.20)
+        hd = (dh * (1 - jw) + jh) * (1 - under) + under * (0.009 * fp - 0.0045)
+        rd = (0.54 + 0.07 * dc) * (1 - under) + under * (0.68 + 0.08 * fp)
         out_h[sel] = hd
         out_r[sel] = rd
-    out_r += 0.06 * (fbm(p, 0.7, 2, seed=19) - 0.5)
+    out_r += 0.05 * (fbm(p, 0.7, 2, seed=19) - 0.5)
     return out_h, out_r
 
 
@@ -196,39 +231,69 @@ def upper_surface(p):
     s = -p[:, 1]
     half_w, top, bot, _ = A.core_section(s)
     theta = np.arctan2(p[:, 2] - (top + bot) * 0.5, p[:, 0])
-    h, cord = fibres(s, theta * (half_w + (top - bot) * 0.5) * 0.5, p, seed=21)
-    # the raised lip where the upper arm sleeve starts
-    lip, _ = ribs(s, P.ARM_SDF_END_S - 0.1, 0.5, period=0.1, depth=0.01)
-    return h + lip, 0.5 - 0.1 * cord
+    h, fab = ripstop_fabric(s, theta * (half_w + (top - bot) * 0.5) * 0.5, p, seed=21)
+    lip = line(s - (P.ARM_SDF_END_S - 0.1), 0.06)
+    return h - 0.008 * lip, 0.72 - 0.06 * fab
 
 
 def plate_surface(pc, p):
-    """(height, roughness detail, edge mask) of a plate"""
+    """(height, roughness detail, edge mask) of a tactical glove overlay or sleeve panel"""
     f = pc.foot(p)
-    edge = smoothstep(-0.1, 0.0, f)
-    big = pc.rig == "arm" or "hand" in pc.name or pc.name == "anvil_knuckles"
-    h = 0.0015 * (value_noise(p, 0.06, seed=31) - 0.5)
-    r = 0.5 + 0.12 * (fbm(p, 0.8, 3, seed=33) - 0.5)
-    if big:
-        groove = line(f + 0.3, 0.022)
-        h = h - 0.02 * groove
-        r = r + 0.12 * groove
+    edge = smoothstep(-0.09, 0.0, f)
+    is_sleeve = pc.rig == "arm"
+    is_knuckle = "knuckles" in pc.name
+    is_hand = "hand" in pc.name
+
+    if is_sleeve:
+        # tailored combat-shirt ripstop cloth panel with double-stitched hem seam
+        s = -p[:, 1]
+        half_w, top, bot, _ = A.core_section(np.clip(s, 0.0, 40.0))
+        theta = np.arctan2(p[:, 2] - (top + bot) * 0.5, p[:, 0])
+        across = theta * (half_w + (top - bot) * 0.5) * 0.5
+        h, fab = ripstop_fabric(s, across, p, seed=35)
+        stitch_dash = smoothstep(0.0, 0.45, np.sin(2 * math.pi * (s + across) / 0.24))
+        seam = line(f + 0.26, 0.024)
+        h = h - 0.014 * seam * (0.45 + 0.55 * stitch_dash)
+        r = 0.68 - 0.07 * fab + 0.08 * seam
+        return h, r, edge * 0.35
+
+    if is_knuckle:
+        # molded matte carbon-weave / ballistic polymer knuckle guard
+        h, weave = carbon_twill(p, seed=37)
+        h = h + 0.004 * smoothstep(-0.06, -0.28, f)
+        r = 0.44 + 0.12 * weave + 0.05 * (fbm(p, 0.6, 2, seed=39) - 0.5)
+        return h, r, edge * 0.75
+
+    # pebbled full-grain tactical glove leather on dorsal hand & finger strips
+    grain = fbm(p, 0.09, 3, seed=31)
+    h = 0.0068 * (grain - 0.5)
+    r = 0.50 + 0.14 * (fbm(p, 0.75, 3, seed=33) - 0.5)
+    if is_hand:
+        # crisp stitched perimeter seam inset from the glove overlay border
+        stitch = smoothstep(-0.1, 0.45, np.sin(2 * math.pi * (p[:, 0] + p[:, 1]) / 0.22))
+        groove = line(f + 0.24, 0.024)
+        h = h - 0.028 * groove * (0.4 + 0.6 * stitch)
+        r = r + 0.14 * groove
     else:
-        # small plates: a soft ridge along the middle catches light
-        h = h + 0.004 * smoothstep(-0.05, -0.25, f)
-    return h, r, edge
+        # articulated finger leather overlay: subtle crown along centre + fine edge stitch
+        h = h + 0.006 * smoothstep(-0.05, -0.22, f)
+        seam = line(f + 0.14, 0.018)
+        h = h - 0.015 * seam
+    return h, r, edge * 0.55
 
 
 def mech_surface(pc, p):
     s = -p[:, 1]
     if pc.name == "wrist_band":
-        h = 0.007 * np.abs(np.sin(math.pi * s / 0.09))
-        return h, np.full(len(p), 0.45)
-    # wound cable: a fine helix
-    half_w, top, bot, _ = A.core_section(np.clip(s, 0.0, 40.0))
-    theta = np.arctan2(p[:, 2] - (top + bot) * 0.5, p[:, 0])
-    h = 0.006 * np.sin(2 * math.pi * (s / 0.09) + theta * 8.0)
-    return h, np.full(len(p), 0.5)
+        # woven tactical nylon wrist-strap webbing ridges
+        half_w, top, bot, _ = A.core_section(np.clip(s, 0.0, 40.0))
+        theta = np.arctan2(p[:, 2] - (top + bot) * 0.5, p[:, 0])
+        across = theta * (half_w + (top - bot) * 0.5) * 0.5
+        web = 0.005 * np.abs(np.sin(math.pi * s / 0.10)) + 0.002 * np.sin(2 * math.pi * across / 0.14)
+        return web, np.full(len(p), 0.64)
+    # matte brushed buckle hardware
+    h = 0.0018 * (value_noise(p, 0.05, seed=41) - 0.5)
+    return h, np.full(len(p), 0.36)
 
 
 # ---------------------------------------------------------------- baking

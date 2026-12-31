@@ -1,3 +1,4 @@
+import { backgroundDownload } from '../assets/download';
 import {
   airAbsorptionHz,
   distance3,
@@ -135,7 +136,7 @@ export class AudioEngine {
 
   constructor(options: AudioEngineOptions = {}) {
     this.createContextImpl = options.createContext ?? createBrowserContext;
-    this.fetchArrayBuffer = options.fetchArrayBuffer ?? defaultFetch;
+    this.fetchArrayBuffer = options.fetchArrayBuffer ?? backgroundDownload;
     this.random = options.random ?? Math.random;
     this.nowMs = options.now ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
   }
@@ -736,12 +737,4 @@ function createBrowserContext(): AudioContext | null {
     return null;
   }
   return new constructor({ latencyHint: 'interactive' });
-}
-
-async function defaultFetch(url: string): Promise<ArrayBuffer> {
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
-  }
-  return response.arrayBuffer();
 }

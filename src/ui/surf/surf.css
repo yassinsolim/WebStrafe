@@ -4,29 +4,43 @@
 .surf-timer {
   position: fixed;
   left: 50%;
-  bottom: 168px;
+  top: 14px;
   transform: translateX(-50%);
   z-index: 22;
   pointer-events: none;
   display: grid;
   justify-items: center;
   gap: 2px;
-  padding: 4px 14px 6px;
-  background: #11151394;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+  min-width: 196px;
+  padding: 7px 20px 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(210, 224, 240, 0.14);
+  border-top: 2px solid var(--ws-prism);
+  background: rgba(10, 15, 22, 0.74);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
+}
+
+.surf-timer.is-ready {
+  border-top-color: rgba(164, 176, 190, 0.55);
+}
+
+.surf-timer.is-finished {
+  border-top-color: var(--good);
 }
 
 .surf-timer-time {
   color: #fff;
   font-family: var(--font-ui);
-  font-size: 30px;
+  font-size: 32px;
   font-weight: 700;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
 }
 
 .surf-timer.is-ready .surf-timer-time {
-  color: var(--ink-dim);
+  color: rgba(243, 245, 248, 0.86);
 }
 
 .surf-timer.is-finished .surf-timer-time {
@@ -34,20 +48,24 @@
 }
 
 .surf-timer-line {
-  color: rgba(242, 244, 248, 0.72);
+  color: rgba(206, 220, 236, 0.78);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
   white-space: nowrap;
 }
 
 .surf-timer-split {
-  min-height: 18px;
+  min-height: 0;
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   opacity: 0;
   transition: opacity 160ms ease;
+}
+
+.surf-timer-split:empty {
+  display: none;
 }
 
 .surf-timer-split.is-shown {
@@ -84,13 +102,15 @@
   align-items: center;
   gap: 8px;
   padding: 5px 10px 5px 8px;
+  border-radius: 3px;
   font-family: var(--font-ui);
   font-size: 14px;
   font-weight: 700;
   letter-spacing: 0;
   text-transform: uppercase;
-  background: #111513b8;
+  background: rgba(10, 15, 22, 0.76);
   border: 1px solid var(--line-strong);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
 }
 
 .surf-pvp-dot {
@@ -177,8 +197,10 @@
   pointer-events: none;
   color: var(--ink);
   font-family: var(--font-ui);
-  background: #191e1cf5;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(14, 20, 29, 0.94);
+  border: 1px solid rgba(210, 224, 240, 0.14);
+  border-radius: 4px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
   animation: menu-in 140ms ease;
 }
 
@@ -327,7 +349,7 @@
 }
 
 @media (max-width: 760px) {
-  .surf-timer { bottom: 186px; max-width: calc(100% - 24px); }
+  .surf-timer { top: 10px; max-width: calc(100% - 24px); padding: 6px 14px; }
   .surf-timer-time { font-size: 26px; }
   .surf-timer-line { font-size: 9px; white-space: normal; text-align: center; }
   .surf-pvp { top: 108px; bottom: auto; left: 12px; padding: 5px 8px; font-size: 12px; gap: 5px; }

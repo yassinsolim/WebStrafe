@@ -70,18 +70,18 @@ export class ArmorMaterial extends MeshStandardMaterial {
     this.slotColor[S.accent].copy(accent);
     // the undersuit is charcoal with a hint of the secondary paint
     this.slotColor[S.suit].set(0.028, 0.03, 0.034).lerp(secondary.clone().multiplyScalar(0.3), 0.15);
-    this.slotColor[S.dark].set(0.032, 0.034, 0.038);
+    this.slotColor[S.dark].set(0.025, 0.027, 0.031);
     const glow = toneMap === 'aces' ? { color: TEAM_LIGHT[team], strength: TEAM_GLOW_STRENGTH } : WORLD_TEAM_LIGHT[team];
     const light = new Color(glow.color);
     this.slotColor[S.light].set(light.r, light.g, light.b);
     // tinted glass: the accent paint, deep and glossy, so reflections take its colour
     this.slotColor[S.visor].copy(accent).multiplyScalar(0.22).addScalar(0.004);
-    this.slotColor[S.metal].set(0.6, 0.61, 0.63);
+    this.slotColor[S.metal].set(0.56, 0.58, 0.61);
     this.slotColor[S.cloth].copy(secondary).multiplyScalar(0.85);
     this.slotColor[S.trim].copy(accent).multiplyScalar(0.9);
-    // synthetic muscle: near black, leaning towards the secondary paint
-    this.slotColor[S.muscle].set(0.014, 0.015, 0.018).lerp(secondary, 0.16);
-    // glow lines: the accent at full brightness, so dark accents still light up
+    // glove base & combat under-sleeve: deep charcoal neoprene/ripstop leaning toward secondary
+    this.slotColor[S.muscle].set(0.016, 0.018, 0.021).lerp(secondary, 0.16);
+    // subtle tactical piping / accent trim: accent hue at crisp saturation
     this.slotColor[S.glow].copy(accent).divideScalar(Math.max(accent.x, accent.y, accent.z, 0.05));
 
     const paint = (slot: number, glossier = 0) =>
@@ -90,14 +90,14 @@ export class ArmorMaterial extends MeshStandardMaterial {
     paint(S.secondary, -0.04);
     paint(S.accent, 0.06);
     this.slotPbr[S.suit].set(0.86, 0, 0);
-    this.slotPbr[S.dark].set(0.5, 0.25, 0);
+    this.slotPbr[S.dark].set(0.56, 0.08, 0);
     this.slotPbr[S.light].set(0.35, 0, glow.strength);
     this.slotPbr[S.visor].set(0.07, 0.55, 0);
     this.slotPbr[S.metal].set(0.3, 1, 0);
     this.slotPbr[S.cloth].set(0.92, 0, 0);
     this.slotPbr[S.trim].set(0.88, 0, 0);
-    this.slotPbr[S.muscle].set(0.8, 0, 0);
-    this.slotPbr[S.glow].set(0.4, 0, 4);
+    this.slotPbr[S.muscle].set(0.84, 0, 0);
+    this.slotPbr[S.glow].set(0.45, 0, 1.35);
     this.wear.value = finish.wear;
     this.camo.value = finish.camo ? 1 : 0;
   }
@@ -211,8 +211,8 @@ if (armorPaint) {
   armorRough = mix(armorRough, 0.34, bare);
   armorColor *= mix(1.0, 0.72 + 0.28 * armorAo, uWear);
 #ifndef ARMOR_SIMPLE
-  // hand painted plates are never one flat colour: a faint blotchy variation
-  armorColor *= 0.94 + 0.12 * armorNoise(vBindPos * 9.0 + 3.7);
+  // subtle natural material tone variation (leather/fabric never flat plastic)
+  armorColor *= 0.975 + 0.05 * armorNoise(vBindPos * 9.0 + 3.7);
 #endif
   // every finish: a faint lighter rim on the bevels catches light like real edge wear
   armorColor *= 1.0 + 0.12 * smoothstep(0.4, 0.9, armorEdge);

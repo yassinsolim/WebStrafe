@@ -228,26 +228,29 @@ def detail_shader(mat, spec):
     roughness_source = None
     v1 = _coords(nt, (1.0, 1.0, 1.0))
     if kind == "brushed":
-        v = _coords(nt, (10.0, 800.0, 800.0))
-        height = _noise(nt, v, 1.0, 2.0, 0.5)
-        patina = _noise(nt, _coords(nt, (55.0, 180.0, 180.0)), 1.0, 5.0, 0.65)
-        scan_raw = _detail_texture(nt, "metal009_r.jpg", 0.12)
-        scan = _math(nt, "MINIMUM", _math(nt, "MAXIMUM", _math(nt, "MULTIPLY", _math(nt, "SUBTRACT", scan_raw, 0.32), 2.6), 0.0), 1.0)
-        scratches = _detail_texture(nt, "scratches005.jpg", 0.19)
-        distance, rough_var = 0.000035, 0.38
-        roughness_source = _math(nt, "MINIMUM", _math(nt, "ADD", _math(nt, "MULTIPLY", scan, 0.8),
-                               _math(nt, "MULTIPLY", patina, 0.3)), 1.0)
+        # Clean directional CS2 satin-brushed stainless steel: fine linear grind
+        # striations along the blade, crisp controlled specular breakup, no muddy
+        # charcoal blotches.
+        v = _coords(nt, (18.0, 1400.0, 1400.0))
+        height = _noise(nt, v, 1.0, 2.5, 0.52)
+        fine_grain = _noise(nt, _coords(nt, (95.0, 380.0, 380.0)), 1.0, 4.0, 0.55)
+        scan_raw = _detail_texture(nt, "metal009_r.jpg", 0.14)
+        scan = _math(nt, "MINIMUM", _math(nt, "MAXIMUM", _math(nt, "MULTIPLY", _math(nt, "SUBTRACT", scan_raw, 0.32), 2.5), 0.0), 1.0)
+        scratches = _detail_texture(nt, "scratches005.jpg", 0.20)
+        distance, rough_var = 0.00004, 0.26
+        roughness_source = _math(nt, "MINIMUM", _math(nt, "ADD", _math(nt, "MULTIPLY", scan, 0.72),
+                               _math(nt, "MULTIPLY", fine_grain, 0.32)), 1.0)
         roughness_source = _math(nt, "MAXIMUM", _math(nt, "SUBTRACT", roughness_source,
-                                 _math(nt, "MULTIPLY", scratches, 0.32)), 0.0)
-        height = _math(nt, "SUBTRACT", height, _math(nt, "MULTIPLY", scratches, 0.5))
-        color_fac = _math(nt, "ADD", _math(nt, "MULTIPLY", scan, 0.55), _math(nt, "MULTIPLY", patina, 0.45))
+                                 _math(nt, "MULTIPLY", scratches, 0.22)), 0.0)
+        height = _math(nt, "SUBTRACT", height, _math(nt, "MULTIPLY", scratches, 0.32))
+        color_fac = _math(nt, "ADD", _math(nt, "MULTIPLY", scan, 0.45), _math(nt, "MULTIPLY", fine_grain, 0.55))
         if base2 == base:
-            base2 = tuple(channel * 0.32 for channel in base[:3]) + (1.0,)
+            base2 = tuple(channel * 0.80 for channel in base[:3]) + (1.0,)
     elif kind == "polished":
-        v = _coords(nt, (20.0, 1200.0, 1200.0))
-        height = _noise(nt, v, 1.0, 2.0, 0.5)
-        distance, rough_var = 0.00001, 0.03
-        roughness_source = _detail_texture(nt, "metal009_r.jpg", 0.12)
+        v = _coords(nt, (24.0, 1600.0, 1600.0))
+        height = _noise(nt, v, 1.0, 2.0, 0.45)
+        distance, rough_var = 0.000008, 0.025
+        roughness_source = _detail_texture(nt, "metal009_r.jpg", 0.14)
     elif kind == "bead":
         height = _noise(nt, v1, 3800.0, 1.0, 0.5)
         distance, rough_var = 0.00004, 0.05

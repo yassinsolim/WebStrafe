@@ -1,5 +1,5 @@
 import { Group, Mesh, type Object3D, Scene, Vector3 } from 'three';
-import { sharedGltfLoader } from '../assets/gltfLoader';
+import { loadGlb } from '../assets/gltfLoader';
 import { getKnife, type KnifeId } from '../combat/knives';
 import { buildProceduralKnife, disposeProceduralKnife, KNIFE_NODES } from '../cosmetics/ProceduralKnife';
 import { applyKnifeFinish } from '../cosmetics/finishes/applyFinish';
@@ -104,7 +104,7 @@ let katanaRetryAt = 0;
 export function remoteKatanaTemplate(): Group | null {
   if (!katanaTemplate && !katanaLoading && performance.now() >= katanaRetryAt) {
     katanaLoading = true;
-    sharedGltfLoader().loadAsync(KATANA_URL).then((gltf) => {
+    loadGlb(KATANA_URL).then((gltf) => {
       const wrapper = new Group();
       wrapper.name = 'RemoteKatanaTemplate';
       // same hold as the knives: knife +x along the hand bone's pointing axis

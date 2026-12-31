@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { KnifeCosmetic } from '../../network/cosmetics';
 
 const loadAsync = vi.hoisted(() => vi.fn());
-vi.mock('../../assets/gltfLoader', () => ({ sharedGltfLoader: () => ({ loadAsync }) }));
+vi.mock('../../assets/gltfLoader', () => ({ loadGlb: loadAsync }));
 
 const pick = (seed: number): KnifeCosmetic => ({ id: 'karambit', finish: 'case_hardened', wear: 0.1, seed });
 

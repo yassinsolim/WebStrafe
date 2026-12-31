@@ -2,11 +2,11 @@ import { type BufferGeometry, Color, Group, Mesh, type MeshStandardMaterial } fr
 import type { PlayerModel } from '../network/types';
 import { createPlayerModel } from '../multiplayer/ProceduralPlayer';
 import { applyKnifeIdlePose, applyMenuIdlePose, buildArmRig, type ArmRig } from '../multiplayer/playerRig';
-import { ArmorCharacter } from './ArmorCharacter';
+import { ArmorCharacter, redressCharacters } from './ArmorCharacter';
 import { CharacterLibrary } from './library';
 import type { CharacterLook } from './look';
-import type { CharacterToneMap } from './catalog';
-import { loadSkins } from './skins';
+import { BODIES, type BodyId, type CharacterToneMap } from './catalog';
+import { loadSkin, loadSkinDetail } from './skins';
 
 export interface CharacterOptions {
   /**
@@ -33,29 +33,94 @@ export interface CharacterHandle {
   dispose(): void;
 }
 
-let libraryPromise: Promise<CharacterLibrary | null> | null = null;
+interface BodyLoad {
+  /** good enough to show (a skin's fine detail may still be on its way) */
+  shown: Promise<boolean>;
+  /** everything there is */
+  complete: Promise<boolean>;
+}
+
+let library = new CharacterLibrary();
+library.request = requestBody;
+const loads = new Map<BodyId, BodyLoad>();
+const missing = new Set<BodyId>();
 
 /**
- * loads the armor library once (about 1-2 MB). resolves null when it can't be
- * fetched, callers then fall back to the old procedural soldiers.
+ * bodies load one by one, a player on a slow link only waits for the one worn
+ * in front of them: a skin is about 1 to 2 mb, the armor kit 6.
  */
-export function loadCharacterLibrary(): Promise<CharacterLibrary | null> {
-  libraryPromise ??= Promise.all([CharacterLibrary.load(), loadSkins()])
-    .then(([library, skins]) => {
-      library.skins = skins;
-      return library;
-    })
-    .catch((error: unknown) => {
+function loadBody(body: BodyId): BodyLoad {
+  const running = loads.get(body);
+  if (running) return running;
+  const shown = fetchBody(body).then(
+    () => true,
+    (error: unknown) => {
       // eslint-disable-next-line no-console
-      console.warn('[Characters] armor library failed to load, using fallback models:', error);
-      return null;
-    });
-  return libraryPromise;
+      console.warn(`[Characters] ${body} failed to load:`, error);
+      missing.add(body);
+      return false;
+    },
+  );
+  const load: BodyLoad = {
+    shown: shown.then((ok) => {
+      redressCharacters(body);
+      return ok;
+    }),
+    complete: shown.then(async (ok) => {
+      const skin = body === 'kit' ? undefined : library.skins.get(body);
+      if (!skin) return ok;
+      // without the detail the skin still wears its colours
+      await loadSkinDetail(skin).catch(() => undefined);
+      redressCharacters(body);
+      return ok;
+    }),
+  };
+  loads.set(body, load);
+  return load;
+}
+
+async function fetchBody(body: BodyId): Promise<void> {
+  if (body === 'kit') await library.loadKit();
+  else library.skins.set(body, await loadSkin(body));
+}
+
+/** a skin that can't be loaded is replaced by the kit */
+function requestBody(body: BodyId): boolean {
+  const wanted = missing.has(body) ? 'kit' : body;
+  if (library.hasBody(wanted) || missing.has(wanted)) return false;
+  void loadBody(wanted);
+  return true;
+}
+
+/**
+ * loads one body (or the kit in its place) and resolves with the library, or
+ * null when neither can be fetched: callers then fall back to the old
+ * procedural soldiers. `detail: false` settles as soon as it can be shown.
+ */
+export async function loadCharacterBody(body: BodyId, { detail = true } = {}): Promise<CharacterLibrary | null> {
+  for (const id of body === 'kit' ? [body] : [body, 'kit' as const]) {
+    const load = loadBody(id);
+    if (await (detail ? load.complete : load.shown)) return library;
+  }
+  return null;
+}
+
+/** every body there is (dev tools; the game loads them one by one) */
+export async function loadCharacterLibrary(): Promise<CharacterLibrary | null> {
+  const loaded = await Promise.all(BODIES.map((body) => loadBody(body).complete));
+  return loaded.some(Boolean) ? library : null;
 }
 
 /** test and tooling hook: use an already loaded library */
-export function provideCharacterLibrary(library: CharacterLibrary | null): void {
-  libraryPromise = Promise.resolve(library);
+export function provideCharacterLibrary(provided: CharacterLibrary | null): void {
+  library = provided ?? new CharacterLibrary();
+  loads.clear();
+  missing.clear();
+  for (const body of BODIES) {
+    const shown = Promise.resolve(library.hasBody(body));
+    loads.set(body, { shown, complete: shown });
+    if (!library.hasBody(body)) missing.add(body);
+  }
 }
 
 // fallback when the library is missing: the old procedural body, tinted
@@ -158,5 +223,5 @@ export async function createCharacter(
   team: PlayerModel,
   options: CharacterOptions = {},
 ): Promise<CharacterHandle> {
-  return createCharacterSync(await loadCharacterLibrary(), look, team, options);
+  return createCharacterSync(await loadCharacterBody(look.skin, { detail: false }), look, team, options);
 }

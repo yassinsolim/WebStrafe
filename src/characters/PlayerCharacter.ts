@@ -2,7 +2,7 @@ import type { Scene, Vector3 } from 'three';
 import type { AttackKind, PlayerModel } from '../network/types';
 import type { MainMenu } from '../ui/MainMenu';
 import { CustomizeScreen } from '../ui/customize/CustomizeScreen';
-import { loadCharacterLibrary } from './CharacterFactory';
+import { loadCharacterBody } from './CharacterFactory';
 import { LocalAvatar } from './LocalAvatar';
 import { encodeLook, looksEqual, type CharacterLook } from './look';
 import { hasStoredLook, loadLook } from './lookStore';
@@ -37,8 +37,8 @@ export class PlayerCharacter {
     this.avatar = new LocalAvatar(this.lookValue, this.team);
     options.worldScene.add(this.avatar.root);
     options.viewmodel?.setArmsLook(this.lookValue, this.team);
-    // start fetching the armor library behind the menu
-    void loadCharacterLibrary();
+    // start fetching the body it wears; the others can wait until someone wears them
+    void loadCharacterBody(this.lookValue.skin);
   }
 
   get look(): CharacterLook {

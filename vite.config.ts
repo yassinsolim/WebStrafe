@@ -19,6 +19,14 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // three rarely changes, so returning players keep it across our releases
+        manualChunks: (id) => (/[\\/]node_modules[\\/]three(-mesh-bvh)?[\\/]/.test(id) ? 'three' : undefined),
+      },
+    },
+  },
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts', 'server/**/*.test.ts', 'tools/**/*.test.ts'],

@@ -56,9 +56,9 @@ export const HAND_POSES: Readonly<Record<HandPoseName, HandPose>> = {
   awp: {
     index: [-1, 83, -12], middle: [57, 26, 15], ring: [57, 26, 15], pinky: [52, 24, 13], thumb: [61, -32, -11],
   },
-  // palm up under the forend, fingers up the right side, thumb up the left
+  // palm up under the forend, fingers up the right side, thumb tucked naturally forward along the left forend cheek
   awpForend: {
-    index: [0, 62, 41], middle: [22, 51, 34], ring: [44, 26, 18], pinky: [40, 24, 16], thumb: [39, -44, 16],
+    index: [0, 62, 41], middle: [22, 51, 34], ring: [44, 26, 18], pinky: [40, 24, 16], thumb: [14, -8, 12],
   },
   // bolt knob, lifted or pulled back: index and middle wrapped round the knob and handle
   awpBolt: {
