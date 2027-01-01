@@ -72,8 +72,9 @@ server/index.ts
 - A visible target no longer freezes the bot in place. After acquisition it
   advances to engagement distance, alternates lateral strafes, and backs away
   when the target is too close. Airborne bots continue tracking target height.
-- Tracking is capped at 3.2 radians per second. Aim wander uses a 0.0075-radian
-  base and caps its world-space amplitude at 0.20 m. Firing also requires
+- Bots aim with a simulated hand (`BotAim`): Fitts's law sets how long each flick
+  takes, flicks can land long or short, and a second movement corrects them. Aim
+  wander caps its world-space amplitude at 0.20 m. Firing also requires
   alignment within a 0.14 m window at the target's distance, rather than
   accepting a fixed angle that misses by metres at range.
 - The acquisition hold, reaction delay, first warning shot, line-of-sight
@@ -82,6 +83,18 @@ server/index.ts
 - Seeded flat-ground tests cover moving targets at 15, 40 and 80 m, require
   more than 2 m of lateral movement, and require over 60% hits after the three
   scripted opening rounds. Actual hit rate still depends on movement and cover.
+
+## Play styles
+
+`BotArchetypes` deals three styles out in turn: **entry** closes in and chases,
+**anchor** keeps its distance and holds the corner you left by, **flanker** comes
+at your last position from the side.
+
+- A target that comes into view is noticed after 0.15 to 0.5 s. Until then the bot
+  still acts on where it last saw you. The reaction delay before a shot adds to that.
+- Out of sight, a bot remembers your last position for 9 to 12 s. Running steps within
+  18 m give it a rough direction. Moving slower than 2 m/s is silent.
+- `HumanlikeBots.test.ts` covers reactions, aim, memory and bot duels for every style.
 
 ## Non-goals / honest limitations
 

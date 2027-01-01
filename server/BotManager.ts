@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { BOT_ARCHETYPES, botArchetypeFor } from '../src/combat/BotArchetypes';
 import { BotController } from '../src/combat/BotController';
 import {
   BotTargetMemory,
@@ -148,6 +149,7 @@ export class BotManager {
         const perception = bot.targetMemory.observe({
           observer: eye,
           yawRad: bot.controller.getYawRad(),
+          dtSec: dt,
           candidates: targets,
           hasLineOfSight: (targetFeet) =>
             !world.world.segmentIntersectsGeometry(
@@ -321,7 +323,8 @@ export class BotManager {
           -(world.spawn.position.x - spawn.x),
           -(world.spawn.position.z - spawn.z),
         ) * 180) / Math.PI;
-      const controller = new BotController(spawn, yawDeg);
+      const style = BOT_ARCHETYPES[botArchetypeFor(i)];
+      const controller = new BotController(spawn, yawDeg, style);
       this.arena.addPlayer(id, mapId, BOT_WEAPON, BOT_DAMAGE_SCALE);
       this.arena.setPosition(id, toTuple(spawn), mapId);
       this.arena.protectSpawn(id, Date.now());
@@ -331,7 +334,7 @@ export class BotManager {
         name,
         model,
         controller,
-        targetMemory: new BotTargetMemory(),
+        targetMemory: new BotTargetMemory(style.memorySec),
         spawn: spawn.clone(),
         yawDeg,
       });

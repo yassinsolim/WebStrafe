@@ -284,6 +284,15 @@ export function createSeededRandom(seed: number): () => number {
   };
 }
 
+/** Approximate standard-normal sample (Box–Muller). */
+export function gaussian(random: () => number): number {
+  let u = 0;
+  let v = 0;
+  while (u === 0) u = random();
+  while (v === 0) v = random();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+
 function clamp01(value: number): number {
   return value < 0 ? 0 : value > 1 ? 1 : value;
 }

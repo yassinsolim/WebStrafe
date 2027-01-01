@@ -1,14 +1,23 @@
 import { Vector3 } from 'three';
+import { footstepInterval } from '../audio/audioMath';
+import { gaussian } from './Inaccuracy';
 
 /** A deliberately narrower visual cone than the player's desktop camera. */
 export const BOT_VISION_HALF_FOV_RAD = (55 * Math.PI) / 180;
 /** Keeps natural one-bot shots inside the desktop player's view. */
 export const BOT_ENCOUNTER_HALF_FOV_RAD = (48 * Math.PI) / 180;
+/** How far running steps carry, metres. */
+export const BOT_HEARING_RANGE = 18;
+/** Slower than this, ducking included, makes no footstep for players either. */
+const FOOTSTEP_MIN_SPEED = 2;
+/** Spread of a footstep's guessed direction (radians) and distance (share). */
+const HEARING_ANGLE_ERROR = 0.14;
+const HEARING_DISTANCE_ERROR = 0.15;
 
 export interface BotPerception {
   /** Stable identity is required so changing targets restarts reaction state. */
   targetId?: string | null;
-  /** Visible position or the last position actually seen; never a hidden live position. */
+  /** Visible position, or the last one seen or roughly heard; never a hidden live position. */
   targetFeet: Vector3 | null;
   /** True only when both the visual cone and map line of sight accept the target. */
   targetVisible?: boolean;
@@ -21,11 +30,15 @@ export interface BotTargetCandidate {
   /** Current camera orientation, when supplied by an authoritative transport. */
   viewYawRad?: number;
   viewPitchRad?: number;
+  /** Metres per second. Without it the target is silent. */
+  velocity?: readonly [number, number, number];
 }
 
 export interface BotObservation {
   observer: Vector3;
   yawRad: number;
+  /** Time since the last observation. */
+  dtSec?: number;
   candidates: readonly BotTargetCandidate[];
   hasLineOfSight(targetFeet: Vector3, candidate: BotTargetCandidate): boolean;
   /**
@@ -87,14 +100,24 @@ export function isBotWithinTargetView(
 }
 
 /**
- * Stateful visual memory for one bot. Exact target coordinates are copied only
+ * What one bot remembers of its target. Exact target coordinates are copied only
  * after a FOV + LOS observation. While hidden, decisions receive the last seen
- * position rather than the candidate's continuously changing true position.
+ * position, or a guess from nearby footsteps, rather than the candidate's
+ * continuously changing true position. Both fade after `memorySec`.
  */
 export class BotTargetMemory {
   private targetId: string | null = null;
   private readonly lastSeenFeet = new Vector3();
   private hasLastSeen = false;
+  /** False while the target has only been heard: seeing it still has to pass `canAcquire`. */
+  private sighted = false;
+  private ageSec = 0;
+  private stepSec = 0;
+
+  constructor(
+    private readonly memorySec = Infinity,
+    private readonly random: () => number = Math.random,
+  ) {}
 
   public observe(observation: BotObservation): BotPerception {
     const visible: Array<{ candidate: BotTargetCandidate; distanceSq: number }> = [];
@@ -103,7 +126,7 @@ export class BotTargetMemory {
     for (const candidate of observation.candidates) {
       if (!candidate.alive) continue;
       if (candidate.id === this.targetId) currentAlive = true;
-      const alreadyTracked = candidate.id === this.targetId;
+      const alreadyTracked = this.sighted && candidate.id === this.targetId;
       if (
         !isWithinBotVisualFov(observation.observer, observation.yawRad, candidate.feet)
         || !observation.hasLineOfSight(candidate.feet, candidate)
@@ -130,6 +153,8 @@ export class BotTargetMemory {
       this.targetId = selected.candidate.id;
       this.lastSeenFeet.copy(selected.candidate.feet);
       this.hasLastSeen = true;
+      this.sighted = true;
+      this.ageSec = 0;
       return {
         targetId: this.targetId,
         targetFeet: this.lastSeenFeet.clone(),
@@ -137,7 +162,9 @@ export class BotTargetMemory {
       };
     }
 
-    if (this.targetId && currentAlive && this.hasLastSeen) {
+    this.ageSec += observation.dtSec ?? 0;
+    if (this.listen(observation)) currentAlive = true;
+    if (this.targetId && currentAlive && this.hasLastSeen && this.ageSec < this.memorySec) {
       return {
         targetId: this.targetId,
         targetFeet: this.lastSeenFeet.clone(),
@@ -149,9 +176,48 @@ export class BotTargetMemory {
     return { targetId: null, targetFeet: null, targetVisible: false };
   }
 
+  /** Places the nearest running target roughly, once per footstep. */
+  private listen({ observer, candidates, dtSec = 0 }: BotObservation): boolean {
+    this.stepSec -= dtSec;
+    if (this.stepSec > 0) return false;
+    let source: BotTargetCandidate | null = null;
+    let sourceSpeed = 0;
+    let nearest = BOT_HEARING_RANGE;
+    for (const candidate of candidates) {
+      if (!candidate.alive || !candidate.velocity) continue;
+      if (this.targetId !== null && candidate.id !== this.targetId) continue;
+      const [vx, vy, vz] = candidate.velocity;
+      const speed = Math.hypot(vx, vz);
+      const distance = candidate.feet.distanceTo(observer);
+      // Falling and jumping are silent; a run up a slope is not.
+      if (speed < FOOTSTEP_MIN_SPEED || Math.abs(vy) > speed * 0.5 || distance > nearest) continue;
+      source = candidate;
+      sourceSpeed = speed;
+      nearest = distance;
+    }
+    if (!source) return false;
+
+    this.stepSec = footstepInterval(sourceSpeed);
+    const dx = source.feet.x - observer.x;
+    const dz = source.feet.z - observer.z;
+    const angle = Math.atan2(dx, dz) + HEARING_ANGLE_ERROR * gaussian(this.random);
+    const distance = Math.hypot(dx, dz) * Math.max(0.5, 1 + HEARING_DISTANCE_ERROR * gaussian(this.random));
+    this.targetId = source.id;
+    this.lastSeenFeet.set(
+      observer.x + Math.sin(angle) * distance,
+      source.feet.y,
+      observer.z + Math.cos(angle) * distance,
+    );
+    this.hasLastSeen = true;
+    this.ageSec = 0;
+    return true;
+  }
+
   public clear(): void {
     this.targetId = null;
     this.hasLastSeen = false;
+    this.sighted = false;
+    this.ageSec = 0;
     this.lastSeenFeet.set(0, 0, 0);
   }
 }

@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { BOT_ARCHETYPES, botArchetypeFor } from '../combat/BotArchetypes';
 import { BotController } from '../combat/BotController';
 import {
   BotTargetMemory,
@@ -121,6 +122,7 @@ export class HostSimulation {
   private readonly humanHasEnteredCombat = new Set<string>();
   private readonly humanPausedAtMs = new Map<string, number>();
   private readonly humanLastCombatAtMs = new Map<string, number>();
+  private readonly humanVelocities = new Map<string, [number, number, number]>();
   private readonly humanViews = new Map<string, { yaw: number; pitch: number }>();
   /** latest weapon each human reported in their state */
   private readonly humanWeapons = new Map<string, WeaponId>();
@@ -154,7 +156,8 @@ export class HostSimulation {
       const yawDeg =
         (Math.atan2(-(spawn.position.x - seed.x), -(spawn.position.z - seed.z)) * 180) / Math.PI;
 
-      const controller = new BotController(seed, yawDeg);
+      const style = BOT_ARCHETYPES[botArchetypeFor(i)];
+      const controller = new BotController(seed, yawDeg, style);
       this.arena.addPlayer(id, MAP_ID, BOT_WEAPON, BOT_DAMAGE_SCALE);
       this.arena.setPosition(id, tuple(seed), MAP_ID);
       this.arena.protectSpawn(id, Date.now());
@@ -163,7 +166,7 @@ export class HostSimulation {
         name,
         model,
         controller,
-        targetMemory: new BotTargetMemory(),
+        targetMemory: new BotTargetMemory(style.memorySec),
         spawn: seed.clone(),
         yawDeg,
       });
@@ -207,6 +210,8 @@ export class HostSimulation {
       }
       this.arena.setPosition(h.id, h.position, MAP_ID, h.t ?? now, h.velocity, h.yaw, h.duck);
       this.humanPositions.set(h.id, new Vector3(h.position[0], h.position[1], h.position[2]));
+      if (h.velocity) this.humanVelocities.set(h.id, h.velocity);
+      else this.humanVelocities.delete(h.id);
       this.humanCombatReady.set(h.id, h.combatReady);
       if (Number.isFinite(h.yaw) && Number.isFinite(h.pitch)) {
         this.humanViews.set(h.id, { yaw: h.yaw as number, pitch: h.pitch as number });
@@ -250,6 +255,7 @@ export class HostSimulation {
         this.humanPausedAtMs.delete(id);
         this.humanLastCombatAtMs.delete(id);
         this.humanViews.delete(id);
+        this.humanVelocities.delete(id);
         this.humanWeapons.delete(id);
         this.humanClocks.delete(id);
         this.resetBotEngagement();
@@ -478,6 +484,7 @@ export class HostSimulation {
       const perception = bot.targetMemory.observe({
         observer: eye,
         yawRad: bot.controller.getYawRad(),
+        dtSec: dt,
         candidates: targets,
         hasLineOfSight: (targetFeet) =>
           !this.world.segmentIntersectsGeometry(
@@ -540,6 +547,7 @@ export class HostSimulation {
     this.humanPositions.clear();
     this.humanCombatReady.clear();
     this.humanViews.clear();
+    this.humanVelocities.clear();
     this.humanClocks.clear();
   }
 
@@ -613,6 +621,7 @@ export class HostSimulation {
           alive: true,
           viewYawRad: view?.yaw,
           viewPitchRad: view?.pitch,
+          velocity: this.humanVelocities.get(id),
         });
       }
     }
