@@ -26,7 +26,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('CreditsPanel', () => {
   it('renders the intro and one group per category with its label', () => {
     const section = new El();
-    vi.stubGlobal('document', { createElement: (tag: string) => new El() });
+    vi.stubGlobal('document', { createElement: () => new El() });
     new CreditsPanel(section as unknown as HTMLElement);
     const [intro, list] = section.children;
     expect(intro.className).toBe('menu-section-hint');
@@ -44,7 +44,7 @@ describe('CreditsPanel', () => {
 
   it('each entry shows its title, author, and licence, linking only when a URL is given', () => {
     const section = new El();
-    vi.stubGlobal('document', { createElement: (tag: string) => new El() });
+    vi.stubGlobal('document', { createElement: () => new El() });
     new CreditsPanel(section as unknown as HTMLElement);
     const list = section.children[1];
     const entry = list.children[0].children[1]; // first entry below the heading
@@ -63,7 +63,7 @@ describe('CreditsPanel', () => {
 
   it('adds a manifest map with an author, and skips webstrafe-made ones', () => {
     const section = new El();
-    vi.stubGlobal('document', { createElement: (tag: string) => new El() });
+    vi.stubGlobal('document', { createElement: () => new El() });
     const panel = new CreditsPanel(section as unknown as HTMLElement);
     const list = section.children[1];
     // the maps category renders first and lists every credited registry map
@@ -82,7 +82,7 @@ describe('CreditsPanel', () => {
         license: 'MIT', scenePath: 'c.glb', metaPath: 'c.json',
       },
     ];
-    vi.stubGlobal('document', { createElement: (tag: string) => new El() });
+    vi.stubGlobal('document', { createElement: () => new El() });
     panel.setMaps(maps);
     vi.unstubAllGlobals();
     const mapsGroup = list.children[0];
