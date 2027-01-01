@@ -34,7 +34,7 @@ describe('knife materials', () => {
       ['blade', 'knife_blade'],
       ['edge', 'knife_edge'],
       ['handle', 'knife_handle'],
-      ['accent', 'knife_accent'],
+      ['accent', 'knife_metal'], // the default shape's dark accent reads as metal
       ['pin', 'knife_pin'],
       ['liner', 'knife_liner'],
     ];
