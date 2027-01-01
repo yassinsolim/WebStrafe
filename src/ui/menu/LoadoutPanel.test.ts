@@ -17,7 +17,7 @@ const stage = vi.hoisted(() => ({
 vi.mock('./FinishPicker', () => ({
   FinishPicker: class {
     readonly element: HTMLElement;
-    constructor(callbacks: { onChange(selection: KnifeFinishSelection): void }) {
+    constructor(_callbacks: { onChange(selection: KnifeFinishSelection): void }) {
       this.element = document.createElement('section');
       this.element.className = 'set-group finish-panel';
       stage.picker.element = this.element;
@@ -138,7 +138,7 @@ const cardNamed = (section: El, name: string): El =>
 describe('LoadoutPanel', () => {
   it('builds the primary and secondary firearm slots with stats', () => {
     const section = new El();
-    new LoadoutPanel(section, { onKnifeSelected: vi.fn() });
+    new LoadoutPanel(section as unknown as HTMLElement, { onKnifeSelected: vi.fn() });
     const slots = section.children.filter((c) => asEl(c).className === 'loadout-slots') as El[];
     const slotList = slots[0].children.filter((c) => asEl(c).dataset.weapon) as El[];
     expect(slotList.map((s) => s.dataset.weapon)).toEqual(['awp', 'deagle']);
@@ -152,7 +152,7 @@ describe('LoadoutPanel', () => {
   it('clicking a knife card reports the selection and marks it equipped', () => {
     const onKnifeSelected = vi.fn();
     const section = new El();
-    new LoadoutPanel(section, { onKnifeSelected });
+    new LoadoutPanel(section as unknown as HTMLElement, { onKnifeSelected });
     const card = cardNamed(section, 'Karambit');
     card.dispatch('click');
     expect(onKnifeSelected).toHaveBeenCalledTimes(1);
@@ -165,7 +165,7 @@ describe('LoadoutPanel', () => {
   it('clicking the same card twice reports the knife once', () => {
     const onKnifeSelected = vi.fn();
     const section = new El();
-    new LoadoutPanel(section, { onKnifeSelected });
+    new LoadoutPanel(section as unknown as HTMLElement, { onKnifeSelected });
     const card = knifeCards(section)[0];
     card.dispatch('click');
     card.dispatch('click');
@@ -175,7 +175,7 @@ describe('LoadoutPanel', () => {
   it('setSelectedKnife reflects the stored pick without firing the callback', () => {
     const onKnifeSelected = vi.fn();
     const section = new El();
-    const panel = new LoadoutPanel(section, { onKnifeSelected });
+    const panel = new LoadoutPanel(section as unknown as HTMLElement, { onKnifeSelected });
     panel.setSelectedKnife('butterfly');
     expect(onKnifeSelected).not.toHaveBeenCalled();
     const card = cardNamed(section, 'Butterfly Knife');
@@ -186,7 +186,7 @@ describe('LoadoutPanel', () => {
   it('the knife slot names the knife and its finish', () => {
     const onKnifeSelected = vi.fn();
     const section = new El();
-    const panel = new LoadoutPanel(section, { onKnifeSelected });
+    const panel = new LoadoutPanel(section as unknown as HTMLElement, { onKnifeSelected });
     panel.setSelectedKnife('butterfly');
     panel.setKnifeFinish({ finishId: 'fade', wear: 0.2, seed: 4 });
     const slots = walk(section).filter((c) => c.className.includes('loadout-slot-knife'));
@@ -199,7 +199,7 @@ describe('LoadoutPanel', () => {
   it('a finish change through the picker updates the knife slot text', async () => {
     const onKnifeFinishChanged = vi.fn();
     const section = new El();
-    const panel = new LoadoutPanel(section, { onKnifeSelected: vi.fn(), onKnifeFinishChanged });
+    const panel = new LoadoutPanel(section as unknown as HTMLElement, { onKnifeSelected: vi.fn(), onKnifeFinishChanged });
     // the stored panel selection reaches the picker through the mocked FinishPicker
     const picker = stage.picker;
     panel.setKnifeFinish({ finishId: 'marble_fade', wear: 0.05, seed: 2 });
