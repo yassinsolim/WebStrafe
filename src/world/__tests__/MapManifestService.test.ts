@@ -4,7 +4,6 @@
 //   npm test
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadBuiltinManifest } from '../MapManifestService';
-import type { MapManifest } from '../types';
 
 const entry = { id: 'grove', name: 'The Grove', author: 'a', source: 's', license: 'l', scenePath: 'scene.glb', metaPath: 'meta.json' };
 
