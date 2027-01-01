@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { FakeAudioContext, asContext, reaches, type FakeGain } from './__tests__/fakeAudioContext';
+import { FakeAudioContext, asContext } from './__tests__/fakeAudioContext';
 import { createVoice, tone, noise, partials, click } from './synth';
 
 // a voice on the fake context with a deterministic random
 const voice = (t = 1, rand = () => 0.5) => {
-  const ctx = new FakeAudioContext();
+  const ctx = asContext(new FakeAudioContext());
   return createVoice(ctx, ctx.destination, t, {
     pitch: 1,
     intensity: 0.5,
@@ -12,12 +12,6 @@ const voice = (t = 1, rand = () => 0.5) => {
     reverb: null,
     rand,
   }) as unknown as Parameters<typeof tone>[0];
-};
-
-const ampOf = (v: ReturnType<typeof voice>, index = 0) => {
-  const ctx = v.ctx as unknown as FakeAudioContext;
-  const gains = ctx.nodes.filter((n) => n.kind === 'gain') as FakeGain[];
-  return gains[index];
 };
 
 describe('synth voice layers', () => {

@@ -22,7 +22,7 @@ describe('sanitizeLeaderboardName', () => {
 describe('LeaderboardService HTTP path', () => {
   it('submits with a session token and hands back the entries', async () => {
     const entries: LeaderboardEntry[] = [
-      { name: 'str', timeMs: 12345, model: 'terrorist', at: 1 } as LeaderboardEntry,
+      { id: '1', mapId: 'surf_utopia', name: 'str', timeMs: 12345, model: 'terrorist', createdAt: '2027-01-01' },
     ];
     const calls: Array<{ url: string; body?: string }> = [];
     vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: { body?: string }) => {

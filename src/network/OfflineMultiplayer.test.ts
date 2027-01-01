@@ -5,7 +5,7 @@ import type { MultiplayerTransport } from './MultiplayerTransport';
 describe('OfflineMultiplayer', () => {
   it('never connects, but the map still shows', () => {
     const mp = new OfflineMultiplayer();
-    mp.join('surf_utopia', 'solo', 'terrorist');
+    mp.join('surf_utopia');
     mp.connect();
     mp.disconnect();
     expect(mp.getLocalId()).toBe('offline');
@@ -34,7 +34,7 @@ describe('OfflineMultiplayer', () => {
       name: 'solo',
       crouch: false,
     } as unknown as Parameters<MultiplayerTransport['sendState']>[0]);
-    mp.sendAttack('gun');
+    mp.sendAttack('primary');
     mp.sendFire([0, 0, 0], [0, 0, -1]);
     mp.sendReload();
     mp.sendEquip('knife');

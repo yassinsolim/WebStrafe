@@ -1,13 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { formatDelta, splitDeltaMs } from './splits';
-import { RUN_TICK_RATE, type RunSplit } from './RunTimer';
+import { type RunSplit } from './RunTimer';
 
-const split = (stage: number, ticks: number): RunSplit => ({
-  stage,
-  ticks,
-  checkpoint: { x: 0, y: 0, z: 0 },
-  radius: 32,
-});
+const split = (stage: number, ticks: number): RunSplit => ({ stage, ticks });
 
 describe('formatDelta', () => {
   it('keeps the sign and three decimals, that is what surfers read', () => {

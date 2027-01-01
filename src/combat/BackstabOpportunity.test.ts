@@ -1,18 +1,18 @@
 import { describe, it, expect } from 'vitest';
 import { Vector3 } from 'three';
-import { findBackstabOpportunity, BACKSTAB_READY_SURFACE_RANGE } from './BackstabOpportunity';
+import { findBackstabOpportunity, BACKSTAB_READY_SURFACE_RANGE, type BackstabOpportunityQuery, type BackstabTarget } from './BackstabOpportunity';
 import { PLAYER_CAPSULE_RADIUS } from './CombatArena';
 import { getWeapon } from './weapons';
 
 // attacker at the origin looking down -z, target straight ahead facing away
-const base = (over: Record<string, unknown> = {}) => ({
+const base = (over: Record<string, unknown> = {}): BackstabOpportunityQuery => ({
   attackerFeet: new Vector3(0, 0, 0),
   attackerForward: new Vector3(0, 0, -1),
   targets: [
     { id: 'bot', position: [0, 0, -2], yaw: 0, alive: true },
   ],
   ...over,
-});
+} as BackstabOpportunityQuery);
 
 describe('findBackstabOpportunity', () => {
   it('a target facing away within reach and height is a backstab', () => {
@@ -50,7 +50,7 @@ describe('findBackstabOpportunity', () => {
 
   it('a wall between the attacker and the target kills the prompt', () => {
     const chance = findBackstabOpportunity(
-      base({ hasLineOfSight: (target) => target.id !== 'bot' }),
+      base({ hasLineOfSight: (target: BackstabTarget) => target.id !== 'bot' }),
     );
     expect(chance).toBeNull();
   });
