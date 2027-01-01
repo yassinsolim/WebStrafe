@@ -1,5 +1,5 @@
 import { Texture, WebGLRenderTarget } from 'three';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Bloom } from './Bloom';
 
 /** renderer stub that records which target each quad render ran on */
@@ -21,17 +21,14 @@ const trackMaterial = (bloom: Bloom) => {
     get: () => undefined,
     set: (m: { name?: string }) => { if (m?.name !== last) { last = m?.name; used.push(m?.name ?? ''); } },
   });
-  return { used, quadMaterialName: () => last };
+  return used;
 };
 
 const setSize = (bloom: Bloom, w: number, h: number) => (bloom as unknown as { setSize: (w: number, h: number) => void }).setSize(w, h);
 
-let nextId = 1;
 const anyTexture = () => new Texture();
 
 describe('Bloom mip chain sizing', () => {
-  beforeEach(() => { nextId = 1; });
-
   it('builds levelCount mip targets at half resolution stepping to 8px floor', () => {
     const bloom = new Bloom(6);
     setSize(bloom, 1280, 720);
@@ -123,6 +120,16 @@ describe('Bloom.render', () => {
     expect(afterRender()).toBe('BloomUpsample');
     bloom.render(renderer as never, anyTexture(), 1, { ...sun, strength: 0.5 });
     expect(u.strength.value).toBe(0.5);
+  });
+
+  it('walks the quad through down, shaft, and up materials every frame', () => {
+    const bloom = new Bloom(3);
+    setSize(bloom, 128, 128);
+    const used = trackMaterial(bloom);
+    bloom.render(fakeRenderer() as never, anyTexture(), 1, { x: 0.5, y: 0.5, strength: 1 });
+    expect(used[0]).toBe('BloomDownsample');
+    expect(used[used.length - 1]).toBe('BloomUpsample');
+    expect(used).toContain('SunShafts');
   });
 
   it('skips shafts entirely without enough mips or a null sun', () => {

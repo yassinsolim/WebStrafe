@@ -1,4 +1,4 @@
-import { Mesh, PerspectiveCamera, Vector3 } from 'three';
+import { BufferGeometry, Mesh, PerspectiveCamera, Vector3 } from 'three';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AirStreaks } from './AirStreaks';
 import { EFFECTS_LAYER } from './layers';
@@ -31,12 +31,14 @@ describe('AirStreaks setup', () => {
 describe('AirStreaks density', () => {
   it('maps density 0..1 to the instance count with clamping', () => {
     const streaks = make();
+    // instanceCount is an InstancedBufferGeometry field, reached through the Mesh
+    const geometry = streaks.mesh.geometry as BufferGeometry & { instanceCount: number };
     streaks.setDensity(-1);
-    expect(streaks.mesh.geometry.instanceCount).toBe(0);
+    expect(geometry.instanceCount).toBe(0);
     streaks.setDensity(0.25);
-    expect(streaks.mesh.geometry.instanceCount).toBe(Math.round(110 * 0.25));
+    expect(geometry.instanceCount).toBe(Math.round(110 * 0.25));
     streaks.setDensity(2);
-    expect(streaks.mesh.geometry.instanceCount).toBe(110);
+    expect(geometry.instanceCount).toBe(110);
   });
 });
 

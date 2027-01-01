@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Radar, type RadarFrame } from './Radar';
 
 /** a fake triangle geometry: positions + index, read like three's BufferAttribute */
@@ -47,7 +47,12 @@ class El {
 /** wires the radar with the fake element factory, exposing the root and turn */
 const make = () => {
   const created: El[] = [];
-  const track = (el: El): El => { created.push(el); return el; };
+  const track = (el: El | FakeCanvas): El => {
+    // only real elements go into the created list; canvases just get tracked by identity
+    const element = el instanceof El ? el : (el as unknown as El);
+    created.push(element);
+    return element;
+  };
   const parent = track(new El());
   vi.stubGlobal('document', {
     createElement: (tag: string) => track(tag === 'canvas' ? new FakeCanvas() : new El()),

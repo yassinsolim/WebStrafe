@@ -29,7 +29,7 @@ const compile = () => {
     new MeshStandardMaterial({ name: 'cliff' }),
     textures(),
     haze,
-  ) as { onBeforeCompile: (s: FakeShader) => void; userData: { surface?: string }; customProgramCacheKey: () => string };
+  ) as unknown as { onBeforeCompile: (s: FakeShader) => void; userData: { surface?: string }; customProgramCacheKey: () => string };
   const shader: FakeShader = {
     uniforms: {},
     vertexShader: '#include <common>\n#include <begin_vertex>\nvoid main(){}',

@@ -44,7 +44,8 @@ describe('remoteFirearm template cache', () => {
 
 describe('setRemoteFirearm', () => {
   it('returns null and starts the load when the template is not ready', async () => {
-    const { promise, resolve } = Promise.withResolvers<{ scene: Group }>();
+    let resolve!: (scene: { scene: Group }) => void;
+    const promise = new Promise<{ scene: Group }>((r) => { resolve = r; });
     loadGlb.mockReturnValueOnce(promise);
     const hand = new Bone();
     expect(remote.setRemoteFirearm(hand, 'awp')).toBeNull();
