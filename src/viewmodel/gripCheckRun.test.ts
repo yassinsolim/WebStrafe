@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ViewmodelSystem } from './ViewmodelSystem';
 import { GRIP_CHECK_FRAMES } from './gripCheckRun';
-import { KNIVES, type KnifeDef } from '../combat/knives';
+import { KNIVES } from '../combat/knives';
 import { knifeInspectCount } from './knifeClips';
 
 describe('GRIP_CHECK_FRAMES', () => {
@@ -42,7 +42,7 @@ const vmStub = (durations: Partial<Record<string, number>>): ViewmodelSystem =>
     seek: vi.fn(),
     debugGrip: () => ({ kind: 'stub', source: 'stub' }), // one live debug object per frame
     checkWrist: () => null,
-    checkKnifeGrip: () => ({ ok: true }),
+    checkKnifeGrip: () => ({ digits: [], indexToRing: null, indexKnuckleInKnife: [0, 0, 0] }),
     checkKnifeAttachment: () => null,
     debugGripOpen: () => 0,
     debugChannel: () => 0,
@@ -56,7 +56,7 @@ describe('runGripCheck', () => {
     const reports = await runGripCheck(vm, 0);
     // every knife poses the fixed frame table on its usual pass; only the daggers add the left hand
     expect(reports.every((r) => r.side === 'r' || r.knife === 'shadow_daggers')).toBe(true);
-    expect(reports.every((r) => r.check.ok)).toBe(true);
+    expect(reports.every((r) => r.check.digits.length === 0 && r.check.indexKnuckleInKnife[0] === 0)).toBe(true);
     // with step 0 the usual pass walks the table and the rare pass repeats only the inspect rows
     const usualOnly = reports.filter((r) => r.variant === 0 && r.knife === 'karambit');
     const rareOnly = reports.filter((r) => r.variant === 1 && r.knife === 'karambit');
