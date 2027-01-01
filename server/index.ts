@@ -705,6 +705,7 @@ if (ENABLE_BOTS) {
         alive: arena.isAlive(client.id),
         viewYawRad: client.yaw,
         viewPitchRad: client.pitch,
+        velocity: client.velocity,
       });
       targetsByMap.set(client.mapId, list);
     }

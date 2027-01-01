@@ -12,6 +12,7 @@ import {
   advanceBotAimWander,
   decideBotInput,
   type BotMovementState,
+  type BotPerception,
 } from '../BotController';
 
 const dt = 1 / 60;
@@ -29,51 +30,49 @@ function state(partial: Partial<BotMovementState> = {}): BotMovementState {
 
 describe('decideBotInput', () => {
   it('does not move or turn without a target (but hops if wedged)', () => {
-    const idle = decideBotInput(state({ horizontalSpeed: 0 }), { targetFeet: null }, DEFAULT_BOT_PARAMS, dt);
+    const idle = decideBotInput(state({ horizontalSpeed: 0 }), { targetFeet: null }, DEFAULT_BOT_PARAMS);
     expect(idle.forwardMove).toBe(0);
-    expect(idle.yawDelta).toBe(0);
+    expect(idle.yawError).toBe(0);
     expect(idle.jump).toBe(true);
 
-    const idleMoving = decideBotInput(state({ horizontalSpeed: 10 }), { targetFeet: null }, DEFAULT_BOT_PARAMS, dt);
+    const idleMoving = decideBotInput(state({ horizontalSpeed: 10 }), { targetFeet: null }, DEFAULT_BOT_PARAMS);
     expect(idleMoving.jump).toBe(false);
   });
 
   it('advances toward a distant target it is already facing', () => {
     // Bot at origin, yaw 0 => forward = (0,0,-1). Target straight ahead at -Z.
-    const d = decideBotInput(state(), { targetFeet: new Vector3(0, 0, -50) }, DEFAULT_BOT_PARAMS, dt);
+    const d = decideBotInput(state(), { targetFeet: new Vector3(0, 0, -50) }, DEFAULT_BOT_PARAMS);
     expect(d.forwardMove).toBe(1);
-    expect(Math.abs(d.yawDelta)).toBeLessThan(1e-6);
+    expect(Math.abs(d.yawError)).toBeLessThan(1e-6);
   });
 
   it('stops advancing once within stop distance', () => {
-    const d = decideBotInput(state(), { targetFeet: new Vector3(0, 0, -3) }, DEFAULT_BOT_PARAMS, dt);
+    const d = decideBotInput(state(), { targetFeet: new Vector3(0, 0, -3) }, DEFAULT_BOT_PARAMS);
     expect(d.forwardMove).toBe(0);
   });
 
-  it('turns toward a target to the side, clamped by the turn rate', () => {
-    // Target to the bot's left/right; yaw must change but no more than turnRate*dt.
-    const d = decideBotInput(state(), { targetFeet: new Vector3(50, 0, 0) }, DEFAULT_BOT_PARAMS, dt);
-    expect(Math.abs(d.yawDelta)).toBeGreaterThan(0);
-    expect(Math.abs(d.yawDelta)).toBeLessThanOrEqual(DEFAULT_BOT_PARAMS.turnRateRadPerSec * dt + 1e-9);
+  it('turns toward a target to the side', () => {
+    const d = decideBotInput(state(), { targetFeet: new Vector3(50, 0, 0) }, DEFAULT_BOT_PARAMS);
+    expect(d.yawError).toBeCloseTo(-Math.PI / 2, 6);
   });
 
   it('does not advance while facing away from the target', () => {
     // Target directly behind (at +Z while facing -Z): should turn, not walk forward.
-    const d = decideBotInput(state(), { targetFeet: new Vector3(0, 0, 50) }, DEFAULT_BOT_PARAMS, dt);
+    const d = decideBotInput(state(), { targetFeet: new Vector3(0, 0, 50) }, DEFAULT_BOT_PARAMS);
     expect(d.forwardMove).toBe(0);
-    expect(Math.abs(d.yawDelta)).toBeGreaterThan(0);
+    expect(Math.abs(d.yawError)).toBeGreaterThan(0);
   });
 
   it('chooses the shortest turn direction', () => {
     // Target slightly to the right of forward -> negative-ish yaw step, magnitude small.
-    const right = decideBotInput(state(), { targetFeet: new Vector3(5, 0, -50) }, DEFAULT_BOT_PARAMS, dt);
-    const left = decideBotInput(state(), { targetFeet: new Vector3(-5, 0, -50) }, DEFAULT_BOT_PARAMS, dt);
-    expect(Math.sign(right.yawDelta)).toBe(-Math.sign(left.yawDelta));
+    const right = decideBotInput(state(), { targetFeet: new Vector3(5, 0, -50) }, DEFAULT_BOT_PARAMS);
+    const left = decideBotInput(state(), { targetFeet: new Vector3(-5, 0, -50) }, DEFAULT_BOT_PARAMS);
+    expect(Math.sign(right.yawError)).toBe(-Math.sign(left.yawError));
   });
 
   it('does not fire until aimed at the target', () => {
     // Target 90 degrees to the side: not aimed, must not fire.
-    const unaimed = decideBotInput(state(), { targetFeet: new Vector3(50, 0, 0) }, DEFAULT_BOT_PARAMS, dt);
+    const unaimed = decideBotInput(state(), { targetFeet: new Vector3(50, 0, 0) }, DEFAULT_BOT_PARAMS);
     expect(unaimed.fire).toBe(false);
   });
 
@@ -83,7 +82,6 @@ describe('decideBotInput', () => {
       state({ pitchRad: 0 }),
       { targetFeet: new Vector3(0, STAND_EYE_HEIGHT - 1.2, -30) },
       DEFAULT_BOT_PARAMS,
-      dt,
     );
     expect(aimed.fire).toBe(true);
   });
@@ -93,32 +91,31 @@ describe('decideBotInput', () => {
       state(),
       { targetFeet: new Vector3(0, -0.4, -(DEFAULT_BOT_PARAMS.engageRange + 500)) },
       DEFAULT_BOT_PARAMS,
-      dt,
     );
     expect(far.fire).toBe(false);
   });
 
   it('pitches up toward a target that is above the bot', () => {
-    // Target well above -> desired pitch > 0 -> positive pitchDelta.
-    const d = decideBotInput(state(), { targetFeet: new Vector3(0, 100, -30) }, DEFAULT_BOT_PARAMS, dt);
-    expect(d.pitchDelta).toBeGreaterThan(0);
+    // Target well above -> desired pitch > 0 -> positive pitchError.
+    const d = decideBotInput(state(), { targetFeet: new Vector3(0, 100, -30) }, DEFAULT_BOT_PARAMS);
+    expect(d.pitchError).toBeGreaterThan(0);
   });
 
   it('advances, strafes both ways and creates space from visible targets', () => {
     const distant = { targetFeet: new Vector3(0, 0, -40), targetVisible: true };
-    expect(decideBotInput(state(), distant, DEFAULT_BOT_PARAMS, dt).forwardMove).toBe(1);
+    expect(decideBotInput(state(), distant, DEFAULT_BOT_PARAMS).forwardMove).toBe(1);
     const inRange = { targetFeet: new Vector3(0, 0, -10), targetVisible: true };
-    const left = decideBotInput(state({ timeSec: 3 }), inRange, DEFAULT_BOT_PARAMS, dt);
-    const right = decideBotInput(state({ timeSec: 1 }), inRange, DEFAULT_BOT_PARAMS, dt);
+    const left = decideBotInput(state({ strafe: -1 }), inRange, DEFAULT_BOT_PARAMS);
+    const right = decideBotInput(state({ strafe: 1 }), inRange, DEFAULT_BOT_PARAMS);
     expect(left.sideMove * right.sideMove).toBeLessThan(0);
     expect(left.forwardMove).toBe(0);
-    expect(decideBotInput(state(), { ...inRange, targetFeet: new Vector3(0, 0, -3) }, DEFAULT_BOT_PARAMS, dt).forwardMove).toBeLessThan(0);
+    expect(decideBotInput(state(), { ...inRange, targetFeet: new Vector3(0, 0, -3) }, DEFAULT_BOT_PARAMS).forwardMove).toBeLessThan(0);
   });
 
   it('does not fire several metres off target at long range', () => {
     const target = { targetFeet: new Vector3(0, STAND_EYE_HEIGHT - 1.2, -100), targetVisible: true };
-    expect(decideBotInput(state({ yawRad: 0.03 }), target, DEFAULT_BOT_PARAMS, dt).fire).toBe(false);
-    expect(decideBotInput(state(), target, DEFAULT_BOT_PARAMS, dt).fire).toBe(true);
+    expect(decideBotInput(state({ yawRad: 0.03 }), target, DEFAULT_BOT_PARAMS).fire).toBe(false);
+    expect(decideBotInput(state(), target, DEFAULT_BOT_PARAMS).fire).toBe(true);
   });
 
   it('air-strafes (holds a strafe, no forward) instead of walking while surfing', () => {
@@ -126,7 +123,6 @@ describe('decideBotInput', () => {
       state({ grounded: false, mode: 'surf', recommendedStrafe: 'D', velX: 8, velZ: 0 }),
       { targetFeet: new Vector3(0, 0, -50) },
       DEFAULT_BOT_PARAMS,
-      dt,
     );
     expect(surfD.forwardMove).toBe(0);
     expect(surfD.sideMove).toBe(1); // follows the 'D' auto-surf hint
@@ -136,7 +132,6 @@ describe('decideBotInput', () => {
       state({ grounded: false, mode: 'surf', recommendedStrafe: 'A', velX: 8, velZ: 0 }),
       { targetFeet: new Vector3(0, 0, -50) },
       DEFAULT_BOT_PARAMS,
-      dt,
     );
     expect(surfA.sideMove).toBe(-1); // follows the 'A' hint
   });
@@ -148,16 +143,30 @@ describe('decideBotInput', () => {
       state({ grounded: false, mode: 'air', recommendedStrafe: 'NONE', velX: 10, velZ: 0, yawRad: 0 }),
       { targetFeet: new Vector3(0, 0, -200) },
       DEFAULT_BOT_PARAMS,
-      dt,
     );
     expect(d.forwardMove).toBe(1); // drift toward target
     expect(d.sideMove).toBe(0); // no speed-building strafe in free air
-    expect(Math.abs(d.yawDelta)).toBeLessThanOrEqual(DEFAULT_BOT_PARAMS.turnRateRadPerSec * dt + 1e-9);
   });
 });
 
 
+function makeWorld(): CollisionWorld {
+  const { root } = createMovementTestScene();
+  const world = new CollisionWorld();
+  world.setCollisionFromRoot(root);
+  return world;
+}
+
 describe('bot visibility fairness', () => {
+  /** Ticks until the bot wants to fire, aiming included. */
+  function ticksToShot(bot: BotController, world: CollisionWorld, perception: BotPerception): number {
+    for (let tick = 1; tick <= 90; tick += 1) {
+      bot.tick(dt, world, perception);
+      if (bot.wantsToFire()) return tick;
+    }
+    throw new Error('bot did not reach its shot window');
+  }
+
   it('does not accumulate reaction time for a target outside visual FOV', () => {
     const world = new CollisionWorld();
     const bot = new BotController(new Vector3(0, 1, 0), 0, {
@@ -183,13 +192,11 @@ describe('bot visibility fairness', () => {
       state({ pitchRad: 0 }),
       { targetFeet: target, targetVisible: true },
       DEFAULT_BOT_PARAMS,
-      dt,
     );
     const blocked = decideBotInput(
       state({ pitchRad: 0 }),
       { targetFeet: target, targetVisible: false },
       DEFAULT_BOT_PARAMS,
-      dt,
     );
 
     expect(visible.fire).toBe(true);
@@ -200,7 +207,7 @@ describe('bot visibility fairness', () => {
   });
 
   it('requires a fresh reaction window after sight is blocked', () => {
-    const world = new CollisionWorld();
+    const world = makeWorld();
     const params = {
       ...DEFAULT_BOT_PARAMS,
       aimWanderRad: 0,
@@ -209,27 +216,20 @@ describe('bot visibility fairness', () => {
       burstDurationSec: 1,
       burstCooldownSec: 1,
     };
-    const bot = new BotController(new Vector3(0, 1, 0), 180, params);
-    const target = new Vector3(0, 0.4, 20);
+    const bot = new BotController(new Vector3(0, 0.04, 0), 180, params, createSeededRandom(7));
+    const target = new Vector3(0, 0.04, 20);
 
-    for (let i = 0; i < 7; i += 1) {
-      bot.tick(dt, world, { targetFeet: target, targetVisible: true });
-    }
-    expect(bot.wantsToFire()).toBe(true);
+    const seen = { targetFeet: target, targetVisible: true };
+    expect(ticksToShot(bot, world, seen)).toBeGreaterThanOrEqual(6);
 
     bot.tick(dt, world, { targetFeet: target, targetVisible: false });
     expect(bot.wantsToFire()).toBe(false);
 
-    bot.tick(dt, world, { targetFeet: target, targetVisible: true });
-    expect(bot.wantsToFire()).toBe(false);
-    for (let i = 0; i < 6; i += 1) {
-      bot.tick(dt, world, { targetFeet: target, targetVisible: true });
-    }
-    expect(bot.wantsToFire()).toBe(true);
+    expect(ticksToShot(bot, world, seen)).toBeGreaterThanOrEqual(6);
   });
 
   it('requires a fresh reaction window when target identity switches', () => {
-    const world = new CollisionWorld();
+    const world = makeWorld();
     const params = {
       ...DEFAULT_BOT_PARAMS,
       aimWanderRad: 0,
@@ -238,25 +238,17 @@ describe('bot visibility fairness', () => {
       burstDurationSec: 1,
       burstCooldownSec: 1,
     };
-    const bot = new BotController(new Vector3(0, 1, 0), 180, params);
-    const target = new Vector3(0, 0.4, 20);
+    const bot = new BotController(new Vector3(0, 0.04, 0), 180, params, createSeededRandom(7));
+    const target = new Vector3(0, 0.04, 20);
 
-    for (let index = 0; index < 7; index += 1) {
-      bot.tick(dt, world, { targetId: 'first', targetFeet: target, targetVisible: true });
-    }
-    expect(bot.wantsToFire()).toBe(true);
-
-    bot.tick(dt, world, { targetId: 'second', targetFeet: target, targetVisible: true });
-    expect(bot.wantsToFire()).toBe(false);
-    for (let index = 0; index < 6; index += 1) {
-      bot.tick(dt, world, { targetId: 'second', targetFeet: target, targetVisible: true });
-    }
-    expect(bot.wantsToFire()).toBe(true);
+    const first = { targetId: 'first', targetFeet: target, targetVisible: true };
+    expect(ticksToShot(bot, world, first)).toBeGreaterThanOrEqual(6);
+    expect(ticksToShot(bot, world, { ...first, targetId: 'second' })).toBeGreaterThanOrEqual(6);
   });
 
 
   it('enforces Deagle settle time and reacquires after an engagement reset', () => {
-    const world = new CollisionWorld();
+    const world = makeWorld();
     const params = {
       ...DEFAULT_BOT_PARAMS,
       aimWanderRad: 0,
@@ -267,32 +259,19 @@ describe('bot visibility fairness', () => {
       burstCooldownSec: 1,
       tapIntervalSec: 0.1,
     };
-    const bot = new BotController(new Vector3(0, 1, 0), 180, params);
+    const bot = new BotController(new Vector3(0, 0.04, 0), 180, params, createSeededRandom(7));
     const perception = {
       targetId: 'human',
-      targetFeet: new Vector3(0, 0.4, 20),
+      targetFeet: new Vector3(0, 0.04, 20),
       targetVisible: true,
     };
 
-    for (let index = 0; index < 7; index += 1) bot.tick(dt, world, perception);
-    expect(bot.wantsToFire()).toBe(true);
+    expect(ticksToShot(bot, world, perception)).toBeGreaterThanOrEqual(6);
     bot.onShotFired();
-    for (let index = 0; index < 5; index += 1) {
-      bot.tick(dt, world, perception);
-      expect(bot.wantsToFire()).toBe(false);
-    }
-    let settledTap = false;
-    for (let index = 0; index < 3; index += 1) {
-      bot.tick(dt, world, perception);
-      settledTap ||= bot.wantsToFire();
-    }
-    expect(settledTap).toBe(true);
+    expect(ticksToShot(bot, world, perception)).toBeGreaterThan(5);
 
     bot.resetEngagement();
-    bot.tick(dt, world, perception);
-    expect(bot.wantsToFire()).toBe(false);
-    for (let index = 0; index < 6; index += 1) bot.tick(dt, world, perception);
-    expect(bot.wantsToFire()).toBe(true);
+    expect(ticksToShot(bot, world, perception)).toBeGreaterThanOrEqual(6);
   });
 
 
@@ -308,9 +287,9 @@ describe('bot visibility fairness', () => {
       reactionDelaySec: 0.05,
       burstDurationSec: 10,
       burstCooldownSec: 0,
-      tapIntervalSec: 0.05,
+      tapIntervalSec: 0.6,
     };
-    const bot = new BotController(new Vector3(0, 0.04, 0), 180, params);
+    const bot = new BotController(new Vector3(0, 0.04, 0), 180, params, createSeededRandom(7));
     const target = {
       targetId: 'human',
       targetFeet: new Vector3(0, 0.04, 20),
@@ -321,7 +300,6 @@ describe('bot visibility fairness', () => {
         bot.tick(dt, world, target);
         if (bot.wantsToFire()) {
           return {
-            yaw: bot.getYawRad(),
             origin: bot.getCameraPosition(),
             direction: bot.getForwardVector(),
           };
@@ -346,13 +324,11 @@ describe('bot visibility fairness', () => {
     expect(resolveHit(warning.origin, warning.direction, 100, capsule)).toBeNull();
     expect(resolveHit(body.origin, body.direction, 100, capsule)?.hitbox).toBe('body');
     expect(resolveHit(fatalBody.origin, fatalBody.direction, 100, capsule)?.hitbox).toBe('body');
-    expect(Math.abs(warning.yaw - body.yaw)).toBeGreaterThan(0.05);
     expect(fatalBody.origin.distanceTo(body.origin)).toBeGreaterThan(0.01);
 
     bot.tick(dt, world, { ...target, targetVisible: false });
     const peekWarning = tickToShot();
     expect(resolveHit(peekWarning.origin, peekWarning.direction, 100, capsule)).toBeNull();
-    expect(Math.abs(peekWarning.yaw - body.yaw)).toBeGreaterThan(0.05);
   });
 
   it('visibly holds before acquisition, then reacts and becomes threatening', () => {
@@ -383,9 +359,8 @@ describe('bot visibility fairness', () => {
     expect(bot.getEngagementPhase()).toBe('reacting');
     expect(bot.wantsToFire()).toBe(false);
 
-    for (let index = 0; index < 10; index += 1) bot.tick(dt, world, target);
+    ticksToShot(bot, world, target);
     expect(bot.getEngagementPhase()).toBe('engaged');
-    expect(bot.wantsToFire()).toBe(true);
   });
 });
 
@@ -424,13 +399,6 @@ describe('bot aim wander', () => {
 });
 
 describe('BotController (integrates real physics)', () => {
-  function makeWorld(): CollisionWorld {
-    const { root } = createMovementTestScene();
-    const world = new CollisionWorld();
-    world.setCollisionFromRoot(root);
-    return world;
-  }
-
   it.each([15, 40, 80])('moves and lands sustained shots on a moving target at %s metres', distance => {
     const floor = new Mesh(new BoxGeometry(240, 1, 240), new MeshBasicMaterial());
     floor.position.y = -0.5;

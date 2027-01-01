@@ -2,12 +2,14 @@ import { Vector3 } from 'three';
 import type { CollisionAdapter } from '../world/CollisionWorld';
 import { MovementController } from '../movement/MovementController';
 import type { MovementMode } from '../movement/types';
+import { BotAim, type BotAimParams } from './BotAim';
 import {
   isWithinBotVisualFov,
   wrapBotAngle,
   type BotPerception,
 } from './BotPerception';
 import { BOT_WEAPON } from './BotSpawn';
+import { gaussian } from './Inaccuracy';
 import { weaponMaxSpeed } from './weapons';
 import { STAND_EYE_HEIGHT } from '../movement/hull';
 
@@ -37,24 +39,22 @@ export interface BotMovementState {
   /** Horizontal velocity components, used to air-strafe along the ramp. */
   velX?: number;
   velZ?: number;
-  timeSec?: number;
+  /** Side the bot is strafing to: -1, 0 or 1. */
+  strafe?: number;
 }
 
 export interface BotDecision {
   forwardMove: number;
   sideMove: number;
   jump: boolean;
-  /** Yaw change to apply this tick, in radians (already clamped by turn rate). */
-  yawDelta: number;
-  /** Pitch change to apply this tick, in radians (already clamped by turn rate). */
-  pitchDelta: number;
+  /** Turn that would put the view on target, in radians. {@link BotAim} limits how fast it gets there. */
+  yawError: number;
+  pitchError: number;
   /** True when aimed at the target, within range, and clear to shoot. */
   fire: boolean;
 }
 
-export interface BotParams {
-  /** Max turn speed (rad/s) when facing a target. */
-  turnRateRadPerSec: number;
+export interface BotParams extends BotAimParams {
   /** Stop advancing once within this horizontal distance of the target. */
   stopDistance: number;
   /** Below this horizontal speed while grounded, hop to unstick. */
@@ -77,6 +77,11 @@ export interface BotParams {
    */
   reactionDelaySec: number;
   /**
+   * Median time to notice a target that comes into view. Each sighting draws its own
+   * from a log-normal distribution; until then the bot acts as if it had seen nothing.
+   */
+  noticeSec: number;
+  /**
    * Angular aim inaccuracy (radians). The bot aims at a point that wanders
    * around the true target within roughly this cone, so it is not a
    * pixel-perfect aimbot: it drifts, over/under-shoots, and misses like a human.
@@ -94,6 +99,14 @@ export interface BotParams {
   burstCooldownSec: number;
   /** Minimum time between committed shots. */
   tapIntervalSec: number;
+  /** Median length of one strafe before changing direction. */
+  strafeLegSec: number;
+  /** How long the bot holds the corner a target left by before going there. */
+  holdSec: number;
+  /** Sideways share of the walk to the last known position, 0 to 1. */
+  flank: number;
+  /** How long a target is remembered after the last sight or sound of it. */
+  memorySec: number;
 }
 
 export const DEFAULT_BOT_PARAMS: BotParams = {
@@ -104,22 +117,35 @@ export const DEFAULT_BOT_PARAMS: BotParams = {
   fireAngleTol: 0.05, // ~3 degrees
   acquisitionGraceSec: 0.85,
   reactionDelaySec: 1.4,
+  noticeSec: 0,
+  flickBaseSec: 0.09,
+  flickPerBitSec: 0.07,
+  flickError: 0.08,
   aimWanderRad: 0.0075,
   // One AWP shot per burst, then the bolt cycle: a shot every 1.6 s. With
   // BOT_DAMAGE_SCALE that keeps a bot a threat without a hitscan damage dump.
   burstDurationSec: 1.05,
   burstCooldownSec: 0.55,
   tapIntervalSec: 1.6,
+  strafeLegSec: 0.9,
+  holdSec: 0,
+  flank: 0,
+  memorySec: 10,
 };
 
-/** Approximate standard-normal sample (Box–Muller) for bot aim wander. */
-function gaussian(random: () => number): number {
-  let u = 0;
-  let v = 0;
-  while (u === 0) u = random();
-  while (v === 0) v = random();
-  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
-}
+const NOTICE_SPREAD = 0.2;
+const NOTICE_MIN_SEC = 0.15;
+const NOTICE_MAX_SEC = 0.5;
+/** Bots stop strafing this long before they can fire, like a player steadying a shot. */
+const PLANT_SEC = 0.22;
+/** Close enough to the last known position to look around. */
+const SEARCH_RADIUS = 2;
+/** Flanking ends here and the bot walks straight in. */
+const FLANK_MIN_DISTANCE = 5;
+const STUCK_SEC = 0.3;
+const SIDESTEP_SEC = 0.8;
+/** How far back the remembered vantage point trails the bot. */
+const VANTAGE_SEC = 0.4;
 
 /**
  * Advances a bounded Ornstein-Uhlenbeck aim offset. The innovation term uses
@@ -152,20 +178,17 @@ export function advanceBotAimWander(
 
 /**
  * Pure bot AI: given the bot's movement state and what it perceives, decide the
- * movement input, how far to turn (yaw + pitch) this tick, and whether to fire.
+ * movement input, how far off target the view is, and whether to fire.
  * No physics, no MovementController — fully deterministic and unit-testable.
  */
 export function decideBotInput(
   state: BotMovementState,
   perception: BotPerception,
   params: BotParams,
-  dt: number,
 ): BotDecision {
-  const maxTurn = params.turnRateRadPerSec * dt;
-
   if (!perception.targetFeet) {
     const jump = state.grounded && state.horizontalSpeed < params.stuckSpeed;
-    return { forwardMove: 0, sideMove: 0, jump, yawDelta: 0, pitchDelta: 0, fire: false };
+    return { forwardMove: 0, sideMove: 0, jump, yawError: 0, pitchError: 0, fire: false };
   }
 
   // Aim from the bot's eye at the target's upper body.
@@ -198,8 +221,8 @@ export function decideBotInput(
 
   let forwardMove = 0;
   let sideMove = 0;
-  let yawDelta = 0;
-  let pitchDelta = 0;
+  let yawError = yawErr;
+  let pitchError = pitchErr;
   let jump = false;
 
   if (mode === 'surf') {
@@ -215,8 +238,8 @@ export function decideBotInput(
     const targetYaw = Math.atan2(-ax, -az);
     const towardTarget = wrapBotAngle(targetYaw - velYaw);
     const desiredYaw = velYaw + Math.max(-0.5, Math.min(0.5, towardTarget)) * 0.3;
-    yawDelta = Math.max(-maxTurn, Math.min(maxTurn, wrapBotAngle(desiredYaw - state.yawRad)));
-    pitchDelta = Math.max(-maxTurn, Math.min(maxTurn, -state.pitchRad)); // ease pitch to level
+    yawError = wrapBotAngle(desiredYaw - state.yawRad);
+    pitchError = -state.pitchRad; // ease pitch to level
 
     if (state.recommendedStrafe === 'A') {
       sideMove = -1;
@@ -234,8 +257,6 @@ export function decideBotInput(
     // sail the wrong way while turning around), like a player dropping in.
     const facing = Math.abs(yawErr) < Math.PI / 2;
     forwardMove = facing && horizDist > params.stopDistance ? 1 : 0;
-    yawDelta = Math.max(-maxTurn, Math.min(maxTurn, yawErr));
-    pitchDelta = Math.max(-maxTurn, Math.min(maxTurn, pitchErr));
   } else {
     // --- Grounded: seek the target and aim at it.
     const facing = Math.abs(yawErr) < Math.PI / 2;
@@ -244,14 +265,12 @@ export function decideBotInput(
     forwardMove = facing && horizDist > distance ? 1 : 0;
     if (visible && facing) {
       if (horizDist < params.stopDistance * 0.55) forwardMove = -0.55;
-      sideMove = Math.sin((state.timeSec ?? 0) * 1.35) >= 0 ? 0.65 : -0.65;
+      sideMove = (state.strafe ?? 1) * 0.65;
     }
-    yawDelta = Math.max(-maxTurn, Math.min(maxTurn, yawErr));
-    pitchDelta = Math.max(-maxTurn, Math.min(maxTurn, pitchErr));
     jump = state.grounded && (forwardMove !== 0 || sideMove !== 0) && state.horizontalSpeed < params.stuckSpeed;
   }
 
-  return { forwardMove, sideMove, jump, yawDelta, pitchDelta, fire };
+  return { forwardMove, sideMove, jump, yawError, pitchError, fire };
 }
 
 /**
@@ -284,7 +303,28 @@ export class BotController {
   private fallingSec = 0;
   /** Stable target identity used to reset reaction and trigger state on switches. */
   private targetId: string | null = null;
-  private movementTimeSec = 0;
+  private readonly aim: BotAim;
+  /** Time the target has been in view, and the time this sighting takes to notice. */
+  private sightSec = 0;
+  private noticeDelaySec = 0;
+  private inSight = false;
+  /** Where the bot thinks its target is, and how long it has been out of sight. */
+  private readonly believedFeet = new Vector3();
+  private hiddenSec = 0;
+  /** True after losing track of someone: the bot looks around instead of standing still. */
+  private alert = false;
+  private strafe = 1;
+  private strafeLeftSec = 0;
+  private flankSide = 1;
+  /** Which side blocks the view, learned on losing sight of the target, and where the bot could still see from. */
+  private coverSide = 0;
+  private readonly vantage = new Vector3();
+  private searchYaw: number | null = null;
+  private searchCentreYaw = 0;
+  private searchLeftSec = 0;
+  private stuckSec = 0;
+  /** Time left walking around whatever blocked the way. */
+  private sidestepSec = 0;
 
   constructor(
     spawn: Vector3,
@@ -293,7 +333,8 @@ export class BotController {
     private readonly random: () => number = Math.random,
   ) {
     this.params = params;
-    this.movementTimeSec = this.random() * 4;
+    this.aim = new BotAim(params, random);
+    this.strafe = this.random() < 0.5 ? -1 : 1;
     // the cs2 speed of a player holding the same gun
     this.movement.setMaxSpeedCap(weaponMaxSpeed(BOT_WEAPON));
     this.movement.reset(spawn, yawDeg);
@@ -318,6 +359,16 @@ export class BotController {
     this.burstCooldownSec = 0;
     this.tapCooldownSec = 0;
     this.targetId = null;
+    this.alert = false;
+    this.coverSide = this.sidestepSec = 0;
+    this.aim.reset();
+    this.loseSight();
+  }
+
+  private loseSight(): void {
+    this.inSight = false;
+    this.sightSec = this.noticeDelaySec = this.hiddenSec = 0;
+    this.searchYaw = null;
   }
 
   /** Starts a human-readable recoil-settle delay after an accepted shot. */
@@ -383,13 +434,14 @@ export class BotController {
 
   /** Advances the bot one fixed step toward (and aiming at) its target. */
   tick(dt: number, world: CollisionAdapter, perception: BotPerception): void {
-    this.movementTimeSec += Math.max(0, dt);
     this.tapCooldownSec = Math.max(0, this.tapCooldownSec - Math.max(0, dt));
     const nextTargetId = perception.targetFeet
       ? perception.targetId ?? '__anonymous-target__'
       : null;
     if (nextTargetId !== this.targetId) {
+      this.alert = this.engagementReleased || this.alert;
       this.targetId = nextTargetId;
+      this.loseSight();
       this.targetSeenSec = 0;
       this.acquisitionSeenSec = 0;
       this.engagementReleased = false;
@@ -404,6 +456,7 @@ export class BotController {
     const debug = this.movement.getDebugState();
     const horizontalSpeed = Math.hypot(debug.velocity.x, debug.velocity.z);
     const safeDt = Math.max(0, dt);
+    this.watchForTarget(perception, safeDt);
 
     if (!this.engagementReleased) {
       const feet = this.movement.getFeetPosition();
@@ -414,7 +467,9 @@ export class BotController {
       this.acquisitionSeenSec = acquisitionVisible
         ? this.acquisitionSeenSec + safeDt
         : 0;
-      if (this.acquisitionSeenSec < this.params.acquisitionGraceSec) {
+      // Only a first encounter is staged. A bot already on the alert just has to notice.
+      const holdSec = (this.alert ? 0 : this.params.acquisitionGraceSec) + this.noticeDelaySec;
+      if (this.acquisitionSeenSec < holdSec) {
         // Keep gravity/collision live while visibly staged; this is a finite
         // neutral settle, not a frozen or inspector-only bot.
         this.wantsFire = false;
@@ -423,6 +478,7 @@ export class BotController {
         this.aimWander.multiplyScalar(Math.exp(-safeDt * 3));
         const inAir = debug.movementMode === 'air';
         this.fallingSec = inAir ? this.fallingSec + safeDt : 0;
+        this.lookWhileHolding(perception, acquisitionVisible, safeDt);
         this.movement.tick(
           dt,
           {
@@ -438,18 +494,27 @@ export class BotController {
       this.engagementReleased = true;
     }
 
+    // A target that is back in view but not noticed yet is still where it was last seen.
+    const noticed = this.inSight && this.sightSec >= this.noticeDelaySec;
+    if (noticed || !this.inSight) {
+      if (perception.targetFeet) this.believedFeet.copy(perception.targetFeet);
+    }
+    const known: BotPerception = this.inSight && !noticed
+      ? { ...perception, targetFeet: this.believedFeet, targetVisible: false }
+      : perception;
+
     // Each fresh visible engagement opens with one deliberately lateral
     // warning round. In the practice lane it resolves into the orange cover,
     // then two center-mass taps provide a readable nonfatal/fatal sequence.
     // Later rounds return to smooth imperfect wander. Breaking LOS resets this
     // cadence, so a peek always earns the same fair warning.
-    let aimPerception = perception;
-    if (perception.targetFeet && perception.targetVisible !== false) {
-      this.perturbedTarget.copy(perception.targetFeet);
-      if (this.openingShotsFired === 0 && perception.targetVisible === true) {
+    let aimPerception = known;
+    if (known.targetFeet && known.targetVisible !== false) {
+      this.perturbedTarget.copy(known.targetFeet);
+      if (this.openingShotsFired === 0 && known.targetVisible === true) {
         const feet = this.movement.getFeetPosition();
-        const dx = perception.targetFeet.x - feet.x;
-        const dz = perception.targetFeet.z - feet.z;
+        const dx = known.targetFeet.x - feet.x;
+        const dz = known.targetFeet.z - feet.z;
         const horizontalDistance = Math.hypot(dx, dz);
         if (horizontalDistance > 1e-5) {
           this.perturbedTarget.x -= dz / horizontalDistance * OPENING_WARNING_MISS_LATERAL;
@@ -462,15 +527,15 @@ export class BotController {
       } else {
         const feet = this.movement.getFeetPosition();
         const dist = Math.hypot(
-          perception.targetFeet.x - feet.x,
-          perception.targetFeet.y - feet.y,
-          perception.targetFeet.z - feet.z,
+          known.targetFeet.x - feet.x,
+          known.targetFeet.y - feet.y,
+          known.targetFeet.z - feet.z,
         );
         const amp = Math.min(0.2, Math.tan(this.params.aimWanderRad) * Math.max(dist, 1));
         advanceBotAimWander(this.aimWander, amp, dt, this.random);
         this.perturbedTarget.add(this.aimWander);
       }
-      aimPerception = { ...perception, targetFeet: this.perturbedTarget };
+      aimPerception = { ...known, targetFeet: this.perturbedTarget };
     } else {
       // Keep pursuing only the remembered point while hidden. Existing visual
       // error decays; no fresh noise or hidden live coordinates enter decisions.
@@ -480,6 +545,7 @@ export class BotController {
       }
     }
 
+    this.pickStrafe(safeDt);
     const decision = decideBotInput(
       {
         feet: this.movement.getFeetPosition(),
@@ -491,12 +557,16 @@ export class BotController {
         recommendedStrafe: debug.recommendedStrafe,
         velX: debug.velocity.x,
         velZ: debug.velocity.z,
-        timeSec: this.movementTimeSec,
+        strafe: this.strafe,
       },
       aimPerception,
       this.params,
-      dt,
     );
+    if (debug.movementMode === 'ground') {
+      this.moveOnFoot(decision, known, horizontalSpeed, safeDt);
+    } else {
+      this.stuckSec = 0;
+    }
 
     // Track sustained free-fall: continuous time in 'air' (neither grounded nor
     // surfing a ramp) means the bot has dropped off the map rather than surfing
@@ -505,13 +575,7 @@ export class BotController {
     const inAir = debug.movementMode === 'air';
     this.fallingSec = inAir ? this.fallingSec + dt : 0;
 
-    if (decision.yawDelta !== 0 || decision.pitchDelta !== 0) {
-      this.movement.applyLookDelta(
-        -decision.yawDelta / LOOK_YAW_SCALE,
-        -decision.pitchDelta / LOOK_YAW_SCALE,
-        1,
-      );
-    }
+    this.turn(safeDt, decision.yawError, decision.pitchError);
     this.movement.tick(
       dt,
       {
@@ -523,7 +587,7 @@ export class BotController {
       world,
     );
 
-    this.wantsFire = decision.fire;
+    this.wantsFire = decision.fire && this.aim.steady;
     if (perception.targetFeet) {
       const tx = perception.targetFeet.x - this.movement.getFeetPosition().x;
       const ty = perception.targetFeet.y + AIM_HEIGHT - (this.movement.getFeetPosition().y + EYE_HEIGHT);
@@ -550,7 +614,7 @@ export class BotController {
     }
     // Hold fire until the target has been in view for the reaction delay, so a
     // just-spawned bot can't headshot you on the first frame.
-    if (this.targetSeenSec < this.params.reactionDelaySec) {
+    if (!noticed || this.targetSeenSec < this.params.reactionDelaySec) {
       this.wantsFire = false;
     }
 
@@ -572,6 +636,134 @@ export class BotController {
       }
     } else {
       this.burstActiveSec = Math.max(0, this.burstActiveSec - dt);
+    }
+  }
+
+  private pickStrafe(dt: number): void {
+    this.strafeLeftSec -= dt;
+    if (this.strafeLeftSec > 0) return;
+    // Mostly a change of side, now and then a pause or a second step the same way.
+    const roll = this.random();
+    if (this.strafe === 0) this.strafe = roll < 0.5 ? -1 : 1;
+    else if (roll < 0.75) this.strafe = -this.strafe;
+    else if (roll < 0.85) this.strafe = 0;
+    this.strafeLeftSec = this.params.strafeLegSec * Math.exp(0.35 * gaussian(this.random))
+      * (this.strafe === 0 ? 0.4 : 1);
+  }
+
+  /** Adjusts a walking decision: plant for a shot, hold or search the last known position, hop when stuck. */
+  private moveOnFoot(decision: BotDecision, known: BotPerception, speed: number, dt: number): void {
+    if (known.targetFeet && known.targetVisible === true) {
+      const wait = Math.max(
+        this.tapCooldownSec,
+        this.burstCooldownSec,
+        this.params.reactionDelaySec - this.targetSeenSec,
+      );
+      // Hold a re-peek until the first shot, rather than walk back into cover.
+      const peeking = this.openingShotsFired === 0 && this.coverSide !== 0;
+      if (wait <= PLANT_SEC || peeking) decision.sideMove = decision.forwardMove = 0;
+    } else if (known.targetFeet && known.targetVisible === false) {
+      const feet = this.movement.getFeetPosition();
+      const distance = Math.hypot(known.targetFeet.x - feet.x, known.targetFeet.z - feet.z);
+      if (distance <= SEARCH_RADIUS) {
+        decision.forwardMove = 0;
+        this.aimAtSearch(decision, dt);
+      } else if (this.hiddenSec < this.params.holdSec) {
+        // Jiggle on the spot, which re-peeks the corner.
+        decision.forwardMove = 0;
+        decision.sideMove = this.strafe * 0.5;
+      } else if (this.sidestepSec > 0) {
+        decision.sideMove = this.flankSide;
+        this.sidestepSec = Math.max(0, this.sidestepSec - dt);
+      } else if (distance > FLANK_MIN_DISTANCE && decision.forwardMove > 0) {
+        decision.sideMove = this.flankSide * this.params.flank;
+      }
+    }
+
+    const moving = decision.forwardMove !== 0 || decision.sideMove !== 0;
+    this.stuckSec = moving && speed < this.params.stuckSpeed ? this.stuckSec + dt : 0;
+    decision.jump = false;
+    if (this.stuckSec < STUCK_SEC) return;
+    // Walk around it first. If that is blocked too, hop, then try the other side.
+    this.stuckSec = 0;
+    if (known.targetVisible === false && this.sidestepSec === 0) {
+      this.sidestepSec = SIDESTEP_SEC;
+    } else {
+      this.sidestepSec = 0;
+      this.flankSide = -this.flankSide;
+      decision.jump = true;
+    }
+  }
+
+  private watchForTarget(perception: BotPerception, dt: number): void {
+    const visible = perception.targetFeet !== null && perception.targetVisible !== false;
+    if (!visible) {
+      if (this.inSight) {
+        const yaw = this.movement.getYawRad();
+        const moved = this.movement.getFeetPosition().sub(this.vantage);
+        const sideways = moved.x * Math.cos(yaw) - moved.z * Math.sin(yaw);
+        this.coverSide = Math.abs(sideways) > 0.05 ? Math.sign(sideways) : 0;
+        this.flankSide = -this.coverSide || (this.random() < 0.5 ? -1 : 1);
+        this.sidestepSec = SIDESTEP_SEC;
+        this.loseSight();
+      }
+      this.hiddenSec += dt;
+      return;
+    }
+    const feet = this.movement.getFeetPosition();
+    if (!this.inSight) {
+      this.vantage.copy(feet);
+      this.loseSight();
+      this.inSight = true;
+      if (this.params.noticeSec > 0) {
+        const delay = this.params.noticeSec * Math.exp(NOTICE_SPREAD * gaussian(this.random));
+        this.noticeDelaySec = Math.max(NOTICE_MIN_SEC, Math.min(NOTICE_MAX_SEC, delay));
+      }
+    }
+    this.vantage.lerp(feet, 1 - Math.exp(-dt / VANTAGE_SEC));
+    this.sightSec += dt;
+  }
+
+  /** Not fighting yet: turn to footsteps, look around after losing someone, otherwise stay put. */
+  private lookWhileHolding(perception: BotPerception, targetInView: boolean, dt: number): void {
+    const feet = this.movement.getFeetPosition();
+    if (perception.targetFeet && perception.targetVisible === false) {
+      const dx = perception.targetFeet.x - feet.x;
+      const dz = perception.targetFeet.z - feet.z;
+      this.searchYaw = null;
+      this.turn(dt, wrapBotAngle(Math.atan2(-dx, -dz) - this.movement.getYawRad()), -this.movement.getPitchRad());
+    } else if (this.alert && !targetInView) {
+      const look = { yawError: 0, pitchError: 0 };
+      this.aimAtSearch(look, dt);
+      this.turn(dt, look.yawError, look.pitchError);
+    } else {
+      this.aim.rest(dt);
+      this.applyAim();
+    }
+  }
+
+  /** Glances from side to side around the direction the bot faced when it started looking. */
+  private aimAtSearch(look: Pick<BotDecision, 'yawError' | 'pitchError'>, dt: number): void {
+    const yaw = this.movement.getYawRad();
+    this.searchLeftSec -= dt;
+    if (this.searchYaw === null || this.searchLeftSec <= 0) {
+      if (this.searchYaw === null) this.searchCentreYaw = yaw;
+      this.searchYaw = this.searchCentreYaw + (this.random() * 2 - 1) * 1.4;
+      this.searchLeftSec = 0.7 + this.random() * 0.9;
+    }
+    look.yawError = wrapBotAngle(this.searchYaw - yaw);
+    look.pitchError = -this.movement.getPitchRad();
+  }
+
+  private turn(dt: number, yawError: number, pitchError: number): void {
+    this.aim.step(dt, this.movement.getYawRad(), this.movement.getPitchRad(), yawError, pitchError);
+    this.applyAim();
+  }
+
+  private applyAim(): void {
+    const { yawDelta, pitchDelta } = this.aim;
+    if (yawDelta !== 0 || pitchDelta !== 0) {
+      this.movement.applyLookDelta(-yawDelta / LOOK_YAW_SCALE, -pitchDelta / LOOK_YAW_SCALE, 1);
     }
   }
 }
