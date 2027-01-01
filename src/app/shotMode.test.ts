@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { parseShotRequest } from './shotMode';
+
 
 describe('parseShotRequest', () => {
   it('returns null when dev tools are off, even with a shot parameter', () => {

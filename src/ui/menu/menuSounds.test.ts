@@ -62,10 +62,10 @@ describe('attachMenuSounds', () => {
     attachMenuSounds(root, audio);
     const button = new StubElement(true);
     allow(root, button);
-    listeners.get('pointerover')!({ target: button } as PointerEvent);
+    listeners.get('pointerover')!({ target: button } as unknown as never);
     expect(audio.played.map((p) => p.name)).toEqual(['uiHover']);
     // a second over on the same element stays silent
-    listeners.get('pointerover')!({ target: button } as PointerEvent);
+    listeners.get('pointerover')!({ target: button } as unknown as never);
     expect(audio.played).toHaveLength(1);
   });
 
@@ -79,9 +79,9 @@ describe('attachMenuSounds', () => {
     confirm.dataset.sfx = 'confirm';
     allow(root, plain, confirm);
     StubElement.interactive = plain;
-    listeners.get('click')!({ target: plain } as MouseEvent);
+    listeners.get('click')!({ target: plain } as unknown as never);
     StubElement.interactive = confirm;
-    listeners.get('click')!({ target: confirm } as MouseEvent);
+    listeners.get('click')!({ target: confirm } as unknown as never);
     expect(audio.played.map((p) => p.name)).toEqual(['uiClick', 'uiConfirm']);
   });
 
@@ -94,7 +94,7 @@ describe('attachMenuSounds', () => {
     silent.dataset.sfx = 'none';
     allow(root, silent);
     StubElement.interactive = silent;
-    listeners.get('click')!({ target: silent } as MouseEvent);
+    listeners.get('click')!({ target: silent } as unknown as never);
     expect(audio.played).toHaveLength(0); // data-sfx="none" opts out of sounds
   });
 
@@ -105,7 +105,7 @@ describe('attachMenuSounds', () => {
     vi.stubGlobal('HTMLInputElement', FakeRangeInput); // the guard recognises this class
     const slider = new FakeRangeInput();
     allow(root, slider as unknown as StubElement);
-    listeners.get('click')!({ target: slider } as MouseEvent);
+    listeners.get('click')!({ target: slider } as unknown as never);
     expect(audio.played).toHaveLength(0); // no full-volume click for a slider
   });
 
@@ -116,7 +116,7 @@ describe('attachMenuSounds', () => {
     vi.stubGlobal('HTMLInputElement', FakeRangeInput);
     const slider = new FakeRangeInput();
     allow(root, slider as unknown as StubElement);
-    listeners.get('change')!({ target: slider } as Event);
+    listeners.get('change')!({ target: slider } as unknown as never);
     expect(audio.played).toEqual([{ name: 'uiClick', options: { volume: 0.6 } }]);
   });
 
@@ -127,7 +127,7 @@ describe('attachMenuSounds', () => {
     vi.stubGlobal('HTMLInputElement', FakeRangeInput);
     const slider = new FakeRangeInput();
     allow(root, slider as unknown as StubElement);
-    listeners.get('click')!({ target: slider } as MouseEvent);
+    listeners.get('click')!({ target: slider } as unknown as never);
     expect(audio.played).toHaveLength(0); // no full-volume click for a slider
   });
 

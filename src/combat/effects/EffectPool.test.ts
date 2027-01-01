@@ -34,12 +34,12 @@ describe('EffectPool', () => {
   });
 
   it('counts everything it ever built, idle or in use', () => {
-    const pool = new EffectPool<Record<string, never>>(() => [], () => {});
+    const pool = new EffectPool<Record<string, never>>(() => ({}), () => {});
     expect(pool.size).toBe(0);
     for (let i = 0; i < 5; i += 1) pool.take();
     expect(pool.size).toBe(5);
     // giving back does not shrink the count, the objects stay on the shelf
-    for (let i = 0; i < 5; i += 1) pool.give([]);
+    for (let i = 0; i < 5; i += 1) pool.give({});
     expect(pool.size).toBe(5);
   });
 
