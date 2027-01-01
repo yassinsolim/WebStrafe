@@ -79,11 +79,11 @@ interface El {
   dispatch(type: string, event?: object): void;
 }
 
-class El implements El {
+class El implements Omit<El, 'style' | 'classList'> {
   className = '';
   children: object[] = [];
   textContent = '';
-  style = { setProperty: vi.fn() };
+  style = { setProperty: (_name: string, _value: string) => {} };
   dataset: Record<string, string> = {};
   attributes = new Map<string, string>();
   listeners = new Map<string, Array<(event: unknown) => void>>();
