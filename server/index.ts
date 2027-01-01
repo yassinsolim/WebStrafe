@@ -118,6 +118,7 @@ const SESSION_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours
 let persistQueue = Promise.resolve();
 
 const requestRate = new Map<string, { count: number; resetAt: number }>();
+let requestRateSweepAt = 0;
 const clients = new Map<WebSocket, ClientState>();
 const arena = new CombatArena({
   spawnProtectionMs: clampInt(process.env.SPAWN_PROTECTION_MS, SPAWN_PROTECTION_MS, 0, 10000),
@@ -768,6 +769,11 @@ async function handleApiRequest(
   }
 
   if (req.method === 'POST' && url.pathname === '/api/session/start') {
+    // as many as runs it may submit: each start is one
+    if (!checkRateLimit(`start:${ip}`, 20, 60_000)) {
+      respondJson(res, 429, { error: 'Too many requests' });
+      return;
+    }
     if (!isJsonContentType(req.headers['content-type'])) {
       respondJson(res, 415, { error: 'Content-Type must be application/json' });
       return;
@@ -969,6 +975,12 @@ function checkRateLimit(key: string, maxCount: number, windowMs: number): boolea
   const now = Date.now();
   const current = requestRate.get(key);
   if (!current || now >= current.resetAt) {
+    if (now >= requestRateSweepAt) {
+      for (const [other, rate] of requestRate) {
+        if (now >= rate.resetAt) requestRate.delete(other);
+      }
+      requestRateSweepAt = now + 60_000;
+    }
     requestRate.set(key, {
       count: 1,
       resetAt: now + windowMs,
