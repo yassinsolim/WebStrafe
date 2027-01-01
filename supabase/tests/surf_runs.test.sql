@@ -38,7 +38,7 @@ begin
   end if;
 end $$;
 
-select set_config('request.headers', '{"x-forwarded-for": "203.0.113.7, 10.0.0.1"}', false);
+select set_config('request.headers', '{"x-forwarded-for": "203.0.113.7, 10.0.0.1", "sb-forwarded-for": "203.0.113.7"}', false);
 
 -- a clean 10 s run with both splits is ranked 1st
 select pg_temp.expect(pg_temp.submit(pg_temp.token_ago('11 seconds'), 'Surfer One', 1280, '{400,900}', 'QUJD'), true);
@@ -151,6 +151,42 @@ begin
   if (r ->> 'kills')::int <> 9 or (r ->> 'deaths')::int <> 3 then raise exception 'bad daily row %', r; end if;
   select to_jsonb(k) into r from public.webstrafe_kills_alltime k where name = 'Fragger';
   if (r ->> 'kills')::int <> 9 then raise exception 'bad all time row %', r; end if;
+  reset role;
+end $$;
+
+-- a client is the address the edge saw, whatever it says itself; ipv6 by /64
+do $$
+declare
+  v4 text;
+  v6 text;
+begin
+  v4 := public.webstrafe_client_bucket();
+  perform set_config('request.headers', '{"x-forwarded-for": "198.51.100.9", "sb-forwarded-for": "203.0.113.7"}', true);
+  if public.webstrafe_client_bucket() <> v4 then raise exception 'x-forwarded-for changed the client'; end if;
+  perform set_config('request.headers', '{"cf-connecting-ip": "203.0.113.8"}', true);
+  if public.webstrafe_client_bucket() = v4 then raise exception 'two addresses are one client'; end if;
+  perform set_config('request.headers', '{"sb-forwarded-for": "2001:db8:1:2::1"}', true);
+  v6 := public.webstrafe_client_bucket();
+  perform set_config('request.headers', '{"sb-forwarded-for": "2001:db8:1:2:ffff::9"}', true);
+  if public.webstrafe_client_bucket() <> v6 then raise exception 'one /64 is two clients'; end if;
+end $$;
+
+-- the old board takes 12 rows per client in 10 minutes
+do $$
+declare
+  took int := 0;
+begin
+  set local role anon;
+  for i in 1 .. 15 loop
+    begin
+      insert into public.webstrafe_leaderboard (map_id, name, time_ms, model) values ('old_map', 'Grinder', 1000 + i, 'terrorist');
+      took := took + 1;
+    exception when configuration_limit_exceeded then null;
+    end;
+  end loop;
+  if took <> 12 then raise exception 'the old board took % rows, not 12', took; end if;
+  perform set_config('request.headers', '{"sb-forwarded-for": "203.0.113.99"}', true);
+  insert into public.webstrafe_leaderboard (map_id, name, time_ms, model) values ('old_map', 'Other', 999, 'terrorist');
   reset role;
 end $$;
 

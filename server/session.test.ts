@@ -43,6 +43,17 @@ describe('dedicated server sessions', () => {
     expect(board.map((e) => [e.name, e.timeMs])).toContainEqual(['Tester', 12_345]);
   });
 
+  it('limits how many sessions one client starts', async () => {
+    const start = () => fetch(`http://127.0.0.1:${PORT}/api/session/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mapId: 'session_limit' }),
+    }).then((r) => r.status);
+    const statuses = await Promise.all(Array.from({ length: 30 }, start));
+    expect(statuses).toContain(200);
+    expect(statuses.filter((s) => s === 429).length).toBeGreaterThanOrEqual(10);
+  });
+
   it('keeps showing a player who has turned past a full circle', async () => {
     const [mover, watcher] = [await TestClient.open(), await TestClient.open()];
     await mover.enter('session_yaw', [0, 0, 0], 0);
