@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { KnifeShape } from '../../combat/knives';
+import { describe, expect, it } from 'vitest';
+import type { KnifeShape } from '../../combat/knives';
 import { createKnifeMaterials, isDarkFinish } from './materials';
 
 const shape = (over: Partial<KnifeShape> = {}): KnifeShape =>
@@ -30,9 +30,17 @@ describe('knife materials', () => {
 
   it('builds the six named materials for every knife', () => {
     const mats = createKnifeMaterials(shape());
-    for (const name of ['blade', 'edge', 'handle', 'accent', 'pin', 'liner']) {
-      expect(mats[name]).toBeDefined();
-      expect(mats[name].name).toMatch(/^knife_/);
+    const bundle: Array<[keyof typeof mats, string]> = [
+      ['blade', 'knife_blade'],
+      ['edge', 'knife_edge'],
+      ['handle', 'knife_handle'],
+      ['accent', 'knife_accent'],
+      ['pin', 'knife_pin'],
+      ['liner', 'knife_liner'],
+    ];
+    for (const [key, name] of bundle) {
+      expect(mats[key]).toBeDefined();
+      expect(mats[key].name).toBe(name);
     }
   });
 
